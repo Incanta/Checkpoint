@@ -73,6 +73,8 @@ import {
 import { checkSyncStatus, type SyncStatus } from "./util/sync-status.js";
 import { hasConflictMarkers } from "./util/auto-merge.js";
 import { getBinaryExtensions, isBinaryFile } from "./util/binary-extensions.js";
+import { assignToPendingChangelist } from "./util/pending-changelists.js";
+import { hasStagedBlob } from "./util/staged-blobs.js";
 
 /**
  * A folder's identity for comparing workspace locations: resolved, forward
@@ -1610,6 +1612,10 @@ export class DaemonManager {
       files: {},
     };
 
+    // Taken before the walk, so a path staged while it runs is never judged
+    // against a scan that may have missed it.
+    const stagedBeforeWalk = this.getStaged(workspace.id);
+
     const trackedDirs = this.getTrackedDirSet(workspace.id);
     const ignoreCache = this.getIgnoreCache(workspace.id);
 
@@ -1894,6 +1900,7 @@ export class DaemonManager {
     );
 
     await this.applyStagedFlags(workspace, result);
+    await this.pruneStaleStaged(workspace, result, stagedBeforeWalk);
     this.attachClaims(result, checkouts as FileClaimInfo[]);
     this.workspacePendingChanges.set(workspace.id, result);
 
@@ -2461,6 +2468,55 @@ export class DaemonManager {
         staged: true,
       };
       result.numChanges++;
+    }
+  }
+
+  /**
+   * Drops staged paths that no pending row carries.
+   *
+   * Staged entries are only ever shown, and only ever submitted, through a
+   * pending row of the same path. One with no row is invisible, and it stays
+   * that way until its file changes again, when it surfaces as already staged
+   * without anyone having staged it. Submits before 43301154 left every path
+   * they sent staged like this, and a staged change later reverted on disk
+   * leaves one too. Besides surfacing later, such entries protect whole
+   * folders (often top-level ones) from Team Sync's clean (clean.ts).
+   *
+   * Only a full refresh does this: its walk saw everything on disk, whereas
+   * an incremental one can lack a file the watcher has not reported yet.
+   * Only paths staged before the walk started are considered, a VCS operation
+   * in progress skips it, and a path with partially staged content
+   * (staged-blobs.ts) is kept, since that content is a change of its own.
+   */
+  private async pruneStaleStaged(
+    workspace: Workspace,
+    result: WorkspacePendingChanges,
+    stagedBeforeWalk: Set<string>,
+  ): Promise<void> {
+    if (stagedBeforeWalk.size === 0) return;
+    if (this.vcsOperationActive.get(workspace.id)) return;
+
+    const current = this.getStaged(workspace.id);
+    const stale = [...stagedBeforeWalk].filter(
+      (p) =>
+        current.has(p) &&
+        !result.files[p] &&
+        !hasStagedBlob(workspace.localPath, p),
+    );
+    if (stale.length === 0) return;
+
+    const shown = stale.slice(0, 20).join(", ");
+    Logger.info(
+      `[DaemonManager] Unstaging ${stale.length} staged path(s) with no pending change in workspace ${workspace.name}: ${shown}${stale.length > 20 ? ", ..." : ""}`,
+    );
+    try {
+      await this.persistDelta(workspace, { staged: { remove: stale } });
+      await assignToPendingChangelist(workspace.localPath, stale, null);
+    } catch (err) {
+      // A refresh must not fail over housekeeping; the next one retries.
+      Logger.warn(
+        `[DaemonManager] Could not unstage stale staged paths in workspace ${workspace.name}: ${err}`,
+      );
     }
   }
 
