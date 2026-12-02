@@ -1,0 +1,89 @@
+# Checks weekly, and on pull requests that change the pin, whether the Node.js
+# runtime pinned in docker/runtime/Dockerfile has known vulnerabilities.
+#
+# Dependabot covers the npm dependencies but not the runtime, and neither does
+# Trivy: Node is a plain binary in the official images, which Trivy does not
+# see. OS packages are left out on purpose. How it decides is documented in
+# .github/scripts/check-node-runtime.mjs.
+#
+#   schedule / manual run   keeps one open issue labelled "node-runtime" while
+#                           the pin is vulnerable, and closes it after. The run
+#                           only fails if the check itself could not be done,
+#                           or if the pin is vulnerable while Issues are turned
+#                           off in the repository, so there is still
+#                           something to notice.
+#   pull request            fails if the pin is vulnerable.
+name: runtime-check
+
+on:
+  schedule:
+    - cron: "0 14 * * 1" # Mondays, 14:00 UTC
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - docker/runtime/Dockerfile
+      - .github/scripts/check-node-runtime.mjs
+      - .github/workflows/runtime-check.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: runtime-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Exits 0 when fine, 1 when vulnerable, anything else when it could not
+      # tell. The last must never read as a pass, or close the issue.
+      - name: Check the pinned Node.js
+        id: check
+        run: |
+          set +e
+          node .github/scripts/check-node-runtime.mjs docker/runtime/Dockerfile > "$RUNNER_TEMP/report.md"
+          status=$?
+          tee -a "$GITHUB_STEP_SUMMARY" < "$RUNNER_TEMP/report.md"
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          if [ "$status" = 1 ] && [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            exit 0
+          fi
+          exit "$status"
+
+      - name: Open, update, or close the issue
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          STATUS: ${{ steps.check.outputs.status }}
+          LABEL: node-runtime
+        run: |
+          set -euo pipefail
+          if [ "$(gh api "repos/$GH_REPO" --jq .has_issues)" != true ]; then
+            echo "Issues are turned off in this repository."
+            exit "$STATUS"
+          fi
+          gh label create "$LABEL" --force --color B60205 \
+            --description "The pinned Node.js runtime needs updating"
+          issue=$(gh issue list --label "$LABEL" --state open \
+            --json number --jq '.[0].number // empty')
+
+          if [ "$STATUS" = 0 ]; then
+            if [ -n "$issue" ]; then
+              gh issue close "$issue" --comment "Fixed as of ${GITHUB_SHA::7}."
+            fi
+          elif [ -n "$issue" ]; then
+            gh issue edit "$issue" --body-file "$RUNNER_TEMP/report.md"
+          else
+            gh issue create --label "$LABEL" \
+              --title "Update the pinned Node.js runtime" \
+              --body-file "$RUNNER_TEMP/report.md"
+          fi

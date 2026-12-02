@@ -20,9 +20,12 @@
 # follows whatever docker-node currently calls the Debian default, which is
 # bookworm today and will move to trixie; the move would take glibc with it and
 # quietly falsify the ABI string below without changing a line of this file.
-# Changing this line is an ABI change: bump CHECKPOINT_RUNTIME_ABI and
-# RUNTIME_ABI in scripts/bundle/build-bundle.js with it.
-FROM node:24-bookworm-slim
+# Changing the Node major or the Debian codename here is an ABI change: bump
+# CHECKPOINT_RUNTIME_ABI and RUNTIME_ABI in scripts/bundle/build-bundle.js with
+# it. The exact version and digest are pinned so the weekly runtime check
+# (.github/workflows/runtime-check.yml) knows which Node ships; bumping them
+# within the same major and codename keeps the ABI.
+FROM node:24.23.0-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f
 
 # libssl3   the longtail addon and Prisma both link against it
 # zstd      bundle archives are tar.zst
