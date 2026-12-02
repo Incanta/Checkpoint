@@ -1780,6 +1780,65 @@ inline int cmdSwitch(const std::string& branchName) {
 }
 
 // ═════════════════════════════════════════════════════════════════
+//  COMMAND: rename (rename the current workspace)
+// ═════════════════════════════════════════════════════════════════
+
+inline int cmdRename(const std::string& rawName) {
+  // Trim surrounding whitespace; the server rejects a blank name anyway, but
+  // this gives a clearer message.
+  const auto first = rawName.find_first_not_of(" \t\r\n");
+  const auto last = rawName.find_last_not_of(" \t\r\n");
+  std::string name = first == std::string::npos
+                         ? std::string()
+                         : rawName.substr(first, last - first + 1);
+  if (name.empty()) {
+    std::cerr << color::red() << "error: workspace name cannot be empty"
+              << color::reset() << std::endl;
+    return 1;
+  }
+  if (name.size() > 100) {
+    std::cerr << color::red()
+              << "error: workspace name must be at most 100 characters"
+              << color::reset() << std::endl;
+    return 1;
+  }
+
+  auto ctx = getWorkspaceContext();
+  auto& client = ctx.client;
+  auto& ws = ctx.workspace;
+
+  if (name == ws.workspaceName) {
+    std::cout << "Workspace is already named '" << name << "'." << std::endl;
+    return 0;
+  }
+
+  nlohmann::json input = {
+      {"daemonId", ws.daemonId},
+      {"workspaceId", ws.id},
+      {"name", name},
+  };
+
+  try {
+    client.mutate("workspaces.ops.rename", input);
+    std::cout << color::green() << "Workspace renamed: " << color::reset()
+              << ws.workspaceName << " -> " << name << std::endl;
+    return 0;
+  } catch (std::exception& e) {
+    std::string msg = e.what();
+    try {
+      auto errJson = nlohmann::json::parse(msg);
+      if (errJson.contains("message")) {
+        msg = errJson["message"].get<std::string>();
+      }
+    } catch (...) {
+    }
+    std::cerr << color::red() << "error: " << msg
+              << color::reset() << std::endl;
+    return 1;
+  }
+}
+
+// ═════════════════════════════════════════════════════════════════
 //  COMMAND: checkout (check out a controlled file)
 // ═════════════════════════════════════════════════════════════════
 

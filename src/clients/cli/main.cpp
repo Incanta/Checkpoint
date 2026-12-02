@@ -274,6 +274,12 @@ int main(int argc, char** argv) {
   argparse::ArgumentParser unlinkCmd("unlink");
   unlinkCmd.add_description("Unlink a workspace from the daemon");
 
+  // rename
+  argparse::ArgumentParser renameCmd("rename");
+  renameCmd.add_description("Rename the workspace in the current directory");
+  renameCmd.add_argument("name")
+      .help("New workspace name");
+
   // accounts
   argparse::ArgumentParser accountsCmd("accounts");
   accountsCmd.add_description("List authenticated accounts");
@@ -447,6 +453,7 @@ int main(int argc, char** argv) {
   program.add_subparser(diffCmd);
   program.add_subparser(initCmd);
   program.add_subparser(unlinkCmd);
+  program.add_subparser(renameCmd);
   program.add_subparser(accountsCmd);
   program.add_subparser(loginCmd);
   program.add_subparser(logoutCmd);
@@ -514,6 +521,8 @@ int main(int argc, char** argv) {
         std::cerr << initCmd;
       } else if (cmd == "unlink") {
         std::cerr << unlinkCmd;
+      } else if (cmd == "rename") {
+        std::cerr << renameCmd;
       } else if (cmd == "accounts") {
         std::cerr << accountsCmd;
       } else if (cmd == "login") {
@@ -743,6 +752,10 @@ int main(int argc, char** argv) {
 
     if (program.is_subcommand_used(unlinkCmd)) {
       return checkpoint::cmdUnlink();
+    }
+
+    if (program.is_subcommand_used(renameCmd)) {
+      return checkpoint::cmdRename(renameCmd.get<std::string>("name"));
     }
 
     if (program.is_subcommand_used(accountsCmd)) {

@@ -239,6 +239,10 @@ export default class DaemonHandler {
       this.handleUnlinkWorkspace(data);
     });
 
+    ipcOn(this.ipcMain, "workspace:rename", async (_event, data) => {
+      this.handleRenameWorkspace(data);
+    });
+
     ipcOn(this.ipcMain, "workspace:refresh", async (event, data) => {
       this.workspaceRefresh();
     });
@@ -957,6 +961,56 @@ export default class DaemonHandler {
       if (this.webContents) {
         ipcSend(this.webContents, "workspace:unlink:error", {
           message: error?.message || "Failed to unlink workspace",
+        });
+      }
+    }
+  }
+
+  private async handleRenameWorkspace(
+    data: Channels["workspace:rename"],
+  ): Promise<void> {
+    const name = data.name.trim();
+    try {
+      const currentUser = store.get(currentUserAtom);
+      if (!currentUser) {
+        throw new Error("No user selected");
+      }
+      if (name === "") {
+        throw new Error("Workspace name cannot be empty");
+      }
+
+      if (!this.isMocked) {
+        const client = await CreateDaemonClient();
+        await client.workspaces.ops.rename.mutate({
+          daemonId: currentUser.daemonId,
+          workspaceId: data.workspaceId,
+          name,
+        });
+      }
+
+      store.set(
+        workspacesAtom,
+        (store.get(workspacesAtom) || []).map((ws) =>
+          ws.id === data.workspaceId ? { ...ws, name } : ws,
+        ),
+      );
+
+      const activeWorkspace = store.get(currentWorkspaceAtom);
+      if (activeWorkspace?.id === data.workspaceId) {
+        store.set(currentWorkspaceAtom, { ...activeWorkspace, name });
+      }
+
+      if (this.webContents) {
+        ipcSend(this.webContents, "workspace:rename:success", {
+          workspaceId: data.workspaceId,
+          name,
+        });
+      }
+    } catch (error: any) {
+      if (this.webContents) {
+        ipcSend(this.webContents, "workspace:rename:error", {
+          workspaceId: data.workspaceId,
+          message: error?.message || "Failed to rename workspace",
         });
       }
     }

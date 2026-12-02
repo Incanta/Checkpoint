@@ -112,6 +112,10 @@ Create a workspace in the current directory, named after the directory. With no 
 | `-b`, `--branch <name>` | Branch the workspace starts on. Default `main`. |
 | `--account <email or username>` | Which saved login to use when you are signed in to several. Skips the picker, which is useful in CI. |
 
+#### `chk rename <name>`
+
+Rename the workspace in the current directory. The new name (at most 100 characters) is saved on the server and in the workspace's `.checkpoint/workspace.json`; the folder on disk is not renamed. The Desktop app can also rename a workspace from the dashboard.
+
 #### `chk unlink`
 
 Pick a workspace (interactively) and stop the daemon tracking it. The files and the `.checkpoint` folder stay on disk.

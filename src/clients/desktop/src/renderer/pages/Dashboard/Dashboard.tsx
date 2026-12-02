@@ -23,6 +23,7 @@ import { faPlus } from "@fortawesome/free-solid-svg-icons/faPlus";
 import { faArrowUpRightFromSquare } from "@fortawesome/free-solid-svg-icons/faArrowUpRightFromSquare";
 import { faNetworkWired } from "@fortawesome/free-solid-svg-icons/faNetworkWired";
 import { faLinkSlash } from "@fortawesome/free-solid-svg-icons/faLinkSlash";
+import { faPen } from "@fortawesome/free-solid-svg-icons/faPen";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { ipc } from "../ipc";
 import {
@@ -81,6 +82,56 @@ export default function Dashboard(): React.ReactElement {
     id: string;
     name: string;
   } | null>(null);
+
+  const [renameTarget, setRenameTarget] = useState<{
+    id: string;
+    name: string;
+  } | null>(null);
+  const [renameInput, setRenameInput] = useState("");
+  const [renameError, setRenameError] = useState<string | null>(null);
+  const [isRenaming, setIsRenaming] = useState(false);
+  const trimmedRename = renameInput.trim();
+  const isRenameInvalid =
+    trimmedRename === "" ||
+    trimmedRename.length > 100 ||
+    trimmedRename === renameTarget?.name;
+
+  const openRenameDialog = (ws: { id: string; name: string }) => {
+    setRenameTarget(ws);
+    setRenameInput(ws.name);
+    setRenameError(null);
+    setIsRenaming(false);
+  };
+
+  const hideRenameDialog = () => {
+    setRenameTarget(null);
+    setRenameError(null);
+    setIsRenaming(false);
+  };
+
+  const handleRenameWorkspace = () => {
+    if (!renameTarget || isRenameInvalid) return;
+    setIsRenaming(true);
+    setRenameError(null);
+    ipc.sendMessage("workspace:rename", {
+      workspaceId: renameTarget.id,
+      name: trimmedRename,
+    });
+  };
+
+  useEffect(() => {
+    const unsubSuccess = ipc.on("workspace:rename:success", () => {
+      hideRenameDialog();
+    });
+    const unsubError = ipc.on("workspace:rename:error", (data) => {
+      setIsRenaming(false);
+      setRenameError(data.message);
+    });
+    return () => {
+      unsubSuccess();
+      unsubError();
+    };
+  }, []);
 
   const [isManageAccountsVisible, setIsManageAccountsVisible] = useState(false);
 
@@ -265,7 +316,7 @@ export default function Dashboard(): React.ReactElement {
                         .map((ws) => (
                           <div
                             key={ws.id}
-                            className="ml-9 grid grid-cols-[1.75rem_minmax(0,1fr)_5.5rem] items-center rounded-lg border border-[var(--color-border-default)] bg-[var(--color-bg-surface)] p-3"
+                            className="ml-9 grid grid-cols-[1.75rem_minmax(0,1fr)_8rem] items-center rounded-lg border border-[var(--color-border-default)] bg-[var(--color-bg-surface)] p-3"
                           >
                             <div className="col-span-1">
                               <FontAwesomeIcon
@@ -310,6 +361,14 @@ export default function Dashboard(): React.ReactElement {
                                     id: ws.id,
                                   });
                                 }}
+                              />
+                              <Button
+                                label={<FontAwesomeIcon icon={faPen} />}
+                                tooltip="Rename workspace"
+                                className="text-[0.8em] p-[0.25rem]"
+                                onClick={() =>
+                                  openRenameDialog({ id: ws.id, name: ws.name })
+                                }
                               />
                               <Button
                                 label={<FontAwesomeIcon icon={faLinkSlash} />}
@@ -468,6 +527,60 @@ export default function Dashboard(): React.ReactElement {
           ? The workspace directory will not be deleted, but Checkpoint will
           stop tracking changes.
         </p>
+      </Dialog>
+      <Dialog
+        header="Rename Workspace"
+        visible={renameTarget !== null}
+        style={{ width: "28rem" }}
+        onHide={hideRenameDialog}
+        footer={
+          <div className="flex w-full justify-end gap-2">
+            <UIButton
+              type="button"
+              variant="secondary"
+              onClick={hideRenameDialog}
+            >
+              Cancel
+            </UIButton>
+            <UIButton
+              type="button"
+              onClick={handleRenameWorkspace}
+              disabled={isRenameInvalid || isRenaming}
+            >
+              {isRenaming ? "Renaming..." : "Rename"}
+            </UIButton>
+          </div>
+        }
+      >
+        <form
+          className="flex flex-col gap-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            handleRenameWorkspace();
+          }}
+        >
+          <label className="flex flex-col gap-1.5">
+            <span className="text-sm font-medium text-[var(--color-text-primary)]">
+              Workspace Name
+            </span>
+            <input
+              type="text"
+              className={dialogInputClass}
+              value={renameInput}
+              maxLength={100}
+              autoFocus
+              onChange={(e) => {
+                setRenameInput(e.target.value);
+                setRenameError(null);
+              }}
+            />
+          </label>
+          {renameError && (
+            <p className="m-0 text-[0.85em] text-[var(--color-danger)]">
+              {renameError}
+            </p>
+          )}
+        </form>
       </Dialog>
       <ManageAccountsDialog
         visible={isManageAccountsVisible}

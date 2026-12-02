@@ -47,6 +47,22 @@ export const workspaceRouter = createTRPCRouter({
       return newWorkspace;
     }),
 
+  rename: protectedProcedure
+    .input(
+      z.object({
+        workspaceId: z.string(),
+        name: z.string().trim().min(1).max(100),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      await assertWorkspaceOwnership(ctx, input.workspaceId);
+
+      return ctx.db.workspace.update({
+        where: { id: input.workspaceId },
+        data: { name: input.name },
+      });
+    }),
+
   /**
    * Reports the workspace's branch state to the server.
    *

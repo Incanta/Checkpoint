@@ -52,6 +52,9 @@ export type Channels = {
   "workspace:unlink": { workspaceId: string };
   "workspace:unlink:success": { workspaceId: string };
   "workspace:unlink:error": { message: string };
+  "workspace:rename": { workspaceId: string; name: string };
+  "workspace:rename:success": { workspaceId: string; name: string };
+  "workspace:rename:error": { workspaceId: string; message: string };
   "workspace:create-branch": {
     name: string;
     headNumber: number;
