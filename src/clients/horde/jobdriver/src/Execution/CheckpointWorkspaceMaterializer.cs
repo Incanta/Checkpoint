@@ -85,15 +85,26 @@ public sealed class CheckpointWorkspaceMaterializer : IWorkspaceMaterializer
 			cliEnvironment["CHECKPOINT_DAEMON_BIN"] = bundledDaemonDir;
 		}
 
-		_cli = new CheckpointCli(CheckpointCli.ResolveCliPath(parameters["cli"]), cliEnvironment, new[] { _token }, logger);
+		string cliPath = CheckpointCli.ResolveCliPath(parameters["cli"]);
+		_cli = new CheckpointCli(cliPath, cliEnvironment, new[] { _token }, logger);
 
-		// Environment for job steps executing inside the workspace
-		EnvironmentVariables = new Dictionary<string, string>
+		// Environment for job steps executing inside the workspace, so a step can run the same CLI
+		// (for example `checkpoint artifact upload` from a compile node). JobDriver writes every one
+		// of these to the job log unredacted, so the token is deliberately NOT here: steps run as
+		// the agent's OS user and reuse the login that SyncAsync stored in ~/.checkpoint/auth.json.
+		Dictionary<string, string> stepEnvironment = new Dictionary<string, string>
 		{
 			["CHECKPOINT_ENDPOINT"] = _serverUrl,
 			["CHECKPOINT_REPO"] = _repositoryName,
 			["CHECKPOINT_BRANCH"] = _branchName,
+			["CHECKPOINT_CLI"] = cliPath,
+			["CHECKPOINT_DAEMONLESS"] = "1",
 		};
+		if (bundledDaemonDir != null)
+		{
+			stepEnvironment["CHECKPOINT_DAEMON_BIN"] = bundledDaemonDir;
+		}
+		EnvironmentVariables = stepEnvironment;
 	}
 
 	static string GetRequiredParameter(System.Collections.Specialized.NameValueCollection parameters, string name, RpcAgentWorkspace workspace)

@@ -1,0 +1,13 @@
+{
+	"FileVersion": 3,
+	"EngineAssociation": "",
+	"Category": "",
+	"Description": "Simulated Unreal project for the Checkpoint Horde lifecycle test",
+	"Modules": [
+		{
+			"Name": "LifecycleGame",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		}
+	]
+}

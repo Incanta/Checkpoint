@@ -41,6 +41,9 @@ namespace HordeServer
 
 			// Keeps the placeholder Perforce cluster used by Checkpoint streams healthy for dispatch
 			serviceCollection.AddHostedService<CheckpointClusterHealthService>();
+
+			// Mirrors UGS badges (BuildGraph labels with a UGS name) onto Checkpoint build badges
+			serviceCollection.AddHostedService<CheckpointBadgeService>();
 		}
 	}
 

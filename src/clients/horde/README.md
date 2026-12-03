@@ -7,10 +7,10 @@ End-user setup docs live at `website/docusaurus/docs/integrations/horde.md`. Thi
 ## Layout
 
 - `src/Checkpoint.Api`: standalone C# client for the Checkpoint app server's tRPC + superjson API. No NuGet dependencies (it loads into the Horde server's assembly context, so any dependency could collide with server-shipped DLLs). Wire format reference: `src/clients/cli/daemon_client.hpp`.
-- `src/HordeServer.Checkpoint`: the Horde server plugin. Registers an `IVersionControlService` named `Checkpoint` (streams opt in with `"vcs": "Checkpoint"`), an `IWorkspaceMessageEnricher` that stamps connection details onto agent workspace messages, the `checkpoint://` `IConfigSource`, and a hosted service that keeps the placeholder Perforce cluster healthy for job dispatch.
-- `jobdriver`: sources and build script for the Checkpoint-extended JobDriver. Horde's agent-side materializers are compiled into the JobDriver (no plugin loading), so `build.ps1` patches the stock JobDriver source in the engine checkout in place (two anchored edits documented in `patches/`), injects `CheckpointWorkspaceMaterializer`, publishes, and restores the engine tree.
-- `scripts`: `repack-agent.ps1` swaps the JobDriver folder inside a stock agent tool zip; `deploy-tool.ps1` uploads the result as a new agent tool deployment.
-- `tests`: `Checkpoint.Api.Tests` are offline golden-fixture wire tests; `Checkpoint.Integration.Tests` run against a live dev server when `CHECKPOINT_TEST_ENDPOINT`/`CHECKPOINT_TEST_TOKEN` are set.
+- `src/HordeServer.Checkpoint`: the Horde server plugin. Registers an `IVersionControlService` named `Checkpoint` (streams opt in with `"vcs": "Checkpoint"`), an `IWorkspaceMessageEnricher` that stamps connection details onto agent workspace messages, the `checkpoint://` `IConfigSource`, a hosted service that keeps the placeholder Perforce cluster healthy for job dispatch, and `CheckpointBadgeService`, which mirrors UGS badges (BuildGraph labels with a UGS name, in templates with `showUgsBadges`) onto Checkpoint build badges so Team Sync shows build progress per changelist.
+- `jobdriver`: sources and build script for the Checkpoint-extended JobDriver. Horde's agent-side materializers are compiled into the JobDriver (no plugin loading), so `build.ps1` patches the stock JobDriver source in the engine checkout in place (two anchored edits documented in `patches/`), injects `CheckpointWorkspaceMaterializer`, publishes, and restores the engine tree. Build steps get `CHECKPOINT_ENDPOINT`, `CHECKPOINT_REPO`, `CHECKPOINT_BRANCH`, `CHECKPOINT_CLI`, `CHECKPOINT_DAEMONLESS`, and (when bundled) `CHECKPOINT_DAEMON_BIN`, so a step can run the CLI, for example `checkpoint artifact upload`. The token is deliberately not among them, because JobDriver writes step env vars to the job log unredacted; steps reuse the login the sync stored in the agent user's `~/.checkpoint/auth.json`.
+- `scripts`: `repack-agent.ps1` swaps the JobDriver folder inside a stock agent tool zip; `deploy-tool.ps1` uploads the result as a new agent tool deployment; `build-agent-bundle.ps1` builds a whole portable agent from the engine's Horde source with the Checkpoint JobDriver inside (the server image ships no agent), which the CI lifecycle test downloads.
+- `tests`: `Checkpoint.Api.Tests` are offline golden-fixture wire tests; `Checkpoint.Integration.Tests` run against a live dev server when `CHECKPOINT_TEST_ENDPOINT`/`CHECKPOINT_TEST_TOKEN` are set; `lifecycle` is the end-to-end Team Sync + Horde test (see below).
 
 ## Building
 
@@ -84,6 +84,14 @@ dotnet test tests/Checkpoint.Integration.Tests/Checkpoint.Integration.Tests.cspr
 ```
 
 For `HordeServerTests`, also run a Horde server with the plugin and a Checkpoint stream for that repo, and set `HORDE_TEST_ENDPOINT` (for example `http://localhost:13340`) and `HORDE_TEST_STREAM_ID`. `ChangeDetailsMatchCheckpoint` and `CommitTagsFollowChangedFiles` look for the changelists that `scripts/ci/seed-horde-repo.mjs` creates, so seed the repo with that script.
+
+## Lifecycle test
+
+`tests/lifecycle/lifecycle-test.mjs` walks a typical Unreal workflow end to end with the engine simulated: three clients (A, a content creator; B, QA; C, a programmer who builds their own binaries) on Team Sync, a real Horde agent building a changelist that A submits, build badges appearing in Team Sync as the build starts and finishes, the build's binaries attached to the changelist and pulled by A and B but not C, B adding screenshots by hand that everyone gets, and A's good vote reaching B. The script's header lists the twelve steps.
+
+`tests/lifecycle/repo` is the simulated project. Its `Engine/Build/BatchFiles/RunUAT.sh` stands in for UAT: it answers the JobDriver's BuildGraph export with a one-node graph (`Compile Game`, with a `Compile` badge over it), and when that node runs it writes fake binaries and uploads them with `checkpoint artifact upload <CL> --type binaries`. The node holds until the file named by the agent's `LIFECYCLE_GATE_FILE` exists, so the test can see a build that has started but not finished. `tests/ci/horde-data/checkpoint-ci-lifecycle.stream.json` is its Horde stream.
+
+The script runs in two phases, `seed` (before Horde starts, so the stream's repo exists) and `run`, against the dev services, a Horde server with the plugin, and an agent enrolled in the `linux-ue5` pool with `LIFECYCLE_GATE_FILE` set.
 
 ## Versioning
 

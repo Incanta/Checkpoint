@@ -1,0 +1,47 @@
+{
+	"name": "//CheckpointCI/Lifecycle",
+
+	// The simulated Unreal project that src/clients/horde/tests/lifecycle seeds. A repo of its own,
+	// so the lifecycle test's builds and artifacts never touch the integration tests' repo.
+	"vcs": "Checkpoint",
+	"repositoryName": "horde-ci-org/lifecycle-repo",
+	"defaultBranchName": "main",
+	"clusterName": "Checkpoint",
+
+	"workspaceTypes": {
+		"Default": {
+			"identifier": "Lifecycle",
+			"useAutoSdk": false
+		}
+	},
+
+	// "Lifecycle" is the agent type the fake BuildGraph puts its node on. linux-ue5 is the default
+	// pool for Linux agents (Defaults/default.global.json).
+	"agentTypes": {
+		"Lifecycle": {
+			"pool": "linux-ue5",
+			"workspace": "Default"
+		}
+	},
+
+	"tabs": [
+		{
+			"title": "Builds",
+			"type": "Jobs",
+			"templates": ["lifecycle-build"]
+		}
+	],
+
+	"templates": [
+		{
+			"id": "lifecycle-build",
+			"name": "Lifecycle Build",
+			"initialAgentType": "Lifecycle",
+			"showUgsBadges": true,
+			"arguments": [
+				"-Script=Engine/Build/Graph/Lifecycle.xml",
+				"-Target=Compile Game"
+			]
+		}
+	]
+}
