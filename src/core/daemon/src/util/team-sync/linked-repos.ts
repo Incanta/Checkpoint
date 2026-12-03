@@ -345,6 +345,13 @@ export interface LinkedSyncDeps {
   hasLocalChanges(workspace: ManagerWorkspace): Promise<boolean>;
   /** Syncs a linked workspace to a changelist through the sync pipeline. */
   syncWorkspace(workspace: ManagerWorkspace, changelist: number): Promise<void>;
+  /**
+   * Applies the binaries (artifact types) a linked workspace takes at the
+   * changelist it is at, without pulling: for a link already at its pin,
+   * whose binaries may have been uploaded (an engine programmer's) or chosen
+   * since it got there.
+   */
+  refreshArtifacts(workspace: ManagerWorkspace): Promise<void>;
   /** The registered workspace whose folder is `localPath`, if any. */
   findWorkspaceAt(localPath: string): Promise<ManagerWorkspace | undefined>;
   /**
@@ -789,8 +796,21 @@ export async function syncLinkedRepos(
         backend,
       );
     } else if (result.status === "up-to-date" && result.mode === "follow-pin") {
-      // Claim it when nobody else holds it, so a second parent asks first.
       const linked = await deps.findWorkspace(result.workspaceId!);
+      // Already at the pin, so nothing to pull, but its binaries may be new
+      // (uploaded since, or just chosen). Binaries are extras: a failure here
+      // is logged and the parent still syncs.
+      if (linked && !deps.isBusy(linked.id)) {
+        options.onStep?.(`Applying ${result.repo}'s binaries`);
+        try {
+          await deps.refreshArtifacts(linked);
+        } catch (err) {
+          Logger.warn(
+            `Linked repo ${result.repo}: could not apply its binaries: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+      }
+      // Claim it when nobody else holds it, so a second parent asks first.
       if (linked && !result.holder) {
         const state = await getWorkspaceState(linked.localPath, backend);
         if (state.teamSync?.linkHolder?.workspaceId !== parent.id) {
