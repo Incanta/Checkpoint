@@ -42,6 +42,9 @@ namespace HordeServer.Jobs
 		readonly CancellationTokenSource _stopping = new CancellationTokenSource();
 		Task? _worker;
 
+		// Badge states last posted per running job, keyed by label index. Touched only by the worker.
+		readonly Dictionary<JobId, Dictionary<int, UgsBadgeState>> _posted = new Dictionary<JobId, Dictionary<int, UgsBadgeState>>();
+
 		public CheckpointBadgeService(JobService jobService, IGraphCollection graphCollection, CheckpointConnectionService connections, IOptionsMonitor<BuildConfig> buildConfig, IServerInfo serverInfo, ILogger<CheckpointBadgeService> logger)
 		{
 			_jobService = jobService;
@@ -138,29 +141,41 @@ namespace HordeServer.Jobs
 
 			IGraph graph = await _graphCollection.GetAsync(job.GraphHash, cancellationToken);
 
-			IReadOnlyDictionary<int, UgsBadgeState> oldStates = job.GetUgsBadgeStates(graph, update.OldStates);
+			// Diff against what this service last posted, not against the event's old states. Horde
+			// only raises OnLabelUpdate for step transitions, while a label first appears (already
+			// Starting) through a graph update that raises no event, so the step that later starts
+			// running reports Starting both before and after and an old/new diff would never post it.
 			IReadOnlyDictionary<int, UgsBadgeState> newStates = job.GetUgsBadgeStates(graph, update.NewStates);
+			if (!_posted.TryGetValue(job.Id, out Dictionary<int, UgsBadgeState>? posted))
+			{
+				posted = new Dictionary<int, UgsBadgeState>();
+			}
 
 			Uri jobUrl = new Uri(_serverInfo.DashboardUrl, $"job/{job.Id}");
 
 			List<BadgeInput> badges = new List<BadgeInput>();
-			foreach (int labelIdx in oldStates.Keys.Union(newStates.Keys))
+			Dictionary<int, UgsBadgeState> nowPosted = new Dictionary<int, UgsBadgeState>(posted);
+			foreach (int labelIdx in posted.Keys.Union(newStates.Keys))
 			{
+				if (labelIdx >= graph.Labels.Count)
+				{
+					continue;
+				}
 				ILabel label = graph.Labels[labelIdx];
 				if (label.UgsName == null)
 				{
 					continue;
 				}
 
-				bool hadOld = oldStates.TryGetValue(labelIdx, out UgsBadgeState oldState);
 				if (!newStates.TryGetValue(labelIdx, out UgsBadgeState newState))
 				{
 					newState = UgsBadgeState.Skipped;
 				}
-				if (hadOld && oldState == newState)
+				if (posted.TryGetValue(labelIdx, out UgsBadgeState postedState) && postedState == newState)
 				{
 					continue;
 				}
+				nowPosted[labelIdx] = newState;
 
 				CommitId? commitId = label.Change == LabelChange.Code ? job.CodeCommitId : job.CommitId;
 				if (commitId == null)
@@ -189,6 +204,18 @@ namespace HordeServer.Jobs
 
 			int written = await client.PostBadgesAsync(repoId, badges, cancellationToken);
 			_logger.LogInformation("Posted {Count} Checkpoint build badge(s) for job {JobId} in {Repo}: {Badges}", written, job.Id, repositoryName, String.Join(", ", badges.Select(x => $"{x.Name}@{x.ChangelistNumber}={x.State}")));
+
+			// Remember what was posted (only after it succeeded, so a failed post is retried on the
+			// next event). Once nothing is still Starting the job's badges are final: forget it, so
+			// the map holds only running jobs. A late event for it just re-posts final states.
+			if (nowPosted.Values.Any(x => x == UgsBadgeState.Starting))
+			{
+				_posted[job.Id] = nowPosted;
+			}
+			else
+			{
+				_posted.Remove(job.Id);
+			}
 		}
 
 		static string ToCheckpointState(UgsBadgeState state) => state switch
