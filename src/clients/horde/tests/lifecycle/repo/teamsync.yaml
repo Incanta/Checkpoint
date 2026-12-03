@@ -41,11 +41,23 @@ artifacts:
     include:
       - Game/Binaries/**
 
-  # Added by people (for example QA) after the build.
+  # Added by people (for example QA) after the build. Not built from the code, so a changelist
+  # without screenshots never greys out.
   - type: screenshots
     name: Screenshots
+    buildOutput: false
     include:
       - Game/Saved/Screenshots/**
+
+# What a programmer's Team Sync "Build" runs. Simulated: it writes the game binary the way a real
+# compile would, over any downloaded one.
+buildSteps:
+  - id: compile-game
+    name: Compile Game
+    type: command
+    command: node
+    arguments: -e "const fs = require('fs'); fs.mkdirSync('Game/Binaries/Linux', {recursive:true}); fs.writeFileSync('Game/Binaries/Linux/LifecycleGame', 'game built locally')"
+    normalSync: true
 
 badges:
   columns:

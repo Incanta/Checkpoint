@@ -224,6 +224,10 @@ export const TeamSyncConfigSchema = z.object({
         // patterns: everything matching `include` and not `exclude`.
         include: z.array(artifactPatternSchema).default([]),
         exclude: z.array(artifactPatternSchema).default([]),
+        // Built from the code (binaries): Team Sync greys out changelists
+        // whose set of this type would not match their code. False for
+        // things attached now and then (screenshots), which never grey a row.
+        buildOutput: z.boolean().default(true),
       }),
     )
     .default([]),

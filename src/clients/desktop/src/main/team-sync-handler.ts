@@ -23,12 +23,14 @@ import {
   teamSyncModeAtom,
   teamSyncSettingsAtom,
   teamSyncStatusAtom,
+  teamSyncLinkedArtifactsAtom,
   getWsRecord,
   setWsRecord,
   type TeamSyncBisectState,
   type TeamSyncLinkCandidate,
   type TeamSyncLinkReport,
   type TeamSyncLinks,
+  type TeamSyncLinkedArtifacts,
   type TeamSyncSettings,
 } from "../common/state/team-sync";
 import { Channels, ipcOn, ipcSend } from "./channels";
@@ -93,6 +95,18 @@ export default class TeamSyncHandler {
     ipcOn(this.ipcMain, "team-sync:update-settings", async (_event, data) => {
       await this.updateSettings(data);
     });
+
+    ipcOn(this.ipcMain, "team-sync:linked-artifacts:get", async () => {
+      await this.refreshLinkedArtifacts();
+    });
+
+    ipcOn(
+      this.ipcMain,
+      "team-sync:linked-artifacts:set",
+      async (_event, data) => {
+        await this.setLinkedArtifacts(data);
+      },
+    );
 
     ipcOn(this.ipcMain, "team-sync:sync-latest-good", async () => {
       await this.syncLatestGood();
@@ -1075,7 +1089,8 @@ export default class TeamSyncHandler {
               workspace.id,
             );
             setWsRecord(teamSyncStatusAtom, workspace.id, {
-              syncedCl: artifacts.syncedChangelistNumber ?? previous?.syncedCl ?? null,
+              syncedCl:
+                artifacts.syncedChangelistNumber ?? previous?.syncedCl ?? null,
               appliedBinaries: artifacts.applied.map((a) => ({
                 type: a.type,
                 changelistNumber: a.changelistNumber,
@@ -1180,6 +1195,59 @@ export default class TeamSyncHandler {
       );
     } catch (error) {
       console.error("Failed to update Team Sync settings:", error);
+    }
+  }
+
+  private async refreshLinkedArtifacts(): Promise<void> {
+    if (this.isMocked) return;
+    const workspace = store.get(currentWorkspaceAtom);
+    if (!workspace) return;
+    try {
+      const client = await CreateDaemonClient();
+      const linked = await client.workspaces.teamSync.getLinkedArtifacts.query({
+        daemonId: workspace.daemonId,
+        workspaceId: workspace.id,
+      });
+      setWsRecord(
+        teamSyncLinkedArtifactsAtom,
+        workspace.id,
+        linked as TeamSyncLinkedArtifacts[],
+      );
+    } catch (error) {
+      console.error("Failed to load linked repos' artifacts:", error);
+      setWsRecord(teamSyncLinkedArtifactsAtom, workspace.id, []);
+    }
+  }
+
+  /**
+   * Saves the types a linked workspace syncs (on that workspace), then
+   * reloads the picker and the browser's metadata, whose greyed rows count
+   * the linked repos' binaries too.
+   */
+  private async setLinkedArtifacts(
+    data: Channels["team-sync:linked-artifacts:set"],
+  ): Promise<void> {
+    if (this.isMocked) return;
+    const workspace = store.get(currentWorkspaceAtom);
+    if (!workspace) return;
+    try {
+      const client = await CreateDaemonClient();
+      await client.workspaces.teamSync.updateSettings.mutate({
+        daemonId: workspace.daemonId,
+        workspaceId: data.workspaceId,
+        settings: { artifactTypes: data.artifactTypes },
+      });
+      await this.refreshLinkedArtifacts();
+      const entries =
+        getWsRecord(store.get(teamSyncChangelistsAtom), workspace.id)
+          ?.entries ?? [];
+      await this.refreshMetadata(
+        client,
+        workspace,
+        entries.map((e) => e.number),
+      );
+    } catch (error) {
+      console.error("Failed to update a linked repo's artifact types:", error);
     }
   }
 

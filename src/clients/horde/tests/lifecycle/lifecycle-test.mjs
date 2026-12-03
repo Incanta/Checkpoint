@@ -5,14 +5,20 @@
 // project links three other repos (teamsync.yaml linkedRepos), each pinned per changelist: the
 // engine, required, somewhere on disk each person chooses, as a studio's engine branch would be; a
 // shared plugin, required, mounted inside the project like a submodule; and source art, also
-// mounted inside, off unless a workspace turns it on:
+// mounted inside, off unless a workspace turns it on.
+//
+// The clients: A, a content creator; B, QA; C, an engine programmer who always compiles their own
+// binaries and, with no engine CI, uploads the engine's for everyone; D, a game programmer who saves
+// time with the prebuilt engine and game binaries but builds them when they must.
 //
 //    1. Checkpoint repos are set up: the engine, the shared plugin, the source art, and the project
 //       (teamsync.yaml with "binaries" and "screenshots" artifact channels, pinning the other three).
 //    2. Horde is set up with the Checkpoint plugin and a stream on the project (the workflow's job).
-//    3. Clients A, B, and C pull with Team Sync. The required engine stops a pull until it is set
-//       up; then each gets the engine at its pin along with the project, and the shared plugin in
-//       its folder with nothing to set up. Only Client A turns on the source art.
+//    3. Clients A to D pull with Team Sync. The required engine stops a pull until it is set up;
+//       then each gets the engine at its pin along with the project, and the shared plugin in its
+//       folder with nothing to set up. Only Client A turns on the source art. Client D takes the
+//       engine's binaries, picked from the project's settings: D's rows are greyed until Client C
+//       builds the engine and uploads them, and then D's pull brings them in.
 //    4. Client A submits a change.
 //    5. Horde builds it: a real agent syncs the changelist, its pinned engine, and the shared plugin
 //       (but not the source art) through the Checkpoint JobDriver, and runs "Compile Game", then
@@ -26,18 +32,21 @@
 //    9. Client B adds screenshots to the changelist by hand.
 //   10. Client A pulls the changelist and gets binaries and screenshots.
 //   11. Client A marks the changelist good, and Client B sees the vote.
-//   12. Client C (a programmer who builds their own binaries) syncs throughout and never gets the
-//       binaries, but does get the screenshots.
+//   12. Client C (who builds their own binaries) syncs throughout and never gets the binaries, but
+//       does get the screenshots.
 //   13. A content-only changelist after a good build keeps that build's binaries.
 //   14. A build that fails after uploading never hands out its binaries.
 //   15. Client B investigates the failure, votes it bad, and comments; Client A sees all three.
 //   16. "Sync latest good" lands on the last good build, not the broken head.
 //   17. A fixed build adds a plugin binary; QA syncs back to an older build and loses it.
 //   18. A cancelled build doesn't leave its badge stuck at STARTING.
-//   19. An engine upgrade (the pin moves) greys the project's rows, moves every client's engine, and
-//       the agent builds against the new engine.
+//   19. Client C upgrades the engine (the pin moves): the project's rows grey out, every client's
+//       engine moves, and the agent builds against the new engine. Client D's row stays greyed
+//       after the game build until C uploads the new engine's binaries.
 //   20. Team Sync shows who is synced where, and the linked repos are still where each client put
 //       them.
+//   21. Client D changes the game and builds it locally over the downloaded binaries; the next sync
+//       puts the prebuilt ones back, and keeps D's code change.
 //
 // Two phases, so the repos exist before Horde starts and reads its stream config:
 //
@@ -47,7 +56,7 @@
 //     horde-ci-org.
 //
 //   node lifecycle-test.mjs run --state <file> --gate-file <path> [--horde <url>]
-//     Steps 3 to 20. The Horde agent must run with LIFECYCLE_GATE_FILE=<path>. The fake RunUAT reads
+//     Steps 3 to 21. The Horde agent must run with LIFECYCLE_GATE_FILE=<path>. The fake RunUAT reads
 //     files named "<path>.<CL>.<name>" that this script writes, to hold a changelist's build
 //     ("hold", released by "go" and "finish") or fail it after uploading ("fail"). The script orders
 //     the builds by these files, not by sleeps.
@@ -80,6 +89,9 @@ const SHARED_PLUGIN_BINARY = "Game/Binaries/Linux/libSharedPlugin.so";
 const SOURCE_FILE = "Game/Source/LifecycleGame/LifecycleGame.cpp";
 const MAP_FILE = "Game/Content/Maps/Main.umap";
 const ENGINE_VERSION_FILE = "Engine/Build/Build.version";
+// The engine's binaries, built by Client C on their own machine and uploaded (no engine CI).
+const ENGINE_BINARIES_TYPE = "engine-binaries";
+const ENGINE_BINARY = "Engine/Binaries/Linux/UnrealEditor";
 // Nested linked repos (teamsync.yaml `path`), as the project's workspace sees them.
 const SHARED_PLUGIN_FILE = "Game/Plugins/SharedPlugin/Version.txt";
 const ART_FILE = "Art/Characters/Hero.psd";
@@ -356,6 +368,54 @@ async function changelistMeta(client, number) {
 const badgeState = (meta, name) => meta?.badges?.find((b) => b.name === name)?.state ?? null;
 /** The client's binaries status for a changelist: what greys its row out in the browser. */
 const binariesOf = (meta) => meta?.binaries?.binaries ?? null;
+/** The client's engine-binaries status at this changelist's engine pin (part of what greys a row). */
+const engineBinariesOf = (meta) => meta?.linkedBinaries?.[ENGINE_REPO_NAME]?.[ENGINE_BINARIES_TYPE] ?? null;
+/** Whether the client's browser greys this row: any binaries it takes would be stale. */
+const isGreyed = (meta) =>
+  [...Object.values(meta?.binaries ?? {}), ...Object.values(meta?.linkedBinaries ?? {}).flatMap((t) => Object.values(t))].some(
+    (entry) => entry.status === "outdated" || entry.status === "none",
+  );
+
+/**
+ * Client C, the engine programmer, builds the engine on their own machine and uploads its
+ * binaries to the engine changelist they're at: the same daemon call `checkpoint artifact upload`
+ * makes (and the Horde agent's build makes for the game), collecting what the engine's
+ * teamsync.yaml selects for the type.
+ */
+async function uploadEngineBinaries(client, engineCl) {
+  writeFile(client.engine, ENGINE_BINARY, `engine built by ${client.name} from engine changelist ${engineCl}\n`);
+  const { jobId } = await daemon.mutate("workspaces.artifacts.upload", {
+    daemonId: client.daemonId,
+    workspaceId: client.engine.workspaceId,
+    changelistNumber: engineCl,
+    type: ENGINE_BINARIES_TYPE,
+    modifications: [],
+    message: `Engine binaries of engine changelist ${engineCl}`,
+  });
+  await waitForJob(jobId, `${client.name}'s engine binaries upload`);
+}
+
+/**
+ * What the project's Sync Artifacts picker does for a linked repo's types: list each linked
+ * repo's channels, and save the chosen ones on that linked workspace.
+ */
+async function pickLinkedArtifactTypes(client, repo, artifactTypes) {
+  const linked = await daemon.query("workspaces.teamSync.getLinkedArtifacts", {
+    daemonId: client.daemonId,
+    workspaceId: client.workspaceId,
+  });
+  const link = linked.find((l) => l.repo === repo);
+  if (!link) throw new Error(`${client.name}'s project picker lists no linked repo ${repo}: ${JSON.stringify(linked)}`);
+  for (const type of artifactTypes) {
+    if (!link.channels.some((c) => c.type === type)) throw new Error(`${repo}'s teamsync.yaml has no artifact type ${type}`);
+  }
+  await daemon.mutate("workspaces.teamSync.updateSettings", {
+    daemonId: client.daemonId,
+    workspaceId: link.workspaceId,
+    settings: { artifactTypes },
+  });
+}
+
 /** The changelist a pull's "binaries" came from, or null if it applied none. */
 const appliedBinariesCl = (result) =>
   result?.artifacts?.applied?.find((a) => a.type === "binaries")?.changelistNumber ?? null;
@@ -427,7 +487,8 @@ async function seed() {
   for (const [key, label] of [
     ["a", "Client A (content creator)"],
     ["b", "Client B (QA)"],
-    ["c", "Client C (programmer)"],
+    ["c", "Client C (engine programmer)"],
+    ["d", "Client D (game programmer)"],
   ]) {
     const email = `lifecycle-${key}@checkpoint.dev`;
     const daemonId = `lifecycle-${key}-${stamp}`;
@@ -438,7 +499,7 @@ async function seed() {
     });
     state.clients[key] = { key, name: label, email, daemonId, path: path.join(base, `client-${key}`) };
   }
-  ok("logged in Clients A, B, and C as their own users, members of the org");
+  ok("logged in Clients A to D as their own users, members of the org");
 
   // The engine, from Client A's engine workspace.
   const a = state.clients.a;
@@ -585,16 +646,19 @@ async function run() {
   if (!controlPrefix) throw new Error("--gate-file is required for run (and the agent needs LIFECYCLE_GATE_FILE set to it)");
   fs.mkdirSync(path.dirname(controlPrefix), { recursive: true });
 
-  const { a, b, c } = state.clients;
+  const { a, b, c, d } = state.clients;
 
   // ── 3 ──
-  step("3. Clients A, B, and C pull with Team Sync");
+  step("3. Clients A to D pull with Team Sync");
   await createWorkspace(b, "lifecycle-client-b");
   await createWorkspace(c, "lifecycle-client-c");
-  // A and B take both artifact channels. C builds their own binaries, so only takes screenshots.
+  await createWorkspace(d, "lifecycle-client-d");
+  // A, B, and D take both of the project's artifact channels. C builds their own binaries, so only
+  // takes screenshots.
   await setArtifactTypes(a, ["binaries", "screenshots"]);
   await setArtifactTypes(b, ["binaries", "screenshots"]);
   await setArtifactTypes(c, ["screenshots"]);
+  await setArtifactTypes(d, ["binaries", "screenshots"]);
 
   // The engine is required: a pull stops, moving nothing, until it is set up.
   const blocked = await teamSyncPull(c).then(
@@ -608,16 +672,16 @@ async function run() {
   );
   assert(!exists(c, SOURCE_FILE), "and nothing was synced");
 
-  for (const client of [b, c]) await setUpEngine(client);
-  ok("Clients B and C set up their engine workspaces from Team Sync");
-  for (const client of [a, b, c]) await teamSyncPull(client);
-  for (const client of [b, c]) {
+  for (const client of [b, c, d]) await setUpEngine(client);
+  ok("Clients B, C, and D set up their engine workspaces from Team Sync");
+  for (const client of [a, b, c, d]) await teamSyncPull(client);
+  for (const client of [b, c, d]) {
     assert(exists(client, MAP_FILE) && exists(client, SOURCE_FILE) && exists(client, "teamsync.yaml"), `${client.name} has the project at changelist ${state.initialChangelist}`);
     assert(read(client.engine, ENGINE_VERSION_FILE).includes("5.0"), `${client.name} has the engine at its pin (${state.enginePin})`);
   }
   // The shared plugin is a required nested link: every workspace gets it in its folder, with
   // nothing to set up. The source art is off by default: nobody has it yet.
-  for (const client of [a, b, c]) {
+  for (const client of [a, b, c, d]) {
     assert(exists(client, SHARED_PLUGIN_FILE) && read(client, SHARED_PLUGIN_FILE).includes("1.0"), `${client.name} has the shared plugin, mounted at Game/Plugins/SharedPlugin`);
     assert(!exists(client, ART_FILE), `${client.name} has no source art (off by default)`);
   }
@@ -632,8 +696,23 @@ async function run() {
   });
   await teamSyncPull(a);
   assert(exists(a, ART_FILE), "Client A turned the source art on, and the pull brought it in at Art/");
-  for (const client of [b, c]) await teamSyncPull(client);
-  assert([b, c].every((client) => !exists(client, ART_FILE)), "Clients B and C still have no source art");
+  for (const client of [b, c, d]) await teamSyncPull(client);
+  assert([b, c, d].every((client) => !exists(client, ART_FILE)), "Clients B, C, and D still have no source art");
+
+  // Client D also takes the engine's binaries, picked in the project's Sync Artifacts dialog (saved
+  // on D's engine workspace). Nobody has built the engine yet, so D's rows are greyed.
+  await pickLinkedArtifactTypes(d, ENGINE_REPO_NAME, [ENGINE_BINARIES_TYPE]);
+  const noEngineMeta = await changelistMeta(d, state.initialChangelist);
+  assert(engineBinariesOf(noEngineMeta)?.status === "none" && isGreyed(noEngineMeta), "Client D's row is greyed: no engine binaries exist yet", noEngineMeta.linkedBinaries);
+
+  // Client C, the engine programmer, builds the engine and uploads its binaries: no CI involved.
+  await uploadEngineBinaries(c, state.enginePin);
+  ok(`Client C built the engine and uploaded its binaries to engine changelist ${state.enginePin}`);
+  const engineMeta = await changelistMeta(d, state.initialChangelist);
+  assert(engineBinariesOf(engineMeta)?.status === "exact", "Client D's engine binaries are now its pin's own", engineBinariesOf(engineMeta));
+  await teamSyncPull(d);
+  assert(read(d.engine, ENGINE_BINARY).includes(`engine changelist ${state.enginePin}`), "Client D's pull brought Client C's engine binaries into D's engine workspace");
+  assert([a, b].every((client) => !exists(client.engine, ENGINE_BINARY)), "Clients A and B, who didn't pick them, have no engine binaries");
   saveState();
 
   // ── 4 ──
@@ -717,6 +796,14 @@ async function run() {
   // folder on the agent too), and no source art (off by default there as well).
   assert(exists(b, SHARED_PLUGIN_BINARY) && read(b, SHARED_PLUGIN_BINARY).includes("SharedPlugin 1.0"), "the agent built the shared plugin it synced as a nested link");
   assert(read(b, BINARIES[0]).includes("source art absent"), "the agent never synced the source art", read(b, BINARIES[0]));
+
+  // Client D's row is fully green now (game binaries its own, engine binaries at the pin), and D
+  // gets both kinds of prebuilt binaries.
+  const finishedMetaD = await changelistMeta(d, change);
+  assert(!isGreyed(finishedMetaD), "Client D's row isn't greyed: game and engine binaries both match", { binaries: finishedMetaD.binaries, linkedBinaries: finishedMetaD.linkedBinaries });
+  await teamSyncPull(d);
+  assert(read(d, BINARIES[0]).includes(`changelist ${change}`), `Client D has the game binaries of changelist ${change}`);
+  assert(exists(d.engine, ENGINE_BINARY), "and still has the engine binaries");
   await teamSyncPull(c);
   assert(BINARIES.every((rel) => !exists(c, rel)), "Client C still has no binaries after the build");
 
@@ -873,22 +960,24 @@ async function run() {
   touch(control(cancelledCl, "finish"));
 
   // ── 19 ──
-  step("19. An engine upgrade moves every client's engine, and the agent builds against it");
-  writeFile(a.engine, ENGINE_VERSION_FILE, "Lifecycle Engine 5.1\n");
-  await submit(a, [ENGINE_VERSION_FILE], "Lifecycle engine 5.1", a.engine);
-  const engineV2 = await headNumber(a, state.engineRepoId);
+  step("19. Client C upgrades the engine: every client's engine moves, and the agent builds against it");
+  // C, the engine programmer, changes the engine, then moves the project's pin to it.
+  await teamSyncPull(c);
+  writeFile(c.engine, ENGINE_VERSION_FILE, "Lifecycle Engine 5.1\n");
+  await submit(c, [ENGINE_VERSION_FILE], "Lifecycle engine 5.1", c.engine);
+  const engineV2 = await headNumber(c, state.engineRepoId);
   // Only the engine's pin; the other links may well share its number.
   const enginePinLine = new RegExp(`(repo: ${ENGINE_REPO_NAME}\\s+branch: \\S+\\s+changelist: )\\d+`);
-  const configBefore = read(a, "teamsync.yaml");
+  const configBefore = read(c, "teamsync.yaml");
   if (!enginePinLine.test(configBefore)) throw new Error(`teamsync.yaml has no pin for ${ENGINE_REPO_NAME}`);
-  writeFile(a, "teamsync.yaml", configBefore.replace(enginePinLine, `$1${engineV2}`));
-  await submit(a, ["teamsync.yaml"], `Lifecycle: upgrade the engine to ${engineV2}`);
-  const upgradeCl = await headNumber(a);
+  writeFile(c, "teamsync.yaml", configBefore.replace(enginePinLine, `$1${engineV2}`));
+  await submit(c, ["teamsync.yaml"], `Lifecycle: upgrade the engine to ${engineV2}`);
+  const upgradeCl = await headNumber(c);
   const upgradeMeta = await changelistMeta(b, upgradeCl);
   assert((upgradeMeta.pinChanges ?? []).some((p) => p.repo === ENGINE_REPO_NAME), `changelist ${upgradeCl} shows the engine pin moving`, upgradeMeta.pinChanges);
   assert(binariesOf(upgradeMeta)?.status === "outdated", `Client B's row for changelist ${upgradeCl} is greyed: the engine changed since the last build`, binariesOf(upgradeMeta));
 
-  for (const client of [b, c]) {
+  for (const client of [a, b, d]) {
     await teamSyncPull(client);
     assert(read(client.engine, ENGINE_VERSION_FILE).includes("5.1"), `${client.name}'s engine moved to ${engineV2} with the pull`);
   }
@@ -899,26 +988,59 @@ async function run() {
   await teamSyncPull(b);
   assert(read(b, BINARIES[0]).includes("Lifecycle Engine 5.1"), "the agent built against the upgraded engine", read(b, BINARIES[0]));
 
+  // The game build is in, but the engine binaries D takes are still Client C's build of the old
+  // engine: D's row stays greyed until C uploads the new engine's.
+  const upgradeMetaD = await changelistMeta(d, upgradeCl);
+  assert(binariesOf(upgradeMetaD)?.status === "exact", `Client D's game binaries for changelist ${upgradeCl} are its own`, binariesOf(upgradeMetaD));
+  assert(
+    engineBinariesOf(upgradeMetaD)?.status === "outdated" && engineBinariesOf(upgradeMetaD)?.changelistNumber === state.enginePin,
+    `but Client D's row is greyed: its engine binaries would be the old engine's (${state.enginePin})`,
+    engineBinariesOf(upgradeMetaD),
+  );
+  await uploadEngineBinaries(c, engineV2);
+  ok(`Client C built the new engine and uploaded its binaries to engine changelist ${engineV2}`);
+  const upgradedMetaD = await changelistMeta(d, upgradeCl);
+  assert(!isGreyed(upgradedMetaD), `Client D's row for changelist ${upgradeCl} isn't greyed any more`, upgradedMetaD.linkedBinaries);
+  await teamSyncPull(d);
+  assert(read(d.engine, ENGINE_BINARY).includes(`engine changelist ${engineV2}`), "Client D's pull brought the new engine binaries");
+  assert(read(d, BINARIES[0]).includes("Lifecycle Engine 5.1"), "and the game binaries built against the new engine");
+
   // ── 20 ──
   step("20. Team Sync shows who is synced where");
   await teamSyncPull(a);
+  await teamSyncPull(c);
+  const clientWorkspaces = ["lifecycle-client-a", "lifecycle-client-b", "lifecycle-client-c", "lifecycle-client-d"];
   const presence = await waitFor(
-    `all three clients to show as synced to changelist ${upgradeCl}`,
+    `all four clients to show as synced to changelist ${upgradeCl}`,
     async () => {
       const meta = await changelistMeta(b, upgradeCl);
       const names = (meta?.syncedUsers ?? []).map((u) => u.workspaceName).sort();
-      return { done: names.length >= 3, value: names, detail: names };
+      return { done: clientWorkspaces.every((name) => names.includes(name)), value: names, detail: names };
     },
     { timeoutMs: 30_000, intervalMs: 1_000 },
   );
-  assert(
-    ["lifecycle-client-a", "lifecycle-client-b", "lifecycle-client-c"].every((name) => presence.includes(name)),
-    `Clients A, B, and C show as synced to changelist ${upgradeCl}`,
-    presence,
-  );
-  assert(BINARIES.every((rel) => !exists(c, rel)), "Client C still never got binaries");
-  assert(exists(a, ART_FILE) && [b, c].every((client) => !exists(client, ART_FILE)), "only Client A, who turned it on, has the source art");
-  assert([a, b, c].every((client) => exists(client, SHARED_PLUGIN_FILE)), "everyone still has the shared plugin");
+  assert(clientWorkspaces.every((name) => presence.includes(name)), `Clients A to D show as synced to changelist ${upgradeCl}`, presence);
+  assert(BINARIES.every((rel) => !exists(c, rel)), "Client C still never got game binaries");
+  assert(read(c.engine, ENGINE_BINARY).includes(c.name), "Client C's engine binaries are their own build");
+  assert(exists(a, ART_FILE) && [b, c, d].every((client) => !exists(client, ART_FILE)), "only Client A, who turned it on, has the source art");
+  assert([a, b, c, d].every((client) => exists(client, SHARED_PLUGIN_FILE)), "everyone still has the shared plugin");
+
+  // ── 21 ──
+  step("21. Client D changes the game and builds it locally; the next sync restores the prebuilt binaries");
+  writeFile(d, SOURCE_FILE, `${read(d, SOURCE_FILE)}\nint LifecycleGameExperiment() { return 21; }\n`);
+  const { jobId: buildJob } = await daemon.mutate("workspaces.teamSync.build", {
+    daemonId: d.daemonId,
+    workspaceId: d.workspaceId,
+  });
+  const localBuild = await waitForJob(buildJob, "Client D's local build");
+  assert(localBuild.status === "completed", "Client D's Team Sync build ran the project's Compile Game step");
+  assert(read(d, BINARIES[0]).includes("built locally"), "Client D's game binary is now their own build", read(d, BINARIES[0]));
+
+  const restored = await teamSyncPull(d);
+  assert(appliedBinariesCl(restored) === upgradeCl, `Client D's next sync re-applied the prebuilt binaries of changelist ${upgradeCl}`, restored.artifacts);
+  assert(read(d, BINARIES[0]).includes("Lifecycle Engine 5.1") && !read(d, BINARIES[0]).includes("built locally"), "Client D's game binary is the prebuilt one again", read(d, BINARIES[0]));
+  assert(read(d, SOURCE_FILE).includes("LifecycleGameExperiment"), "and D's code change is still there to build again");
+  assert(read(d.engine, ENGINE_BINARY).includes(`engine changelist ${engineV2}`), "D's engine binaries were never touched");
 
   console.log(`\n✓ Lifecycle test passed (changelists ${state.initialChangelist} to ${upgradeCl}, first Horde job ${jobId})`);
 }

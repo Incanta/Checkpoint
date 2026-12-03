@@ -78,6 +78,12 @@ export interface ChangelistMeta {
    * `artifactTypes`.
    */
   binaries: Record<string, BinariesStatusEntry>;
+  /**
+   * The same for linked repos (an engine's binaries), by repo name then
+   * type, graded at the pin this changelist sets for that repo. Empty unless
+   * the request named `linkedArtifactTypes`.
+   */
+  linkedBinaries: Record<string, Record<string, BinariesStatusEntry>>;
 }
 
 function emptyReviewSummary(): ChangelistReviewSummary {
@@ -147,6 +153,11 @@ export const teamSyncRouter = createTRPCRouter({
         changelistNumbers: z.array(z.number()).min(1).max(250),
         // The artifact types the asking workspace takes, for `binaries`.
         artifactTypes: z.array(z.string().min(1)).max(50).optional(),
+        // Linked repo name -> the types its linked workspace takes, for
+        // `linkedBinaries`.
+        linkedArtifactTypes: z
+          .record(z.string().min(1), z.array(z.string().min(1)).max(50))
+          .optional(),
       }),
     )
     .query(async ({ ctx, input }) => {
@@ -228,6 +239,12 @@ export const teamSyncRouter = createTRPCRouter({
         numbers,
         [...new Set(input.artifactTypes ?? [])],
       );
+      const linkedBinaries = await changelistLinkedBinariesStatus(
+        ctx,
+        repo,
+        numbers,
+        input.linkedArtifactTypes ?? {},
+      );
 
       const result: Record<string, ChangelistMeta> = {};
       for (const number of numbers) {
@@ -241,6 +258,7 @@ export const teamSyncRouter = createTRPCRouter({
             classification.get(number)?.hasContentChanges ?? false,
           pinChanges: pinChanges.get(number) ?? [],
           binaries: binaries.get(number) ?? {},
+          linkedBinaries: linkedBinaries.get(number) ?? {},
         };
       }
 
@@ -435,27 +453,140 @@ async function changelistBinariesStatus(
       ctx.db,
       repoId,
       numbers,
-      types,
+      buildOutputTypes(types, configResult?.config?.artifacts),
       requiredBadgesByType,
-      async (all) => {
-        const classification = await classifyChangelists(ctx, repo, repoId, all);
-        // Moving a required link's pin (an engine or shared plugin upgrade)
-        // changes what the binaries are built against, so it counts as code
-        // even though only teamsync.yaml changed. Optional links (art sources)
-        // don't.
-        for (const number of await requiredPinMoves(ctx, repo, repoId, all)) {
-          const flags = classification.get(number);
-          classification.set(number, {
-            hasContentChanges: flags?.hasContentChanges ?? false,
-            hasCodeChanges: true,
-          });
-        }
-        return classification;
-      },
+      (all) => classifyForBinaries(ctx, repo, repoId, all),
     );
   } catch {
     return new Map();
   }
+}
+
+/**
+ * The types worth grading: build outputs. A channel marked `buildOutput:
+ * false` (screenshots) is attached now and then, so grading it would grey
+ * nearly every row. A type the config doesn't list is graded, as a build
+ * output.
+ */
+function buildOutputTypes(
+  types: string[],
+  channels: { type: string; buildOutput: boolean }[] | undefined,
+): string[] {
+  return types.filter(
+    (type) => channels?.find((c) => c.type === type)?.buildOutput !== false,
+  );
+}
+
+/**
+ * Code/content flags as binaries freshness sees them. Moving a required
+ * link's pin (an engine or shared plugin upgrade) changes what the binaries
+ * are built against, so it counts as code even though only teamsync.yaml
+ * changed. Optional links (art sources) don't.
+ */
+async function classifyForBinaries(
+  ctx: TeamSyncContext,
+  repo: { id: string; orgId: string; r2BucketName: string | null },
+  repoId: string,
+  numbers: number[],
+): Promise<Map<number, { hasCodeChanges: boolean; hasContentChanges: boolean }>> {
+  const classification = await classifyChangelists(ctx, repo, repoId, numbers);
+  for (const number of await requiredPinMoves(ctx, repo, repoId, numbers)) {
+    const flags = classification.get(number);
+    classification.set(number, {
+      hasContentChanges: flags?.hasContentChanges ?? false,
+      hasCodeChanges: true,
+    });
+  }
+  return classification;
+}
+
+/**
+ * Binaries freshness of linked repos (an engine's binaries) for a page of
+ * the parent's changelists: each changelist's config gives the pin for each
+ * linked repo, and that repo's binaries are graded at the pin, in that repo.
+ * Repos the user can't read, or links a changelist doesn't have, are left
+ * out. Failures leave it empty rather than failing the page.
+ */
+async function changelistLinkedBinariesStatus(
+  ctx: TeamSyncContext,
+  repo: { id: string; orgId: string; r2BucketName: string | null },
+  numbers: number[],
+  linkedTypes: Record<string, string[]>,
+): Promise<Map<number, Record<string, Record<string, BinariesStatusEntry>>>> {
+  const result = new Map<number, Record<string, Record<string, BinariesStatusEntry>>>();
+  const wanted = new Map(
+    Object.entries(linkedTypes)
+      .filter(([, types]) => types.length > 0)
+      .map(([name, types]) => [name.toLowerCase(), { name, types: [...new Set(types)] }]),
+  );
+  if (wanted.size === 0) return result;
+
+  try {
+    // The pin each changelist sets for each wanted repo. Configs are cached by
+    // the changelist that last touched teamsync.yaml, so this is cheap.
+    const pinsByRepo = new Map<string, Map<number, number>>();
+    for (const number of numbers) {
+      const config = await getTeamSyncConfig(ctx.db, ctx.session.user.id, repo, number).catch(
+        () => null,
+      );
+      for (const link of config?.config?.linkedRepos ?? []) {
+        const key = link.repo.toLowerCase();
+        if (!wanted.has(key)) continue;
+        const pins = pinsByRepo.get(key) ?? new Map<number, number>();
+        pins.set(number, link.changelist);
+        pinsByRepo.set(key, pins);
+      }
+    }
+
+    for (const [key, pins] of pinsByRepo) {
+      const { name, types } = wanted.get(key)!;
+      // Repo names match without case, as links do everywhere else.
+      const linked = (
+        await ctx.db.repo.findMany({
+          where: { orgId: repo.orgId, deletedAt: null },
+          select: { id: true, name: true },
+        })
+      ).find((r) => r.name.toLowerCase() === key);
+      if (!linked) continue;
+      let linkedRepo: { id: string; orgId: string; r2BucketName: string | null };
+      try {
+        linkedRepo = (await getUserAndRepoWithAccess(ctx, linked.id, RepoAccess.READ)).repo;
+      } catch {
+        continue;
+      }
+
+      const pinNumbers = [...new Set(pins.values())];
+      const linkedConfig = await getTeamSyncConfig(
+        ctx.db,
+        ctx.session.user.id,
+        linkedRepo,
+        Math.max(...pinNumbers),
+      ).catch(() => null);
+      const requiredBadgesByType = new Map<string, string[]>();
+      for (const channel of linkedConfig?.config?.artifacts ?? []) {
+        requiredBadgesByType.set(channel.type, channel.requiredBadges);
+      }
+      const statuses = await loadBinariesStatus(
+        ctx.db,
+        linkedRepo.id,
+        pinNumbers,
+        buildOutputTypes(types, linkedConfig?.config?.artifacts),
+        requiredBadgesByType,
+        (all) => classifyForBinaries(ctx, linkedRepo, linkedRepo.id, all),
+      );
+
+      for (const [number, pin] of pins) {
+        const atPin = statuses.get(pin);
+        if (!atPin) continue;
+        const record = result.get(number) ?? {};
+        record[name] = atPin;
+        result.set(number, record);
+      }
+    }
+  } catch {
+    return new Map();
+  }
+  return result;
 }
 
 /**

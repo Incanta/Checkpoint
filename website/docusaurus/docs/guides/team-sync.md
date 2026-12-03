@@ -71,6 +71,12 @@ To choose types:
 
 No types are selected by default. Your choice saves immediately and applies on the next sync. Unticking a type removes its files on the next sync. If an `artifacts` entry has `requiredBadges`, Team Sync only uses sets from changelists where all of those badges succeeded: binaries a build uploaded before it finished, or before it failed, are never applied. Team Sync looks back up to 200 changelists for a matching set.
 
+The same dialog lists the artifact types of your [linked repos](linked-repos.md), such as an engine's binaries, under each repo's name. Those choices are saved on the linked repo's workspace, and its binaries are applied when Team Sync syncs it to the pin. They also count toward greying out rows: a changelist whose engine pin has no matching engine binaries yet is greyed, even if its own build is done. On a small team without engine CI, whoever builds the engine can upload its binaries for everyone with `checkpoint artifact upload <engine changelist> --type <type>` from the engine's workspace.
+
+### Building over downloaded binaries
+
+You can still build locally when you need to change code. If a **Build** overwrites downloaded binaries, Team Sync notes it, and your next sync puts the downloaded binaries back, even at the same changelist. Your code changes stay, so build again if you still need them.
+
 When the binaries a sync applies come from an older changelist, or there are none yet, the sync notification says so ("Using binaries from CL 1234."), and the status bar shows which changelist each applied set came from.
 
 See [Artifacts and CI](artifacts-and-ci.md) for how CI uploads artifacts and posts badges.
@@ -385,6 +391,7 @@ Each entry declares an artifact type: a kind of build output CI uploads and peop
 | `type` | id | (required) | The artifact type, such as `editor-win64`. CI names it when uploading. |
 | `name` | string | | Friendlier label in the **Sync artifacts** dialog. |
 | `requiredBadges` | list of badge names | `[]` | Only use sets from changelists where all of these badges are `SUCCESS`. These badges also define "good" for **Sync Latest Good** and scheduled sync. |
+| `buildOutput` | boolean | `true` | Whether the type is built from the code, like binaries. Team Sync greys out changelists whose set of a build-output type wouldn't match their code. Set `false` for things attached now and then, like screenshots, which never grey a row. |
 | `include` | list of patterns | `[]` | Files `checkpoint artifact upload --type <type>` collects when CI names no files. |
 | `exclude` | list of patterns | `[]` | Files left out of an upload, even inside folders CI names. |
 

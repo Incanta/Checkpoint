@@ -283,6 +283,14 @@ export type Channels = {
   "team-sync:cancel-job": { jobId: string };
   // Persist per-workspace Team Sync settings.
   "team-sync:update-settings": { settings: any };
+  // Load the artifact channels and chosen types of each linked repo this
+  // workspace follows (an engine's binaries), into teamSyncLinkedArtifacts.
+  "team-sync:linked-artifacts:get": null;
+  // Choose the artifact types a linked workspace syncs (saved on it).
+  "team-sync:linked-artifacts:set": {
+    workspaceId: string;
+    artifactTypes: string[];
+  };
   // Sync to the newest changelist whose required badges are all green.
   "team-sync:sync-latest-good": null;
   // No changelist qualified as "latest good".

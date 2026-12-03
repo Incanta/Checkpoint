@@ -51,7 +51,7 @@ import { computeBinariesStatus } from "~/server/team-sync/binaries-status";
 import { createTestDb, type TestDb } from "../harness/db";
 import { makeOrg, makeRepo, makeUser } from "../harness/fixtures";
 import { closeAllStateStores } from "../../../core/daemon/src/util/state-store.js";
-import { invalidateArtifactType } from "../../../core/daemon/src/util/team-sync/artifacts.js";
+import { getWorkspaceState } from "../../../core/daemon/src/util/util.js";
 import { DaemonManager } from "../../../core/daemon/src/daemon-manager.js";
 import {
   apiAs,
@@ -299,6 +299,28 @@ describe("binaries freshness end to end", { timeout: 120_000 }, () => {
     expect((await statusOf(cl))[cl]).toEqual({ status: "none", changelistNumber: null });
   });
 
+  it("never grades a type that isn't a build output, like screenshots", async () => {
+    await put(
+      builder,
+      "teamsync.yaml",
+      `${CONFIG_YAML}  - type: screenshots\n    buildOutput: false\n    include: ["Screenshots/"]\n`,
+    );
+    await stageAndSubmit(builder, ["teamsync.yaml"]);
+    await setTeamSync(artist, { artifactTypes: [TYPE, "screenshots"] });
+    const cl = await submit("code", 1);
+    await build(cl);
+
+    const daemon = await daemonApi();
+    const meta = await daemon.workspaces.teamSync.getChangelistMeta({
+      ...seatIds(artist),
+      changelistNumbers: [cl],
+    });
+    // No screenshots exist anywhere, and that greys nothing.
+    expect(meta[String(cl)]?.binaries).toEqual({
+      [TYPE]: { status: "exact", changelistNumber: cl },
+    });
+  });
+
   it("omits binaries for a workspace that takes none", async () => {
     await setTeamSync(artist, {});
     const cl = await submit("code", 1);
@@ -333,18 +355,77 @@ describe("binaries freshness end to end", { timeout: 120_000 }, () => {
     expect(exists(artist, "Binaries/Game.exe")).toBe(false);
   });
 
-  it("puts the downloaded binaries back after a local build overwrote them", async () => {
-    const cl = await submit("code", 1);
-    await build(cl);
-    await syncLatest(artist);
-    expect(await read(artist, "Binaries/Game.exe")).toBe(`built from ${cl}`);
+  describe("a local build over downloaded binaries (build when you must)", () => {
+    /** A Team Sync build of the artist's workspace; resolves when it ends. */
+    const localBuild = async () => {
+      const daemon = await daemonApi();
+      const { jobId } = await daemon.workspaces.teamSync.build({ ...seatIds(artist) });
+      for (const deadline = Date.now() + 60_000; ; ) {
+        const job = await daemon.jobs.getStatus({ jobId });
+        if (job.status === "completed" || job.status === "failed") return job;
+        if (Date.now() > deadline) throw new Error("the build did not finish");
+        await new Promise((r) => setTimeout(r, 50));
+      }
+    };
 
-    // A local build replaces the downloaded binaries and marks them invalid.
-    await put(artist, "Binaries/Game.exe", "built locally");
-    await invalidateArtifactType(utilWorkspace(artist), TYPE, ["Binaries/Game.exe"]);
+    /** Commits a build step that writes `file`, so a Team Sync build replaces it. */
+    const commitBuildStep = async (file: string) => {
+      await put(
+        builder,
+        "teamsync.yaml",
+        `${CONFIG_YAML}buildSteps:\n  - id: compile\n    name: Compile\n    type: command\n    command: node\n    arguments: -e "require('fs').writeFileSync('${file}', 'built locally')"\n    normalSync: true\n`,
+      );
+      await stageAndSubmit(builder, ["teamsync.yaml"]);
+    };
 
-    // The next sync re-extracts the set, even though the changelist is the same.
-    await syncLatest(artist);
-    expect(await read(artist, "Binaries/Game.exe")).toBe(`built from ${cl}`);
+    const invalidated = async () =>
+      (await getWorkspaceState(artist.root, "sqlite")).teamSync?.appliedArtifacts?.[TYPE]
+        ?.invalidatedByLocalBuild ?? false;
+
+    it("keeps the local build until the next sync, which puts the downloaded set back", async () => {
+      await commitBuildStep("Binaries/Game.exe");
+      const cl = await submit("code", 1);
+      await build(cl);
+      await syncLatest(artist);
+      expect(await read(artist, "Binaries/Game.exe")).toBe(`built from ${cl}`);
+
+      const job = await localBuild();
+      expect(job.status).toBe("completed");
+      expect(await read(artist, "Binaries/Game.exe")).toBe("built locally");
+      expect(await invalidated()).toBe(true);
+
+      // Even at the same changelist, the next sync replaces the local build.
+      await syncLatest(artist);
+      expect(await read(artist, "Binaries/Game.exe")).toBe(`built from ${cl}`);
+      expect(await invalidated()).toBe(false);
+    });
+
+    it("leaves the downloaded set alone when the build didn't touch it", async () => {
+      await commitBuildStep("build-output.log");
+      const cl = await submit("code", 1);
+      await build(cl);
+      await syncLatest(artist);
+
+      expect((await localBuild()).status).toBe("completed");
+      expect(await invalidated()).toBe(false);
+      expect(await read(artist, "Binaries/Game.exe")).toBe(`built from ${cl}`);
+    });
+
+    it("counts a build that failed after overwriting the binaries", async () => {
+      await put(
+        builder,
+        "teamsync.yaml",
+        `${CONFIG_YAML}buildSteps:\n  - id: compile\n    name: Compile\n    type: command\n    command: node\n    arguments: -e "require('fs').writeFileSync('Binaries/Game.exe', 'half built'); process.exit(3)"\n    normalSync: true\n`,
+      );
+      await stageAndSubmit(builder, ["teamsync.yaml"]);
+      const cl = await submit("code", 1);
+      await build(cl);
+      await syncLatest(artist);
+
+      expect((await localBuild()).status).not.toBe("completed");
+      expect(await invalidated()).toBe(true);
+      await syncLatest(artist);
+      expect(await read(artist, "Binaries/Game.exe")).toBe(`built from ${cl}`);
+    });
   });
 });
