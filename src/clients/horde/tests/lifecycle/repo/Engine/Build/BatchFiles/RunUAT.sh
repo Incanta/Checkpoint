@@ -10,8 +10,10 @@
 #                                   changelist as the "binaries" artifact set with the Checkpoint
 #                                   CLI, and write the node's output tag manifest.
 #
-# The compile node holds while $LIFECYCLE_GATE_FILE is set and that file does not exist yet, so a
-# test can observe the build as started but not finished. It gives up after 10 minutes.
+# When $LIFECYCLE_GATE_FILE is set, the compile node holds twice, so a test can observe each window
+# of a build in progress: before compiling until that file exists (started, nothing uploaded), and
+# after uploading the binaries until "$LIFECYCLE_GATE_FILE.finish" exists (binaries attached, badge
+# still STARTING). Each hold gives up after 10 minutes.
 #
 # The CLI and its settings (CHECKPOINT_CLI, CHECKPOINT_DAEMONLESS, CHECKPOINT_DAEMON_BIN) come from
 # the Checkpoint workspace materializer. The login is the one the materializer stored when it synced.
@@ -76,18 +78,22 @@ esac
 change="${uebp_CL:?uebp_CL is not set; this must run under the Horde JobDriver}"
 echo "Fake BuildGraph: compiling the game at changelist $change"
 
-if [ -n "${LIFECYCLE_GATE_FILE:-}" ]; then
-  echo "Waiting for $LIFECYCLE_GATE_FILE before finishing the compile"
+# Holds until the named file exists, when the test set LIFECYCLE_GATE_FILE. No-op otherwise.
+wait_for_gate() {
+  [ -n "${LIFECYCLE_GATE_FILE:-}" ] || return 0
+  echo "Waiting for $1 ($2)"
   waited=0
-  while [ ! -e "$LIFECYCLE_GATE_FILE" ]; do
+  while [ ! -e "$1" ]; do
     if [ "$waited" -ge 600 ]; then
-      echo "Gave up waiting for $LIFECYCLE_GATE_FILE" >&2
+      echo "Gave up waiting for $1" >&2
       exit 1
     fi
     sleep 1
     waited=$((waited + 1))
   done
-fi
+}
+
+wait_for_gate "${LIFECYCLE_GATE_FILE:-}" "before compiling"
 
 # "Build" the binaries. Their content names the changelist, so a test can tell which build it got.
 mkdir -p "$workspace/Game/Binaries/Linux"
@@ -99,6 +105,11 @@ chmod +x "$workspace/Game/Binaries/Linux/LifecycleGame"
 # include patterns for "binaries" select.
 cli="${CHECKPOINT_CLI:-checkpoint}"
 (cd "$workspace" && "$cli" artifact upload "$change" --type binaries --message "Horde build of changelist $change")
+
+# A real build keeps going after the compile uploads (cook, package, tests), so the binaries sit on
+# the changelist while its Compile badge is still STARTING. Hold here so the test can check that
+# Team Sync does not hand them out before the badge succeeds (teamsync.yaml's requiredBadges).
+wait_for_gate "${LIFECYCLE_GATE_FILE:-}.finish" "after uploading, before finishing"
 
 # BuildGraph's output tag manifest. The binaries go to Checkpoint, not to Horde's temp storage, so
 # the node reports no files.

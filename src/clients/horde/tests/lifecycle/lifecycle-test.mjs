@@ -10,8 +10,10 @@
 //    4. Client A submits a change.
 //    5. Horde builds it: a real agent syncs the changelist through the Checkpoint JobDriver and runs
 //       the "Compile Game" node.
-//    6. Client B sees the new changelist, with the Compile badge started but not finished.
-//    7. Horde finishes and uploads the binaries to the changelist as the "binaries" artifact set.
+//    6. Client B sees the new changelist, with the Compile badge started but not finished, and B and
+//       C pull it mid-build.
+//    7. Horde uploads the binaries to the changelist as the "binaries" artifact set, and keeps going
+//       before finishing: while the badge is still STARTING, Client B's pull must not apply them.
 //    8. Client B sees Compile succeed and pulls the changelist with its binaries.
 //    9. Client B adds screenshots to the changelist by hand.
 //   10. Client A pulls the changelist and gets binaries and screenshots.
@@ -27,7 +29,9 @@
 //
 //   node lifecycle-test.mjs run --state <file> --gate-file <path> [--horde <url>]
 //     Steps 3 to 12. The Horde agent must run with LIFECYCLE_GATE_FILE=<path>: the compile node
-//     holds until this script creates that file, which is how step 6 sees an unfinished build.
+//     holds until this script creates that file (step 6 sees a build that has started), then again
+//     after uploading until "<path>.finish" exists (step 7 sees binaries attached to an unfinished
+//     build). The script orders the build by these files, not by sleeps.
 //
 // Everything goes through the running app (:13000) and daemon (~/.checkpoint/daemon.json), the
 // same HTTP APIs the desktop client uses. Each client is its own user (dev login) with its own
@@ -403,7 +407,11 @@ async function run() {
   state = JSON.parse(fs.readFileSync(args.state, "utf8"));
   const gateFile = args["gate-file"];
   if (!gateFile) throw new Error("--gate-file is required for run (and the agent needs LIFECYCLE_GATE_FILE set to it)");
+  // RunUAT holds the compile twice: before compiling until gateFile exists, and after uploading the
+  // binaries until finishGateFile exists.
+  const finishGateFile = `${gateFile}.finish`;
   fs.rmSync(gateFile, { force: true });
+  fs.rmSync(finishGateFile, { force: true });
 
   const { a, b, c } = state.clients;
 
@@ -477,15 +485,42 @@ async function run() {
   const runningJob = await hordeJob(jobId);
   assert(runningJob.state !== "Complete", "the Horde job is still running", describeJob(runningJob));
 
-  // C syncs mid-build: gets the new source and content, and no binaries.
-  await teamSyncPull(c);
-  assert(read(c, MAP_FILE).includes("revision 2"), `Client C pulled changelist ${change} mid-build`);
-  assert(BINARIES.every((rel) => !exists(c, rel)), "Client C has no binaries");
+  // B and C sync mid-build: both get the new source and content, and neither gets binaries (there
+  // are none yet).
+  for (const client of [b, c]) {
+    await teamSyncPull(client);
+    assert(read(client, MAP_FILE).includes("revision 2"), `${client.name} pulled changelist ${change} mid-build`);
+    assert(BINARIES.every((rel) => !exists(client, rel)), `${client.name} has no binaries`);
+  }
 
   // ── 7 ──
-  step("7. Horde finishes the build and uploads the binaries to the changelist");
+  step("7. Horde uploads the binaries to the changelist, then finishes the build");
   fs.mkdirSync(path.dirname(gateFile), { recursive: true });
   fs.writeFileSync(gateFile, `released by the lifecycle test at ${new Date().toISOString()}\n`);
+
+  // RunUAT now compiles, uploads, and holds before finishing: the binaries are on the changelist but
+  // the Compile badge is still STARTING, as in a real build whose later nodes are still running.
+  const uploadedMeta = await waitFor(
+    `the binaries to be attached to changelist ${change}`,
+    async () => {
+      const job = await hordeJob(jobId);
+      if (job.state === "Complete") throw new Error(`Horde job finished before the binaries were seen: ${describeJob(job)}`);
+      const meta = await changelistMeta(b, change);
+      return { done: meta.artifactTypes.includes("binaries"), value: meta, detail: { badges: meta?.badges, artifactTypes: meta?.artifactTypes } };
+    },
+    { timeoutMs: 120_000 },
+  );
+  ok("the build attached binaries to the changelist");
+  assert(badgeState(uploadedMeta, "Compile") === "STARTING", "the Compile badge is still STARTING after the upload", uploadedMeta.badges);
+  const uploadingJob = await hordeJob(jobId);
+  assert(uploadingJob.state !== "Complete", "the Horde job is still running after the upload", describeJob(uploadingJob));
+
+  // The binaries channel requires a successful Compile badge, so Team Sync must not apply binaries
+  // that are attached but not yet good.
+  await teamSyncPull(b);
+  assert(BINARIES.every((rel) => !exists(b, rel)), "Client B gets no binaries while the Compile badge is STARTING");
+
+  fs.writeFileSync(finishGateFile, `released by the lifecycle test at ${new Date().toISOString()}\n`);
   const finishedJob = await waitFor(
     `Horde job ${jobId} to complete`,
     async () => {
