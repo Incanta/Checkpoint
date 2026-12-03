@@ -4,6 +4,10 @@
 		{
 			"id": "checkpoint-ci-main",
 			"path": "checkpoint-ci-main.stream.json"
+		},
+		{
+			"id": "checkpoint-ci-lifecycle",
+			"path": "checkpoint-ci-lifecycle.stream.json"
 		}
 	]
 }

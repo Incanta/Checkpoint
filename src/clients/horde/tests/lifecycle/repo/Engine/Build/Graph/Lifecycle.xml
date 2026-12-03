@@ -1,0 +1,14 @@
+<?xml version='1.0' ?>
+<!--
+  The graph the Horde lifecycle test's template names with -Script=. The fake RunUAT.sh next door
+  does not read it; it exports the same graph itself. This is what the real BuildGraph script would
+  look like.
+-->
+<BuildGraph xmlns="http://www.epicgames.com/BuildGraph" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.epicgames.com/BuildGraph ../Schema.xsd">
+	<Agent Name="Lifecycle" Type="Lifecycle">
+		<Node Name="Compile Game">
+			<Compile Target="LifecycleGame" Platform="Linux" Configuration="Development"/>
+		</Node>
+	</Agent>
+	<Badge Name="Compile" Project="" Requires="Compile Game"/>
+</BuildGraph>

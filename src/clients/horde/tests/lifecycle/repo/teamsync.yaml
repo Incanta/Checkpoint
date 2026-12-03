@@ -1,0 +1,23 @@
+# Team Sync config for the simulated Unreal project in the Horde lifecycle test.
+version: 1
+project:
+  name: Lifecycle Game
+
+artifacts:
+  # Built by Horde's "Compile Game" node (see Engine/Build/BatchFiles/RunUAT.sh). Workspaces only
+  # take a changelist's binaries once its "Compile" badge, which Horde posts, is SUCCESS.
+  - type: binaries
+    name: Game binaries
+    requiredBadges: [Compile]
+    include:
+      - Game/Binaries/**
+
+  # Added by people (for example QA) after the build.
+  - type: screenshots
+    name: Screenshots
+    include:
+      - Game/Saved/Screenshots/**
+
+badges:
+  columns:
+    - name: Compile

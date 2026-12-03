@@ -7,6 +7,9 @@ name: Horde Integration Test
 # Epic's image is private to accounts linked to the EpicGames GitHub org. Pulling it needs:
 #   - secret HORDE_IMAGE_TOKEN: a classic PAT with read:packages from a linked account
 #   - variable HORDE_IMAGE_USER: that account's GitHub username
+# The lifecycle test also runs a real Horde agent, which the image does not ship. It needs:
+#   - secret HORDE_AGENT_URL: where to download the agent zip that
+#     src/clients/horde/scripts/build-agent-bundle.ps1 builds (Epic's code, so hosted privately)
 # (Settings > Secrets and variables > Actions.) Without them the job fails rather than skipping.
 
 on:
@@ -42,6 +45,7 @@ env:
   HORDE_IMAGE: ghcr.io/epicgames/horde-server:5.8.0
   HORDE_PORT: "13340"
   HORDE_STREAM_ID: checkpoint-ci-main
+  LIFECYCLE_STREAM_ID: checkpoint-ci-lifecycle
   DOTNET_NOLOGO: "1"
   DOTNET_CLI_TELEMETRY_OPTOUT: "1"
 
@@ -69,7 +73,7 @@ jobs:
   horde:
     name: horde server
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 75
 
     # Horde's own dependencies. The Horde container runs on the host network, so it reaches these
     # (and the Checkpoint app) on localhost.
@@ -103,12 +107,14 @@ jobs:
         env:
           HORDE_IMAGE_TOKEN: ${{ secrets.HORDE_IMAGE_TOKEN }}
           HORDE_IMAGE_USER: ${{ vars.HORDE_IMAGE_USER }}
+          HORDE_AGENT_URL: ${{ secrets.HORDE_AGENT_URL }}
         run: |
           missing=()
           [ -n "$HORDE_IMAGE_TOKEN" ] || missing+=("secret HORDE_IMAGE_TOKEN")
           [ -n "$HORDE_IMAGE_USER" ] || missing+=("variable HORDE_IMAGE_USER")
+          [ -n "$HORDE_AGENT_URL" ] || missing+=("secret HORDE_AGENT_URL")
           if [ ${#missing[@]} -gt 0 ]; then
-            echo "::error::Cannot pull $HORDE_IMAGE without ${missing[*]}. See the header of .github/workflows/horde-integration.yaml."
+            echo "::error::Cannot run the Horde tests without ${missing[*]}. See the header of .github/workflows/horde-integration.yaml."
             exit 1
           fi
 
@@ -180,8 +186,8 @@ jobs:
           path: .ci/longtail-addon
           key: longtail-addon-${{ runner.os }}-${{ runner.arch }}-node24-build1-${{ steps.addon-fp.outputs.fingerprint }}
 
+      # Always: the lifecycle test builds the CLI even when the addon is cached.
       - name: Install C++ dependencies
-        if: steps.addon-cache.outputs.cache-hit != 'true'
         run: |
           missing=()
           command -v cmake > /dev/null || missing+=(cmake)
@@ -204,6 +210,21 @@ jobs:
 
       - name: Use the source-built longtail addon
         run: node scripts/ci/install-local-addon.mjs
+
+      # The Horde agent syncs and uploads build artifacts with this commit's CLI, in daemonless
+      # mode, which runs the bundled daemon (built here with the source-built addon).
+      - name: Build CLI
+        run: |
+          mkdir -p src/clients/cli/build
+          cmake -S src/clients/cli -B src/clients/cli/build
+          cmake --build src/clients/cli/build --parallel
+          src/clients/cli/build/checkpoint --help > /dev/null
+
+      - name: Build the bundled daemon
+        run: |
+          npm install -g esbuild
+          bash scripts/build-daemon.sh "$RUNNER_TEMP/daemon-bin"
+          ls -la "$RUNNER_TEMP/daemon-bin"
 
       - name: Start services
         run: yarn dev --background
@@ -237,6 +258,15 @@ jobs:
             --token "${{ steps.auth.outputs.API_TOKEN }}" \
             --workdir "$RUNNER_TEMP"
 
+      # Step 1 of the lifecycle test (the repo and its users), before Horde reads the stream config.
+      - name: Seed the lifecycle repo
+        env:
+          CHECKPOINT_API_TOKEN: ${{ steps.auth.outputs.API_TOKEN }}
+        run: |
+          node src/clients/horde/tests/lifecycle/lifecycle-test.mjs seed \
+            --state "$RUNNER_TEMP/lifecycle-state.json" \
+            --workdir "$RUNNER_TEMP"
+
       # ----------------------------------------------------------------
       # Horde server with the plugin mounted (the documented Docker deployment).
       # ----------------------------------------------------------------
@@ -255,6 +285,7 @@ jobs:
             -e Horde__Http2Port=13342 \
             -e Horde__DatabaseConnectionString="mongodb://localhost:27017/Horde" \
             -e Horde__RedisConnectionConfig="localhost:6379" \
+            -e Horde__AutoEnrollAgents=true \
             -e CHECKPOINT_API_TOKEN \
             -v "$data:/app/Data" \
             -v "$plugin/HordeServer.Checkpoint.dll:/app/HordeServer.Checkpoint.dll:ro" \
@@ -308,6 +339,74 @@ jobs:
         run: dotnet test src/clients/horde/tests/Checkpoint.Integration.Tests/Checkpoint.Integration.Tests.csproj --logger "console;verbosity=normal"
 
       # ----------------------------------------------------------------
+      # Lifecycle test: a real Horde agent (with the Checkpoint JobDriver) builds a changelist while
+      # three Team Sync clients watch, pull, add artifacts, and vote. See
+      # src/clients/horde/tests/lifecycle/lifecycle-test.mjs for the steps.
+      # ----------------------------------------------------------------
+      - name: Download the Horde agent
+        env:
+          HORDE_AGENT_URL: ${{ secrets.HORDE_AGENT_URL }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/horde-agent"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/horde-agent.zip" "$HORDE_AGENT_URL"
+          unzip -q "$RUNNER_TEMP/horde-agent.zip" -d "$RUNNER_TEMP/horde-agent"
+          test -f "$RUNNER_TEMP/horde-agent/HordeAgent.dll"
+          test -f "$RUNNER_TEMP/horde-agent/JobDriver/JobDriver.dll"
+
+      # Runs natively (not in a container), as the runner user, with a home of its own: like a
+      # dedicated build machine, it keeps its own Checkpoint login and Horde registration. The server
+      # auto-enrolls it (Horde__AutoEnrollAgents above), and its Linux platform puts it in the
+      # linux-ue5 pool the lifecycle stream uses.
+      - name: Start the Horde agent
+        env:
+          CHECKPOINT_API_TOKEN: ${{ steps.auth.outputs.API_TOKEN }}
+        run: |
+          agent_home="$RUNNER_TEMP/agent-home"
+          mkdir -p "$agent_home" "$RUNNER_TEMP/agent-work" "$RUNNER_TEMP/logs"
+          cd "$RUNNER_TEMP/horde-agent"
+          HOME="$agent_home" \
+          DOTNET_CLI_HOME="$agent_home" \
+          Horde__Server=ci \
+          Horde__ServerProfiles__ci__Name=ci \
+          Horde__ServerProfiles__ci__Url="http://localhost:$HORDE_PORT" \
+          Horde__Name=lifecycle-agent \
+          Horde__Installed=false \
+          Horde__WorkingDir="$RUNNER_TEMP/agent-work" \
+          CHECKPOINT_CLI="$GITHUB_WORKSPACE/src/clients/cli/build/checkpoint" \
+          CHECKPOINT_DAEMON_BIN="$RUNNER_TEMP/daemon-bin" \
+          LIFECYCLE_GATE_FILE="$RUNNER_TEMP/lifecycle-gate" \
+          nohup dotnet HordeAgent.dll service run > "$RUNNER_TEMP/logs/horde-agent.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/horde-agent.pid"
+
+      - name: Wait for the agent to join the pool
+        run: |
+          for i in $(seq 1 60); do
+            if ! kill -0 "$(cat "$RUNNER_TEMP/horde-agent.pid")" 2> /dev/null; then
+              echo "::error::The Horde agent exited"
+              tail -n 200 "$RUNNER_TEMP/logs/horde-agent.log"
+              exit 1
+            fi
+            if curl -s "http://localhost:$HORDE_PORT/api/v1/agents" | grep -q 'linux-ue5'; then
+              echo "The agent is online in linux-ue5"
+              exit 0
+            fi
+            echo "  waiting for the agent ($i/60)"
+            sleep 3
+          done
+          echo "::error::The agent never joined the linux-ue5 pool"
+          curl -s "http://localhost:$HORDE_PORT/api/v1/agents" | head -c 3000; echo
+          tail -n 200 "$RUNNER_TEMP/logs/horde-agent.log"
+          exit 1
+
+      - name: Run the lifecycle test
+        run: |
+          node src/clients/horde/tests/lifecycle/lifecycle-test.mjs run \
+            --state "$RUNNER_TEMP/lifecycle-state.json" \
+            --gate-file "$RUNNER_TEMP/lifecycle-gate" \
+            --horde "http://localhost:$HORDE_PORT" \
+            --stream "$LIFECYCLE_STREAM_ID"
+
+      # ----------------------------------------------------------------
       # Cleanup and diagnostics
       # ----------------------------------------------------------------
       - name: Collect logs
@@ -318,6 +417,9 @@ jobs:
           cp logs/*.log "$RUNNER_TEMP/logs/" 2>/dev/null || true
           # Horde's own log files (Log.txt, Log.json) from the mounted data dir.
           cp -r "$RUNNER_TEMP/horde-data/Logs" "$RUNNER_TEMP/logs/horde-data-logs" 2>/dev/null || true
+          # The agent's own logs, the JobDriver's, and the ephemeral daemon's.
+          cp -r "$RUNNER_TEMP/horde-agent/Data/Logs" "$RUNNER_TEMP/logs/horde-agent-logs" 2>/dev/null || true
+          cp -r "$RUNNER_TEMP/agent-home/.checkpoint/logs" "$RUNNER_TEMP/logs/agent-checkpoint-logs" 2>/dev/null || true
 
       - name: Show logs on failure
         if: failure()
@@ -340,5 +442,6 @@ jobs:
       - name: Stop services
         if: always()
         run: |
+          kill "$(cat "$RUNNER_TEMP/horde-agent.pid" 2> /dev/null)" 2> /dev/null || true
           docker rm -f horde > /dev/null 2>&1 || true
           yarn dev stop || true
