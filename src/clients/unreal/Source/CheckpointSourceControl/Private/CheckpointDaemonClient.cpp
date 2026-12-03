@@ -92,6 +92,15 @@ bool FCheckpointDaemonClient::ParseTrpcResponse(
         OutData = *JsonObj;
         return true;
       }
+      // Procedures that return a bare array (history.get, history.file,
+      // getClaimsForFiles) come back wrapped as { "items": [...] }, since
+      // callers only take an object.
+      const TArray<TSharedPtr<FJsonValue>> *JsonArray;
+      if ((*DataObj)->TryGetArrayField(TEXT("json"), JsonArray)) {
+        OutData = MakeShareable(new FJsonObject());
+        OutData->SetArrayField(TEXT("items"), *JsonArray);
+        return true;
+      }
       // Some endpoints may return data directly without json wrapper
       OutData = *DataObj;
       return true;
@@ -397,11 +406,10 @@ bool FCheckpointDaemonClient::GetActiveClaims(
     return false;
   }
 
-  // getClaimsForFiles returns a bare array; the wrapped shape is kept only
-  // for tolerance. The old key was `checkouts`, which no longer exists.
+  // getClaimsForFiles returns a bare array, which ParseTrpcResponse wraps.
   if (Result.IsValid()) {
     const TArray<TSharedPtr<FJsonValue>> *ClaimsArray;
-    if (Result->TryGetArrayField(TEXT("claims"), ClaimsArray)) {
+    if (Result->TryGetArrayField(TEXT("items"), ClaimsArray)) {
       OutClaims = *ClaimsArray;
       return true;
     }
@@ -744,10 +752,10 @@ bool FCheckpointDaemonClient::GetHistory(
     return false;
   }
 
-  // The history endpoint returns an array directly
+  // The history endpoint returns a bare array, which ParseTrpcResponse wraps.
   if (Result.IsValid()) {
     const TArray<TSharedPtr<FJsonValue>> *HistArray;
-    if (Result->TryGetArrayField(TEXT("history"), HistArray)) {
+    if (Result->TryGetArrayField(TEXT("items"), HistArray)) {
       OutHistory = *HistArray;
       return true;
     }
@@ -777,9 +785,10 @@ bool FCheckpointDaemonClient::GetFileHistory(
     return false;
   }
 
+  // A bare array of file changes, which ParseTrpcResponse wraps.
   if (Result.IsValid()) {
     const TArray<TSharedPtr<FJsonValue>> *HistArray;
-    if (Result->TryGetArrayField(TEXT("history"), HistArray)) {
+    if (Result->TryGetArrayField(TEXT("items"), HistArray)) {
       OutHistory = *HistArray;
       return true;
     }

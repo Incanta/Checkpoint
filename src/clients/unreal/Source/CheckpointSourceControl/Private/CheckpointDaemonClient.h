@@ -12,7 +12,7 @@
 // manually when integrating a newer Checkpoint daemon API. The plugin is
 // distributed independently of the bundled clients (cli/desktop/tray), so
 // this is decoupled from versions.json at the repo root.
-#define UNREAL_DAEMON_API 1
+#define UNREAL_DAEMON_API 2
 
 /** A numbered pending changelist, as `workspaces.pending.listChangelists` reports it. */
 struct FCheckpointPendingChangelist {
