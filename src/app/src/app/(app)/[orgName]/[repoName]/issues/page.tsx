@@ -6,6 +6,7 @@ import Link from "next/link";
 import { api } from "~/trpc/react";
 import { Card, Badge, Button, Avatar, EmptyState } from "~/app/_components/ui";
 import { useDocumentTitle } from "~/app/_hooks/useDocumentTitle";
+import { ExperimentalIssuesNotice } from "~/app/_components/experimental-issues-notice";
 
 const STATUS_COLORS = {
   OPEN: "success" as const,
@@ -341,11 +342,19 @@ export default function IssuesListPage() {
 
   if (repoData.issuesPlatform !== "CHECKPOINT") {
     return (
-      <ExternalIssuesList
-        repoId={repoData.id}
-        platform={repoData.issuesPlatform}
-        basePath={basePath}
-      />
+      <div>
+        <ExperimentalIssuesNotice
+          platformLabel={
+            PLATFORM_LABELS[repoData.issuesPlatform] ?? repoData.issuesPlatform
+          }
+          className="mb-4"
+        />
+        <ExternalIssuesList
+          repoId={repoData.id}
+          platform={repoData.issuesPlatform}
+          basePath={basePath}
+        />
+      </div>
     );
   }
 

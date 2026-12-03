@@ -7,6 +7,7 @@ import { Button, Card, Badge } from "~/app/_components/ui";
 import { useDocumentTitle } from "~/app/_hooks/useDocumentTitle";
 import { useLicenseTier } from "~/app/_hooks/use-license-tier";
 import { DeleteEntityModal } from "~/app/_components/delete-entity-modal";
+import { ExperimentalIssuesNotice } from "~/app/_components/experimental-issues-notice";
 
 function MergePermissionList({
   repoId,
@@ -99,13 +100,22 @@ const INPUT_CLASS =
 
 const ISSUE_PLATFORMS = [
   { value: "CHECKPOINT", label: "Checkpoint" },
-  { value: "JIRA", label: "Jira" },
-  { value: "CODECKS", label: "Codecks" },
-  { value: "HACKNPLAN", label: "HacknPlan" },
+  { value: "JIRA", label: "Jira (Experimental)" },
+  { value: "CODECKS", label: "Codecks (Experimental)" },
+  { value: "HACKNPLAN", label: "HacknPlan (Experimental)" },
   { value: "DISABLED", label: "Disabled" },
 ] as const;
 
 type IssuePlatformValue = (typeof ISSUE_PLATFORMS)[number]["value"];
+
+// Plain names for the notice, without the dropdown's "(Experimental)" suffix
+const PLATFORM_NAMES: Record<IssuePlatformValue, string> = {
+  CHECKPOINT: "Checkpoint",
+  JIRA: "Jira",
+  CODECKS: "Codecks",
+  HACKNPLAN: "HacknPlan",
+  DISABLED: "Disabled",
+};
 
 function IssueTrackerCard({ repoId }: { repoId: string }) {
   const utils = api.useUtils();
@@ -197,6 +207,12 @@ function IssueTrackerCard({ repoId }: { repoId: string }) {
               </option>
             ))}
           </select>
+          {isExternal && (
+            <ExperimentalIssuesNotice
+              platformLabel={PLATFORM_NAMES[platform]}
+              className="mt-2"
+            />
+          )}
         </div>
 
         {platform === "JIRA" && (
