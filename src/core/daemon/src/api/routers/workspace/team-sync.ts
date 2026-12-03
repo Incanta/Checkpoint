@@ -24,8 +24,10 @@ import { getProjectInfo } from "../../../util/unreal/index.js";
 import { compileFilter } from "../../../util/team-sync/filter.js";
 import { previewClean, executeClean } from "../../../util/team-sync/clean.js";
 import {
+  configAt,
   getLinkStatuses,
   saveLinkEntry as saveLinkEntryToConfig,
+  syncedOrHead,
 } from "../../../util/team-sync/linked-repos.js";
 import {
   getBisectState,
@@ -226,10 +228,15 @@ export const teamSyncRouter = router({
       );
 
       const client = await CreateApiClientAuth(input.daemonId);
+      // The workspace's own artifact types, so each row says whether its
+      // binaries would match (the changelist browser greys out stale ones).
+      const artifactTypes =
+        (await loadUtilWorkspace(workspace)).teamSync?.artifactTypes ?? [];
       try {
         return await client.teamSync.getChangelistMeta.query({
           repoId: workspace.repoId,
           changelistNumbers: input.changelistNumbers,
+          ...(artifactTypes.length > 0 && { artifactTypes }),
         });
       } catch {
         // Unlicensed or transient error: degrade to no metadata.
@@ -635,10 +642,14 @@ export const teamSyncRouter = router({
       const backend = (await DaemonConfig.Get()).stateBackend;
       const parentState = await getWorkspaceState(parent.localPath, backend);
       const client = await CreateApiClientAuth(input.daemonId);
-      const { config } = await client.teamSync.getConfig.query({
-        repoId: parent.repoId,
-        changelistNumber: parentState.changelistNumber,
-      });
+      // A workspace that never synced takes its links from the branch head,
+      // so a required link can be set up before the first sync it blocks.
+      const config = (
+        await configAt(
+          await loadUtilWorkspace(parent),
+          syncedOrHead(parentState.changelistNumber),
+        )
+      )?.config;
       const link = config?.linkedRepos?.find(
         (l) => l.repo.toLowerCase() === input.repo.toLowerCase(),
       );

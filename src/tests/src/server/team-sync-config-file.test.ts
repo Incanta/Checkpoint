@@ -93,7 +93,13 @@ describe("teamsync.yaml at the repo root", { timeout: 120_000 }, () => {
     expect(result.errors).toBeNull();
     expect(result.sourceChangelistNumber).toBe(cl);
     expect(result.config?.linkedRepos).toEqual([
-      { repo: "UE5", branch: "main", changelist: 7, enabledByDefault: true },
+      {
+        repo: "UE5",
+        branch: "main",
+        changelist: 7,
+        enabledByDefault: true,
+        required: false,
+      },
     ]);
   });
 

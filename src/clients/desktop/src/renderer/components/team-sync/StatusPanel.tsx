@@ -10,6 +10,7 @@ import {
 import { ipc } from "../../pages/ipc";
 import { Badge, Button } from "../ui";
 import { describeLink, linkBadge } from "./links";
+import { useTeamSyncRequest } from "./stale-binaries";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faCodeBranch } from "@fortawesome/free-solid-svg-icons/faCodeBranch";
 import { faGear } from "@fortawesome/free-solid-svg-icons/faGear";
@@ -35,6 +36,7 @@ export default function StatusPanel({
   const statusRecord = useAtomValue(teamSyncStatusAtom);
   const jobRecord = useAtomValue(teamSyncJobAtom);
   const linksRecord = useAtomValue(teamSyncLinksAtom);
+  const requestSync = useTeamSyncRequest();
 
   if (!currentWorkspace) return null;
 
@@ -54,9 +56,8 @@ export default function StatusPanel({
   // broken feature rather than one that does not apply here.
   const showUnrealActions = Boolean(mode?.enabled && mode.detected);
 
-  const handleSyncLatest = (): void => {
-    ipc.sendMessage("team-sync:sync", { changelistNumber: null });
-  };
+  // Asks first when the latest changelist's binaries would be outdated.
+  const handleSyncLatest = (): void => requestSync(null);
 
   const handleSyncLatestGood = (): void => {
     ipc.sendMessage("team-sync:sync-latest-good", null);

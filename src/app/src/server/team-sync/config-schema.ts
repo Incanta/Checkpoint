@@ -93,6 +93,12 @@ const linkedRepoSchema = z.object({
     .optional(),
   /** Nested links only: create the child for workspaces with no entry. */
   enabledByDefault: z.boolean().default(true),
+  /**
+   * The project cannot work without it (an engine, a shared plugin): a sync
+   * stops rather than move the project while this link is not at its pin,
+   * and it cannot be ignored. `--skip-links` still bypasses all links.
+   */
+  required: z.boolean().default(false),
 });
 
 // An artifact include or exclude pattern, in .chkignore syntax. A backslash

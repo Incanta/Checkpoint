@@ -8,6 +8,11 @@
 	"defaultBranchName": "main",
 	"clusterName": "Checkpoint",
 
+	// The engine is a separate repo the project links to (teamsync.yaml linkedRepos, required).
+	// The agent's Checkpoint JobDriver syncs it at the project changelist's pin into
+	// <workspace>/Links/<repo>, next to the project's Sync folder, so this points UAT there.
+	"enginePath": "../Links/lifecycle-engine/Engine",
+
 	"workspaceTypes": {
 		"Default": {
 			"identifier": "Lifecycle",
@@ -40,7 +45,7 @@
 			"showUgsBadges": true,
 			"arguments": [
 				"-Script=Engine/Build/Graph/Lifecycle.xml",
-				"-Target=Compile Game"
+				"-Target=Run Tests"
 			]
 		}
 	]

@@ -57,6 +57,7 @@ linkedRepos:
 | `changelist` | number | (required) | The exact changelist to pin. |
 | `path` | string | none | Makes the link nested: the repo-relative folder where the linked workspace is created. |
 | `enabledByDefault` | boolean | `true` | Nested links only. Whether workspaces that haven't chosen a mode get the link created and followed. Set `false` for something only some people need, like source art. |
+| `required` | boolean | `false` | The project can't work without this link, like an engine or a shared plugin. A sync stops, moving nothing, until the link is set up and can reach its pin, and the link can't be ignored. See [Required links](#required-links). |
 
 Rules the server checks when it reads the config:
 
@@ -99,7 +100,7 @@ presets:
 
 ## Setting up an anywhere-on-disk link
 
-Team Sync can't guess where a shared workspace belongs, so each person sets it up once per machine. Until then the link shows as **not set up** and the parent still syncs normally.
+Team Sync can't guess where a shared workspace belongs, so each person sets it up once per machine. Until then the link shows as **not set up** and the parent still syncs normally (a [required link](#required-links) stops the sync until then).
 
 1. In Team Sync, click the link's badge in the status bar (or open **Team Sync settings > Linked Repos**).
 2. In the workspace picker, choose one of:
@@ -147,7 +148,18 @@ Some situations stop the sync and ask you first:
 
 The desktop app shows **Move linked repos?** listing each link and why, with **Move and sync**, **Sync without them**, and **Cancel**. It also sends an OS notification, since you may have walked away. If the linked workspace is busy with another operation, the sync fails with a "try again" message.
 
-Other problems (link not set up, workspace missing, workspace on the wrong repo or branch, or a feature branch active in it) are reported, and the parent syncs anyway without moving that link.
+Other problems (link not set up, workspace missing, workspace on the wrong repo or branch, or a feature branch active in it) are reported, and the parent syncs anyway without moving that link, unless the link is required.
+
+## Required links
+
+Mark a link `required: true` when the project is useless without it, like the engine it builds against or a plugin every build needs. For a required link:
+
+- A sync stops before moving anything while the link isn't ready: not set up, its workspace missing or of the wrong repo or branch, a feature branch active in it, or set to **Manual** and not at the pin. The error names each link and why. The status bar badge reads "required, not set up" until you set it up.
+- It can't be ignored. An **Ignore** from your settings or a preset is treated as **Follow the pin**.
+- A new workspace can set up its required links before its first sync: Team Sync reads them from the branch head until the workspace has synced.
+- **Sync without them** (`--skip-links`) still syncs the project alone, for when you know what you're doing.
+
+A changelist that moves a required link's pin counts as a code change for [precompiled binaries](team-sync.md#precompiled-binaries-artifacts), since builds from before it were made against the old engine or plugin. Moving an optional link's pin (source art) doesn't.
 
 If a changelist that moves a pin lands while you are syncing, the next sync catches the link up.
 
@@ -167,7 +179,7 @@ If a changelist that moves a pin lands while you are syncing, the next sync catc
 - If the workspace is already at the target changelist but a followed link is behind its pin, `pull` still syncs the links, so a build agent never builds against the wrong engine.
 - For each followed link that didn't land, `pull` prints a warning with the reason. It still exits 0.
 
-Build agents that run the CLI without a resident daemon (including [Unreal Horde](../integrations/horde.md) agents) follow links the same way, including creating nested workspaces. An anywhere-on-disk link still needs its workspace set up on that machine. See the [CLI guide](../clients/cli.md).
+Build agents that run the CLI without a resident daemon (including [Unreal Horde](../integrations/horde.md) agents) follow links the same way, including creating nested workspaces. An anywhere-on-disk link has nobody to set it up on an agent, so set `CHECKPOINT_LINK_ROOT` to a folder: a pull then creates each such link with no workspace chosen at `<folder>/<repo>` and syncs it to the pin, finding it there on every later pull. The Checkpoint Horde JobDriver sets it to the job workspace's `Links` folder. See the [CLI guide](../clients/cli.md).
 
 ## Example: sharing a custom Unreal Engine
 

@@ -137,6 +137,48 @@ describe("resolveLinkChoice", () => {
         .mode,
     ).toBe("follow-pin");
   });
+
+  describe("required links", () => {
+    const required = link({ required: true });
+
+    it("cannot be ignored by the workspace, and keeps its chosen workspace", () => {
+      expect(
+        resolveLinkChoice(
+          required,
+          { linkedWorkspaces: { UE5: { mode: "ignore", workspaceId: "ws-1" } } },
+          [],
+        ),
+      ).toEqual({ mode: "follow-pin", workspaceId: "ws-1", source: "workspace" });
+    });
+
+    it("cannot be ignored by a preset", () => {
+      expect(
+        resolveLinkChoice(required, { preset: "Artist" }, [
+          preset({ name: "Artist", linkedRepos: { UE5: "ignore" } }),
+        ]),
+      ).toEqual({ mode: "follow-pin", source: "default" });
+    });
+
+    it("still allows manual mode", () => {
+      expect(
+        resolveLinkChoice(
+          required,
+          { linkedWorkspaces: { UE5: { mode: "manual", workspaceId: "ws-1" } } },
+          [],
+        ).mode,
+      ).toBe("manual");
+    });
+
+    it("follows the pin when nested and off by default", () => {
+      expect(
+        resolveLinkChoice(
+          link({ path: "Plugins/Shared", enabledByDefault: false, required: true }),
+          {},
+          [],
+        ).mode,
+      ).toBe("follow-pin");
+    });
+  });
 });
 
 describe("selectedPreset", () => {
@@ -156,6 +198,7 @@ describe("decideLinkSync", () => {
       choice?: Partial<ResolvedLinkChoice>;
       facts?: Partial<LinkedWorkspaceFacts> | null | "missing";
       confirmed?: boolean;
+      hasLinkRoot?: boolean;
     } = {},
   ) =>
     decideLinkSync(
@@ -166,7 +209,49 @@ describe("decideLinkSync", () => {
         ? over.facts
         : facts(over.facts),
       over.confirmed ?? false,
+      over.hasLinkRoot ?? false,
     );
+
+  describe("with a link root (a build agent)", () => {
+    const unchosen = { workspaceId: undefined };
+
+    it("creates a sibling link's workspace when none is chosen and its folder is empty", () => {
+      expect(decide({ choice: unchosen, facts: null, hasLinkRoot: true })).toEqual({
+        action: "create",
+      });
+    });
+
+    it("syncs the workspace already in its folder", () => {
+      expect(decide({ choice: unchosen, hasLinkRoot: true })).toEqual({ action: "sync" });
+      expect(
+        decide({ choice: unchosen, facts: { changelistNumber: 10 }, hasLinkRoot: true }),
+      ).toEqual({ action: "report", status: "up-to-date" });
+    });
+
+    it("leaves a chosen workspace to its usual rules", () => {
+      expect(decide({ facts: "missing", hasLinkRoot: true })).toEqual({
+        action: "report",
+        status: "missing-workspace",
+      });
+    });
+
+    it("does not create one in manual mode", () => {
+      expect(
+        decide({
+          choice: { ...unchosen, mode: "manual" },
+          facts: null,
+          hasLinkRoot: true,
+        }),
+      ).toEqual({ action: "report", status: "not-created" });
+    });
+
+    it("reports not set up without one, as on a desktop", () => {
+      expect(decide({ choice: unchosen, facts: null })).toEqual({
+        action: "report",
+        status: "not-set-up",
+      });
+    });
+  });
 
   it("syncs a followed workspace that is behind the pin", () => {
     expect(decide()).toEqual({ action: "sync" });

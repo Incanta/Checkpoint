@@ -174,10 +174,23 @@ export class TeamSyncScheduler {
       workspace,
       scheduled.target,
     );
+    if (target === "retry") {
+      // Could not ask the server; a later tick in the catch-up window retries.
+      return;
+    }
 
     // Mark before awaiting the run so a long run cannot be re-triggered by the
     // next tick even before runScheduledSync persists lastScheduledSyncAt.
     this.firedSlots.set(workspace.id, slotTime);
+
+    if (target === "skip") {
+      // A "latest good" sync with no good changelist must not fall back to
+      // head: that would hand out exactly the builds it exists to avoid.
+      Logger.info(
+        `Skipping scheduled sync for workspace ${workspace.id}: no changelist has all of its required badges green.`,
+      );
+      return;
+    }
 
     Logger.info(
       `Firing scheduled sync for workspace ${workspace.id} (target=${scheduled.target}, changelist=${target ?? "head"}).`,
@@ -189,14 +202,16 @@ export class TeamSyncScheduler {
    * Resolve the changelist a scheduled sync should target.
    * - "latest": null (sync to branch head).
    * - "latest-good": newest changelist at/below head whose required badges are
-   *   all green; null when none qualify or the repo defines no required badges.
+   *   all green; "skip" when none qualify (never head, which may be broken);
+   *   null (head) when the repo defines no required badges, since then every
+   *   changelist counts as good; "retry" when the server can't be asked.
    * - "latest-starred": null for now (TODO: resolve once starred CLs are
    *   exposed to the daemon API).
    */
   private async resolveTargetChangelist(
     workspace: Workspace,
     target: "latest" | "latest-good" | "latest-starred",
-  ): Promise<number | null> {
+  ): Promise<number | null | "skip" | "retry"> {
     if (target === "latest") {
       return null;
     }
@@ -213,15 +228,13 @@ export class TeamSyncScheduler {
         name: syncTargetBranch(workspace),
       });
       if (!branch) {
-        return null;
+        return "retry";
       }
 
-      const config = await client.teamSync.getConfig
-        .query({
-          repoId: workspace.repoId,
-          changelistNumber: branch.headNumber,
-        })
-        .catch(() => null);
+      const config = await client.teamSync.getConfig.query({
+        repoId: workspace.repoId,
+        changelistNumber: branch.headNumber,
+      });
       const requiredBadges = [
         ...new Set(
           (config?.config?.artifacts ?? []).flatMap(
@@ -238,12 +251,12 @@ export class TeamSyncScheduler {
         startNumber: branch.headNumber,
         requiredBadges,
       });
-      return result?.changelistNumber ?? null;
+      return result?.changelistNumber ?? "skip";
     } catch (e) {
       Logger.warn(
         `Could not resolve latest-good changelist for workspace ${workspace.id}: ${String(e)}`,
       );
-      return null;
+      return "retry";
     }
   }
 }

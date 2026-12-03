@@ -3,9 +3,19 @@ version: 1
 project:
   name: Lifecycle Game
 
+# The engine is its own repo, pinned per project changelist, like a studio's engine branch. Every
+# workspace needs it (it holds RunUAT and the editor), so a sync stops until it is set up. The
+# lifecycle test's seed writes the real pin over the placeholder below.
+linkedRepos:
+  - repo: lifecycle-engine
+    branch: main
+    changelist: 0 # ENGINE_PIN
+    required: true
+
 artifacts:
-  # Built by Horde's "Compile Game" node (see Engine/Build/BatchFiles/RunUAT.sh). Workspaces only
-  # take a changelist's binaries once its "Compile" badge, which Horde posts, is SUCCESS.
+  # Built by Horde's "Compile Game" node (the engine's Engine/Build/BatchFiles/RunUAT.sh).
+  # Workspaces only take a changelist's binaries once its "Compile" badge, which Horde posts, is
+  # SUCCESS; a later "Tests" badge doesn't gate them.
   - type: binaries
     name: Game binaries
     requiredBadges: [Compile]
@@ -21,3 +31,4 @@ artifacts:
 badges:
   columns:
     - name: Compile
+    - name: Tests

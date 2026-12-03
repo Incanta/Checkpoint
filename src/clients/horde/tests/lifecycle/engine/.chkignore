@@ -1,0 +1,5 @@
+# What builds leave in an engine workspace. Ignored, so a build's leftovers never count as local
+# changes, which would stop the next sync of the projects that link this engine to ask first.
+Engine/Saved/
+Engine/Intermediate/
+Engine/Binaries/

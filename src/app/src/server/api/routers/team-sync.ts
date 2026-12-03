@@ -14,7 +14,16 @@ import {
   type LinkPinChange,
 } from "~/server/team-sync/pin-changes";
 
+import {
+  loadBinariesStatus,
+  type BinariesStatusEntry,
+} from "~/server/team-sync/binaries-status";
+
 export type { LinkPin, LinkPinChange } from "~/server/team-sync/pin-changes";
+export type {
+  BinariesStatus,
+  BinariesStatusEntry,
+} from "~/server/team-sync/binaries-status";
 
 export type ChangelistVerdict = "good" | "bad" | "mixed" | null;
 
@@ -63,6 +72,12 @@ export interface ChangelistMeta {
   hasContentChanges: boolean;
   /** Linked repo pins this changelist moves (teamsync.yaml `linkedRepos`). */
   pinChanges: LinkPinChange[];
+  /**
+   * Per requested artifact type, how well the binaries a sync to this
+   * changelist would apply match its code. Empty unless the request named
+   * `artifactTypes`.
+   */
+  binaries: Record<string, BinariesStatusEntry>;
 }
 
 function emptyReviewSummary(): ChangelistReviewSummary {
@@ -130,6 +145,8 @@ export const teamSyncRouter = createTRPCRouter({
       z.object({
         repoId: z.string(),
         changelistNumbers: z.array(z.number()).min(1).max(250),
+        // The artifact types the asking workspace takes, for `binaries`.
+        artifactTypes: z.array(z.string().min(1)).max(50).optional(),
       }),
     )
     .query(async ({ ctx, input }) => {
@@ -204,6 +221,14 @@ export const teamSyncRouter = createTRPCRouter({
         numbers,
       );
 
+      const binaries = await changelistBinariesStatus(
+        ctx,
+        repo,
+        input.repoId,
+        numbers,
+        [...new Set(input.artifactTypes ?? [])],
+      );
+
       const result: Record<string, ChangelistMeta> = {};
       for (const number of numbers) {
         result[String(number)] = {
@@ -215,6 +240,7 @@ export const teamSyncRouter = createTRPCRouter({
           hasContentChanges:
             classification.get(number)?.hasContentChanges ?? false,
           pinChanges: pinChanges.get(number) ?? [],
+          binaries: binaries.get(number) ?? {},
         };
       }
 
@@ -378,6 +404,90 @@ async function changelistPinChanges(
   } catch {
     return new Map();
   }
+}
+
+/**
+ * Binaries freshness for a page (see binaries-status.ts). Required badges per
+ * type come from the config at the page's newest changelist, as a sync to it
+ * would read them. Failures leave `binaries` empty rather than failing the
+ * page.
+ */
+async function changelistBinariesStatus(
+  ctx: TeamSyncContext,
+  repo: { id: string; orgId: string; r2BucketName: string | null },
+  repoId: string,
+  numbers: number[],
+  types: string[],
+): Promise<Map<number, Record<string, BinariesStatusEntry>>> {
+  if (types.length === 0) return new Map();
+  try {
+    const configResult = await getTeamSyncConfig(
+      ctx.db,
+      ctx.session.user.id,
+      repo,
+      Math.max(...numbers),
+    ).catch(() => null);
+    const requiredBadgesByType = new Map<string, string[]>();
+    for (const channel of configResult?.config?.artifacts ?? []) {
+      requiredBadgesByType.set(channel.type, channel.requiredBadges);
+    }
+    return await loadBinariesStatus(
+      ctx.db,
+      repoId,
+      numbers,
+      types,
+      requiredBadgesByType,
+      async (all) => {
+        const classification = await classifyChangelists(ctx, repo, repoId, all);
+        // Moving a required link's pin (an engine or shared plugin upgrade)
+        // changes what the binaries are built against, so it counts as code
+        // even though only teamsync.yaml changed. Optional links (art sources)
+        // don't.
+        for (const number of await requiredPinMoves(ctx, repo, repoId, all)) {
+          const flags = classification.get(number);
+          classification.set(number, {
+            hasContentChanges: flags?.hasContentChanges ?? false,
+            hasCodeChanges: true,
+          });
+        }
+        return classification;
+      },
+    );
+  } catch {
+    return new Map();
+  }
+}
+
+/**
+ * The changelists among `numbers` that move the pin of a link their config
+ * marks `required`. Only changelists that touch teamsync.yaml are read.
+ */
+async function requiredPinMoves(
+  ctx: TeamSyncContext,
+  repo: { id: string; orgId: string; r2BucketName: string | null },
+  repoId: string,
+  numbers: number[],
+): Promise<number[]> {
+  const pinChanges = await changelistPinChanges(ctx, repo, repoId, numbers);
+  const moves: number[] = [];
+  for (const [number, changes] of pinChanges) {
+    if (changes.length === 0) continue;
+    const config = await getTeamSyncConfig(
+      ctx.db,
+      ctx.session.user.id,
+      repo,
+      number,
+    ).catch(() => null);
+    const required = new Set(
+      (config?.config?.linkedRepos ?? [])
+        .filter((link) => link.required)
+        .map((link) => link.repo.toLowerCase()),
+    );
+    if (changes.some((change) => required.has(change.repo.toLowerCase()))) {
+      moves.push(number);
+    }
+  }
+  return moves;
 }
 
 async function classifyChangelists(

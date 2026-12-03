@@ -518,9 +518,14 @@ export default class TeamSyncHandler {
       });
 
       if (!result) {
+        // Nothing to sync to: say so rather than silently doing nothing.
+        const message =
+          "No changelist has all of its required build badges green yet, so there is no latest good changelist to sync to.";
         if (this.webContents) {
           ipcSend(this.webContents, "team-sync:sync-latest-good:none", null);
+          ipcSend(this.webContents, "team-sync:sync:error", { message });
         }
+        this.notify("No good changelist yet", message);
         return;
       }
 
@@ -1060,11 +1065,29 @@ export default class TeamSyncHandler {
             job.error ?? `The ${label.toLowerCase()} did not complete.`,
           );
         } else {
+          const artifacts = kind === "sync" ? artifactsOf(job.result) : null;
+          const binariesNote = artifacts
+            ? describeAppliedBinaries(artifacts)
+            : null;
+          if (artifacts) {
+            const previous = getWsRecord(
+              store.get(teamSyncStatusAtom),
+              workspace.id,
+            );
+            setWsRecord(teamSyncStatusAtom, workspace.id, {
+              syncedCl: artifacts.syncedChangelistNumber ?? previous?.syncedCl ?? null,
+              appliedBinaries: artifacts.applied.map((a) => ({
+                type: a.type,
+                changelistNumber: a.changelistNumber,
+              })),
+              lastSync: new Date().toISOString(),
+            });
+          }
           this.notify(
             `${label} complete`,
             kind === "build"
               ? `${workspace.name} finished building.`
-              : `${workspace.name} is now synced.`,
+              : `${workspace.name} is now synced.${binariesNote ? ` ${binariesNote}` : ""}`,
           );
         }
 
@@ -1248,6 +1271,57 @@ function linkConfirmationsOf(result: unknown): TeamSyncLinkReport[] | null {
   return Array.isArray(links) && links.length > 0
     ? (links as TeamSyncLinkReport[])
     : null;
+}
+
+interface PullArtifacts {
+  syncedChangelistNumber: number | null;
+  applied: { type: string; changelistNumber: number }[];
+  missing: string[];
+}
+
+/**
+ * What a completed pull did about binaries (the daemon sets `artifacts` and
+ * `syncedChangelistNumber`), or null when it touched none.
+ */
+function artifactsOf(result: unknown): PullArtifacts | null {
+  const r = result as {
+    syncedChangelistNumber?: unknown;
+    artifacts?: { applied?: unknown; missing?: unknown };
+  } | null;
+  if (!r?.artifacts) return null;
+  return {
+    syncedChangelistNumber:
+      typeof r.syncedChangelistNumber === "number"
+        ? r.syncedChangelistNumber
+        : null,
+    applied: Array.isArray(r.artifacts.applied)
+      ? (r.artifacts.applied as PullArtifacts["applied"])
+      : [],
+    missing: Array.isArray(r.artifacts.missing)
+      ? (r.artifacts.missing as string[])
+      : [],
+  };
+}
+
+/**
+ * A sentence for the sync notification when the binaries are not the synced
+ * changelist's own: older ones, or none at all. Null when they all match.
+ */
+function describeAppliedBinaries(artifacts: PullArtifacts): string | null {
+  const parts: string[] = [];
+  const synced = artifacts.syncedChangelistNumber;
+  const older = artifacts.applied.filter(
+    (a) => synced !== null && a.changelistNumber !== synced,
+  );
+  if (older.length > 0) {
+    parts.push(
+      `Using ${older.map((a) => `${a.type} from CL ${a.changelistNumber}`).join(", ")}.`,
+    );
+  }
+  if (artifacts.missing.length > 0) {
+    parts.push(`No ${artifacts.missing.join(", ")} binaries available yet.`);
+  }
+  return parts.length > 0 ? parts.join(" ") : null;
 }
 
 /** Resolve the platform-specific UnrealEditor executable under an engine dir. */
