@@ -3,14 +3,33 @@ version: 1
 project:
   name: Lifecycle Game
 
-# The engine is its own repo, pinned per project changelist, like a studio's engine branch. Every
-# workspace needs it (it holds RunUAT and the editor), so a sync stops until it is set up. The
-# lifecycle test's seed writes the real pin over the placeholder below.
+# Linked repos, each pinned per project changelist. The lifecycle test's seed writes the real pins
+# over the placeholders below.
 linkedRepos:
+  # The engine is its own repo, like a studio's engine branch, somewhere on disk each person
+  # chooses. Every workspace needs it (it holds RunUAT and the editor), so a sync stops until it
+  # is set up.
   - repo: lifecycle-engine
     branch: main
     changelist: 0 # ENGINE_PIN
     required: true
+
+  # A plugin shared between projects, mounted inside this one like a submodule. Every build needs
+  # it, so it is required: Team Sync creates it in its folder on every workspace, including the
+  # build agent's.
+  - repo: lifecycle-plugin
+    branch: main
+    changelist: 0 # PLUGIN_PIN
+    path: Game/Plugins/SharedPlugin
+    required: true
+
+  # Source art, also mounted inside the project, that only content creators want: off unless a
+  # workspace turns it on.
+  - repo: lifecycle-art
+    branch: main
+    changelist: 0 # ART_PIN
+    path: Art
+    enabledByDefault: false
 
 artifacts:
   # Built by Horde's "Compile Game" node (the engine's Engine/Build/BatchFiles/RunUAT.sh).
@@ -22,11 +41,23 @@ artifacts:
     include:
       - Game/Binaries/**
 
-  # Added by people (for example QA) after the build.
+  # Added by people (for example QA) after the build. Not built from the code, so a changelist
+  # without screenshots never greys out.
   - type: screenshots
     name: Screenshots
+    buildOutput: false
     include:
       - Game/Saved/Screenshots/**
+
+# What a programmer's Team Sync "Build" runs. Simulated: it writes the game binary the way a real
+# compile would, over any downloaded one.
+buildSteps:
+  - id: compile-game
+    name: Compile Game
+    type: command
+    command: node
+    arguments: -e "const fs = require('fs'); fs.mkdirSync('Game/Binaries/Linux', {recursive:true}); fs.writeFileSync('Game/Binaries/Linux/LifecycleGame', 'game built locally')"
+    normalSync: true
 
 badges:
   columns:

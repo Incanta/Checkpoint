@@ -24,7 +24,8 @@
 #   .fail    The compile fails after uploading, as a build that breaks in a later step would.
 #
 # A project with Game/Plugins/NewPlugin also gets libNewPlugin.so, so a test can see a binary set
-# grow, and a sync back to an older set remove it.
+# grow, and a sync back to an older set remove it. Every build also needs the shared plugin (a
+# required nested link at Game/Plugins/SharedPlugin) and builds libSharedPlugin.so from it.
 #
 # The CLI and its settings (CHECKPOINT_CLI, CHECKPOINT_DAEMONLESS, CHECKPOINT_DAEMON_BIN,
 # CHECKPOINT_WORKSPACE) come from the Checkpoint workspace materializer. The login is the one the
@@ -125,11 +126,20 @@ case "$single_node" in
     echo "Fake BuildGraph: compiling the game at changelist $change with engine $(cat "$engine_root/Engine/Build/Build.version")"
     hold_until "$control.$change.go" "before compiling"
 
-    # "Build" the binaries. Their content names the changelist and engine, so a test can tell which
-    # build it got.
+    # "Build" the binaries. Their content names the changelist, engine, and shared plugin, and
+    # whether the source art was on this machine, so a test can tell which build it got and what
+    # the agent synced. The plugin is a required nested link, so a missing one fails the build.
     engine_version=$(cat "$engine_root/Engine/Build/Build.version")
+    plugin_dir="$project/Game/Plugins/SharedPlugin"
+    if [ ! -f "$plugin_dir/Version.txt" ]; then
+      echo "Error: the shared plugin is missing from $plugin_dir" >&2
+      exit 1
+    fi
+    plugin_version=$(cat "$plugin_dir/Version.txt")
+    if [ -d "$project/Art" ] && [ -n "$(ls -A "$project/Art" 2>/dev/null)" ]; then art="present"; else art="absent"; fi
     mkdir -p "$project/Game/Binaries/Linux"
-    printf 'fake game executable built from changelist %s with %s\n' "$change" "$engine_version" > "$project/Game/Binaries/Linux/LifecycleGame"
+    printf 'fake game executable built from changelist %s with %s and %s (source art %s)\n' "$change" "$engine_version" "$plugin_version" "$art" > "$project/Game/Binaries/Linux/LifecycleGame"
+    printf 'fake plugin module built from %s\n' "$plugin_version" > "$project/Game/Binaries/Linux/libSharedPlugin.so"
     printf 'fake game module built from changelist %s\n' "$change" > "$project/Game/Binaries/Linux/libLifecycleGame.so"
     chmod +x "$project/Game/Binaries/Linux/LifecycleGame"
     if [ -d "$project/Game/Plugins/NewPlugin" ]; then

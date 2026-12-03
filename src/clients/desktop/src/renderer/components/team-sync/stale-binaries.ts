@@ -16,7 +16,12 @@ import { ipc } from "../../pages/ipc";
 export interface StaleBinaries {
   type: string;
   entry: TeamSyncBinariesStatusEntry;
+  /** Set for a linked repo's binaries (an engine's): the repo's name. */
+  repo?: string;
 }
+
+const isStale = (entry: TeamSyncBinariesStatusEntry | undefined): boolean =>
+  entry?.status === "outdated" || entry?.status === "none";
 
 /** A sync waiting on the user to accept stale or missing binaries. */
 export interface StaleSyncConfirm {
@@ -30,28 +35,36 @@ export interface StaleSyncConfirm {
 export const staleSyncConfirmAtom = atom<StaleSyncConfirm | null>(null);
 
 /**
- * The workspace's artifact types whose binaries a sync to this changelist
- * would get outdated or not at all. Empty when the workspace takes no
- * binaries, or the server did not say (an older one).
+ * The binaries a sync to this changelist would get outdated or not at all:
+ * the workspace's own artifact types, and those of its linked repos (graded
+ * at the pin this changelist sets; the server only grades the types the
+ * linked workspaces take). Empty when nothing is taken, or the server did not
+ * say (an older one).
  */
 export function staleBinariesOf(
   meta: TeamSyncChangelistMeta | undefined,
   artifactTypes: string[],
 ): StaleBinaries[] {
-  if (!meta?.binaries) return [];
-  return artifactTypes
-    .map((type) => ({ type, entry: meta.binaries![type] }))
-    .filter(
-      (s): s is StaleBinaries =>
-        s.entry?.status === "outdated" || s.entry?.status === "none",
-    );
+  const own = artifactTypes
+    .map((type) => ({ type, entry: meta?.binaries?.[type] }))
+    .filter((s): s is StaleBinaries => isStale(s.entry));
+  const linked = Object.entries(meta?.linkedBinaries ?? {}).flatMap(
+    ([repo, types]) =>
+      Object.entries(types)
+        .filter(([, entry]) => isStale(entry))
+        .map(([type, entry]) => ({ type, entry, repo })),
+  );
+  return [...own, ...linked];
 }
 
 /** How a stale type reads in the row tooltip and the prompt. */
 export function describeStaleBinaries(stale: StaleBinaries): string {
+  const what = stale.repo ? `${stale.repo} ${stale.type}` : stale.type;
   return stale.entry.status === "none" || stale.entry.changelistNumber === null
-    ? `no ${stale.type} binaries are available`
-    : `${stale.type} binaries are from CL ${stale.entry.changelistNumber}, and code changed since`;
+    ? `no ${what} binaries are available`
+    : stale.repo
+      ? `${what} binaries are from ${stale.repo} CL ${stale.entry.changelistNumber}, and its code changed since`
+      : `${what} binaries are from CL ${stale.entry.changelistNumber}, and code changed since`;
 }
 
 /**

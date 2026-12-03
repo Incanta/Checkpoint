@@ -1,0 +1,12 @@
+# Team Sync config for the simulated engine in the Horde lifecycle test.
+version: 1
+project:
+  name: Lifecycle Engine
+
+artifacts:
+  # Built and uploaded by the engine programmer (Client C) from their own machine, as a small
+  # team without engine CI would. No required badges: nobody posts any for the engine.
+  - type: engine-binaries
+    name: Engine binaries
+    include:
+      - Engine/Binaries/**

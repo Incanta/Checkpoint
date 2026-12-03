@@ -161,6 +161,12 @@ export interface TeamSyncArtifactChannel {
    */
   include?: string[];
   exclude?: string[];
+  /**
+   * Built from the code (binaries), so Team Sync greys out changelists whose
+   * set of this type would not match their code. False for things attached
+   * now and then (screenshots). Absent on older app servers (treat as true).
+   */
+  buildOutput?: boolean;
 }
 
 export interface TeamSyncBadgeColumn {
@@ -282,6 +288,12 @@ export interface TeamSyncChangelistMeta {
    * `BinariesStatusEntry`). Absent from older app servers.
    */
   binaries?: Record<string, TeamSyncBinariesStatusEntry>;
+  /**
+   * The same for linked repos' binaries (an engine's), by repo name then
+   * type, graded at the pin this changelist sets. Absent from older app
+   * servers.
+   */
+  linkedBinaries?: Record<string, Record<string, TeamSyncBinariesStatusEntry>>;
 }
 
 /**

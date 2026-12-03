@@ -219,6 +219,18 @@ export interface TeamSyncLinkConfirm {
   links: TeamSyncLinkReport[];
 }
 
+/**
+ * A linked repo's artifact channels (an engine's binaries) and the types its
+ * linked workspace syncs, for the project's artifact picker.
+ */
+export interface TeamSyncLinkedArtifacts {
+  repo: string;
+  workspaceId: string;
+  workspaceName: string;
+  channels: TeamSyncConfig["artifacts"];
+  selected: string[];
+}
+
 /** Result of a destructive-filter preview: files removed on the next sync. */
 export interface TeamSyncFilterPreview {
   toDelete: string[];
@@ -282,6 +294,12 @@ export const teamSyncLinkConfirmAtom = atom<
   Record<string, TeamSyncLinkConfirm | null>
 >({});
 syncAtom(teamSyncLinkConfirmAtom, "teamSyncLinkConfirm");
+
+// Linked repos' artifact channels and chosen types, per (parent) workspace.
+export const teamSyncLinkedArtifactsAtom = atom<
+  Record<string, TeamSyncLinkedArtifacts[] | null>
+>({});
+syncAtom(teamSyncLinkedArtifactsAtom, "teamSyncLinkedArtifacts");
 
 /** Read a single workspace's slice out of a Team Sync record atom's value. */
 export function getWsRecord<T>(

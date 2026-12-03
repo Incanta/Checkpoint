@@ -102,6 +102,28 @@ async function saveLinkEntry(
   return saveLinkEntryToConfig(parent.localPath, repo, entry);
 }
 
+/**
+ * Linked repo name -> the artifact types its linked workspace takes, for the
+ * links this workspace follows to a workspace it has recorded (one it chose,
+ * or a nested one Team Sync created). An engine whose binaries the user takes
+ * makes the project's rows grey out when those would be stale too.
+ */
+async function linkedArtifactTypesOf(
+  manager: DaemonManager,
+  settings: WorkspaceTeamSyncSettings | undefined,
+): Promise<Record<string, string[]>> {
+  const result: Record<string, string[]> = {};
+  for (const [repo, entry] of Object.entries(settings?.linkedWorkspaces ?? {})) {
+    if (entry.mode === "ignore" || !entry.workspaceId) continue;
+    const linked = await manager.workspaceWithId(entry.workspaceId);
+    if (!linked) continue;
+    const types =
+      (await getWorkspaceConfig(linked.localPath))?.teamSync?.artifactTypes ?? [];
+    if (types.length > 0) result[repo] = types;
+  }
+  return result;
+}
+
 /** Whether one folder is, contains, or is inside the other. */
 function pathsOverlap(a: string, b: string): boolean {
   const caseless =
@@ -230,13 +252,20 @@ export const teamSyncRouter = router({
       const client = await CreateApiClientAuth(input.daemonId);
       // The workspace's own artifact types, so each row says whether its
       // binaries would match (the changelist browser greys out stale ones).
-      const artifactTypes =
-        (await loadUtilWorkspace(workspace)).teamSync?.artifactTypes ?? [];
+      const settings = (await loadUtilWorkspace(workspace)).teamSync;
+      const artifactTypes = settings?.artifactTypes ?? [];
+      const linkedArtifactTypes = await linkedArtifactTypesOf(
+        ctx.manager,
+        settings,
+      );
       try {
         return await client.teamSync.getChangelistMeta.query({
           repoId: workspace.repoId,
           changelistNumbers: input.changelistNumbers,
           ...(artifactTypes.length > 0 && { artifactTypes }),
+          ...(Object.keys(linkedArtifactTypes).length > 0 && {
+            linkedArtifactTypes,
+          }),
         });
       } catch {
         // Unlicensed or transient error: degrade to no metadata.
@@ -359,6 +388,56 @@ export const teamSyncRouter = router({
         repoId: workspace.repoId,
         changelistNumber: input.changelistNumber,
       });
+    }),
+
+  // The artifact channels of each linked repo this workspace follows to a
+  // workspace (an engine's binaries), with the types that linked workspace
+  // takes, so the project's artifact picker can set them too. A linked
+  // workspace's types are saved on it, with updateSettings.
+  getLinkedArtifacts: publicProcedure
+    .input(z.object({ daemonId: z.string(), workspaceId: z.string() }))
+    .query(async ({ ctx, input }) => {
+      const workspace = resolveWorkspace(
+        ctx.manager,
+        input.daemonId,
+        input.workspaceId,
+      );
+      const settings = (await loadUtilWorkspace(workspace)).teamSync;
+      const client = await CreateApiClientAuth(input.daemonId);
+      const backend = (await DaemonConfig.Get()).stateBackend;
+      const result: {
+        repo: string;
+        workspaceId: string;
+        workspaceName: string;
+        channels: NonNullable<TeamSyncConfigResult["config"]>["artifacts"];
+        selected: string[];
+      }[] = [];
+      for (const [repo, entry] of Object.entries(
+        settings?.linkedWorkspaces ?? {},
+      )) {
+        if (entry.mode === "ignore" || !entry.workspaceId) continue;
+        const linked = await ctx.manager.workspaceWithId(entry.workspaceId);
+        if (!linked) continue;
+        const state = await getWorkspaceState(linked.localPath, backend);
+        const config = await client.teamSync.getConfig
+          .query({
+            repoId: linked.repoId,
+            ...(state.changelistNumber > 0 && {
+              changelistNumber: state.changelistNumber,
+            }),
+          })
+          .catch(() => null);
+        result.push({
+          repo,
+          workspaceId: linked.id,
+          workspaceName: linked.name,
+          channels: config?.config?.artifacts ?? [],
+          selected:
+            (await getWorkspaceConfig(linked.localPath))?.teamSync
+              ?.artifactTypes ?? [],
+        });
+      }
+      return result;
     }),
 
   // Resolve the newest changelist at or before the branch head whose required

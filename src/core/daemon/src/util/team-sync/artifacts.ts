@@ -213,6 +213,14 @@ export async function applyArtifacts(
         stalePaths.push(oldPath);
       }
     }
+    // A local build overwrote this type's files: clear the set's paths so the
+    // pull below writes the downloaded files fresh rather than leaving the
+    // local build's in place.
+    if (invalidated) {
+      for (const p of newPathToFileId.keys()) {
+        if (!stalePaths.includes(p)) stalePaths.push(p);
+      }
+    }
     await removeArtifactPaths(workspace, stalePaths, onStep);
 
     // Pull the set's single version index.
@@ -306,6 +314,47 @@ export async function applyArtifacts(
     applied,
     missingTypes,
   };
+}
+
+/**
+ * After a local build: every applied artifact type with a file the build
+ * overwrote or removed (its size or mtime no longer what the sync recorded)
+ * is marked invalidated, so the next sync replaces the local build with the
+ * downloaded set again (the "save time with prebuilt binaries, build when you
+ * must" workflow). Returns the types it marked.
+ */
+export async function invalidateLocallyBuiltArtifacts(
+  workspace: Workspace,
+): Promise<string[]> {
+  const stateBackend = (await DaemonConfig.Get()).stateBackend;
+  const state = await getWorkspaceState(workspace.localPath, stateBackend);
+  const changedByType = new Map<string, string[]>();
+  for (const [relPath, file] of Object.entries(state.artifactFiles ?? {})) {
+    if (!file.artifactType || !isSafeWorkspacePath(relPath)) continue;
+    const fullPath = resolveInWorkspace(workspace.localPath, relPath);
+    let changed: boolean;
+    try {
+      const stat = await fs.stat(fullPath);
+      changed =
+        stat.size !== file.size ||
+        (file.mtime !== undefined &&
+          Math.trunc(stat.mtimeMs) !== Math.trunc(file.mtime));
+    } catch {
+      changed = true;
+    }
+    if (changed) {
+      const list = changedByType.get(file.artifactType) ?? [];
+      list.push(relPath);
+      changedByType.set(file.artifactType, list);
+    }
+  }
+  for (const [type, paths] of changedByType) {
+    await invalidateArtifactType(workspace, type, paths);
+    Logger.info(
+      `A local build replaced ${paths.length} downloaded ${type} file(s); the next sync puts the downloaded set back`,
+    );
+  }
+  return [...changedByType.keys()];
 }
 
 /**

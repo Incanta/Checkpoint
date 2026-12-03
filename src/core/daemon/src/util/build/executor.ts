@@ -22,6 +22,7 @@ import {
   type UnrealVariables,
 } from "./variables.js";
 import { readReceipt } from "./receipts.js";
+import { invalidateLocallyBuiltArtifacts } from "../team-sync/artifacts.js";
 import {
   getUnrealDefaultBuildSteps,
   hostOs,
@@ -544,6 +545,24 @@ export async function runBuild(
             `Build: failed to write version files: ${e instanceof Error ? e.message : String(e)}`,
           );
         }
+      }
+    }
+
+    // Downloaded binaries a step overwrote (even in a failed or cancelled
+    // build) no longer match what the sync recorded; the next sync puts the
+    // downloaded set back.
+    if (ranSteps.length > 0) {
+      try {
+        const replaced = await invalidateLocallyBuiltArtifacts(workspace);
+        if (replaced.length > 0) {
+          sysLog(
+            `This build replaced downloaded ${replaced.join(", ")} binaries; the next sync restores the downloaded ones.`,
+          );
+        }
+      } catch (e) {
+        Logger.warn(
+          `Build: failed to check downloaded binaries: ${e instanceof Error ? e.message : String(e)}`,
+        );
       }
     }
 
