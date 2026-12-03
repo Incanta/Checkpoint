@@ -356,7 +356,9 @@ jobs:
       # Runs natively (not in a container), as the runner user, with a home of its own: like a
       # dedicated build machine, it keeps its own Checkpoint login and Horde registration. The server
       # auto-enrolls it (Horde__AutoEnrollAgents above), and its Linux platform puts it in the
-      # linux-ue5 pool the lifecycle stream uses.
+      # linux-ue5 pool the lifecycle stream uses. AutoUpdate=false stops the server from sending it an
+      # UpgradeTask: our build reports version "unknown", so the server would otherwise replace it
+      # (and its Checkpoint JobDriver) with the server's own agent tool and restart it under a new pid.
       - name: Start the Horde agent
         env:
           CHECKPOINT_API_TOKEN: ${{ steps.auth.outputs.API_TOKEN }}
@@ -371,6 +373,7 @@ jobs:
           Horde__ServerProfiles__ci__Url="http://localhost:$HORDE_PORT" \
           Horde__Name=lifecycle-agent \
           Horde__Installed=false \
+          Horde__Properties__AutoUpdate=false \
           Horde__WorkingDir="$RUNNER_TEMP/agent-work" \
           CHECKPOINT_CLI="$GITHUB_WORKSPACE/src/clients/cli/build/checkpoint" \
           CHECKPOINT_DAEMON_BIN="$RUNNER_TEMP/daemon-bin" \
