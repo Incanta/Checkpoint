@@ -962,9 +962,13 @@ async function run() {
   // ── 19 ──
   step("19. Client C upgrades the engine: every client's engine moves, and the agent builds against it");
   // C, the engine programmer, changes the engine, then moves the project's pin to it.
+  // An engine code change (the .cpp), so binaries built from the old engine no longer match; a
+  // change to Build.version alone is content, and would leave them usable.
   await teamSyncPull(c);
+  const ENGINE_SOURCE_FILE = "Engine/Source/Runtime/Core/Core.cpp";
   writeFile(c.engine, ENGINE_VERSION_FILE, "Lifecycle Engine 5.1\n");
-  await submit(c, [ENGINE_VERSION_FILE], "Lifecycle engine 5.1", c.engine);
+  writeFile(c.engine, ENGINE_SOURCE_FILE, "// Simulated engine source.\nint EngineCoreVersion() { return 51; }\n");
+  await submit(c, [ENGINE_VERSION_FILE, ENGINE_SOURCE_FILE], "Lifecycle engine 5.1", c.engine);
   const engineV2 = await headNumber(c, state.engineRepoId);
   // Only the engine's pin; the other links may well share its number.
   const enginePinLine = new RegExp(`(repo: ${ENGINE_REPO_NAME}\\s+branch: \\S+\\s+changelist: )\\d+`);
