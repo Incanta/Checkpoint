@@ -41,7 +41,9 @@ concurrency:
 env:
   # The plugin binds Horde's assemblies exactly, so it is compiled against this image's own /app.
   # Bumping the tag is how to test a new Horde release (see the compatibility notes in
-  # src/clients/horde/README.md).
+  # src/clients/horde/README.md). A new tag also needs a new agent zip at HORDE_AGENT_URL, built
+  # from the matching engine with scripts/build-agent-bundle.ps1 and uploaded by hand (see
+  # src/clients/horde/jobdriver/CLAUDE.md).
   HORDE_IMAGE: ghcr.io/epicgames/horde-server:5.8.0
   HORDE_PORT: "13340"
   HORDE_STREAM_ID: checkpoint-ci-main
