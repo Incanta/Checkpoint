@@ -18,6 +18,7 @@ The plugin binds to Horde's assemblies exactly, so each build targets one Horde 
 - **Commit ingestion and build triggering**: Horde streams can point at a Checkpoint repository and branch. Scheduled builds trigger on new changelists, and commits appear in the Horde dashboard with author, description, and code/content tags derived from file filters.
 - **Config from your repo**: Horde config files (`globals.json`, `*.horde.json`) can live in a Checkpoint repository via the `checkpoint://` config source, matching the Perforce workflow.
 - **Agent workspace sync**: build agents materialize working trees at the exact changelist of each job using the Checkpoint CLI, including clean/conform support and [linked repos](../guides/linked-repos.md).
+- **Build badges in Team Sync**: UGS badges from jobs on Checkpoint streams are posted to Checkpoint as build badges, so [Team Sync](../guides/team-sync.md) shows each changelist's build progress and outcome, just as UGS does with Perforce. See [Build badges](#build-badges).
 
 Not yet supported: preflight builds (building shelved changes before submit), AutoSDK workspaces, and submitting changes from Horde (`submitNewChange` templates).
 
@@ -210,9 +211,30 @@ For each job, the agent keeps a Checkpoint workspace in the job's `Sync` folder 
 - The first time, it logs in with the token and runs `checkpoint init` for the stream's repository and branch. If the stream's branch changes later, it switches the workspace to the new branch.
 - It runs `checkpoint pull` to the job's changelist, after `checkpoint clean` when Horde asks to remove untracked files.
 - The CLI always runs without a resident daemon on agents, so builds never depend on (or interfere with) a desktop install on the same machine.
-- `checkpoint pull` follows the repository's [linked repos](../guides/linked-repos.md): nested links are created and synced automatically. Anywhere-on-disk links (such as a shared engine) need their workspace set up on the agent first, or the pull warns and builds without them.
+- `checkpoint pull` follows the repository's [linked repos](../guides/linked-repos.md): nested links are created and synced automatically. Anywhere-on-disk links (such as a shared engine) have nobody to set them up on an agent, so the JobDriver keeps them next to the job's workspace in a `Links` folder: the pull creates each one at `Links/<repo>` and syncs it to the changelist's pin, and reuses it on later jobs. Point the stream's `enginePath` there, for example `../Links/UE5/Engine`.
 
-Job steps run with `CHECKPOINT_ENDPOINT`, `CHECKPOINT_REPO` (`org/repo`), and `CHECKPOINT_BRANCH` set in their environment. The API token is not passed to job steps.
+Job steps run with these variables set in their environment:
+
+| Variable | Value |
+| --- | --- |
+| `CHECKPOINT_ENDPOINT` | The Checkpoint server URL. |
+| `CHECKPOINT_REPO` | The stream's repository, as `org/repo`. |
+| `CHECKPOINT_BRANCH` | The stream's branch. |
+| `CHECKPOINT_WORKSPACE` | The project workspace (the job's `Sync` folder), which a step needs when its working directory is a linked engine's. |
+| `CHECKPOINT_LINK_ROOT` | The `Links` folder that holds anywhere-on-disk linked repos. |
+| `CHECKPOINT_CLI` | The Checkpoint CLI the JobDriver uses. |
+| `CHECKPOINT_DAEMONLESS` | `1`, so the CLI runs without a resident daemon. |
+| `CHECKPOINT_DAEMON_BIN` | The bundled daemon, when the JobDriver ships one. |
+
+So a step can run the CLI itself, for example `"$CHECKPOINT_CLI" artifact upload <changelist> --type editor-win64` to attach [precompiled binaries](../guides/artifacts-and-ci.md) for Team Sync. The API token is not passed to job steps, because the JobDriver writes step variables to the job log unredacted. The CLI reuses the login the sync stored for the agent's user instead.
+
+## Build badges
+
+For jobs on Checkpoint streams, the server plugin posts UGS badges to Checkpoint as build badges on the job's changelist. Team Sync shows them in its **Status** column, and `requiredBadges` in `teamsync.yaml` can name them (see [Artifacts and CI](../guides/artifacts-and-ci.md)).
+
+- Badges come from BuildGraph labels that have a UGS name (a `<Badge>` element, or `<Label UgsBadge="...">`), in job templates with `showUgsBadges` turned on. Preflight jobs post none.
+- A badge is posted as `STARTING` once its job is created and while its nodes run, then as `SUCCESS`, `WARNING`, or `FAILURE` when they finish, using the same mapping Horde uses for UGS. A badge whose nodes are skipped or cancelled is posted as `SKIPPED`.
+- Posting is best effort: if the Checkpoint server can't be reached, the job carries on, and the plugin logs a warning and tries again on the job's next update.
 
 ## Limitations
 
@@ -245,5 +267,9 @@ $env:HORDE_ENGINE_DIR = "E:/epic/engine/UE_Custom"
 ```
 
 `build.sh` builds the server plugin on Linux or macOS the same way (set `HORDE_ENGINE_DIR`). The JobDriver build is PowerShell only.
+
+The server plugin can also build without an engine checkout, against the assemblies of an installed Horde server: set `HORDE_ASSEMBLIES_DIR` to the server's directory (for example `/app` copied out of the Horde server image) and run `./build.sh` or `dotnet build`. This compiles against exactly the binaries the plugin will load into. The JobDriver still needs the engine checkout.
+
+Horde's server image ships no agent. If you need a whole agent rather than a repacked tool zip, `./scripts/build-agent-bundle.ps1 -EngineDir <engine>` builds one from the engine's Horde source with the Checkpoint JobDriver inside, as `artifacts/horde-agent-checkpoint_horde-<version>.zip`. It doesn't bundle the CLI, so set `CHECKPOINT_CLI` (and `CHECKPOINT_DAEMON_BIN`) on the agent. The zip is built from Epic's source, so host it privately.
 
 The JobDriver build patches two files in the engine's JobDriver source in place, publishes, and restores the originals, leaving the engine tree untouched. The applied changes are documented in `jobdriver/patches/`. If the build reports that a patch anchor wasn't found, the Horde version has changed in a way the plugin doesn't support yet.

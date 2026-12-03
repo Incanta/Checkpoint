@@ -90,6 +90,7 @@ The plugin has no special handling for Angelscript. Script files (`.as`) are tra
 ## Troubleshooting
 
 - **"Not connected to Checkpoint daemon":** make sure the daemon is running (start the desktop app, or use **Start Daemon** in the tray menu), then reconnect from the Revision Control menu.
+- **"Cannot sync" in the revision control status:** the branch your workspace is on was merged or deleted on the server. Switch the workspace to the branch the message names from the desktop app or with `chk switch`. See [When your branch is merged or deleted](../guides/branches-and-merging.md#when-your-branch-is-merged-or-deleted).
 - **Plugin too old:** if the Output Log says the plugin's daemon API is below the daemon's minimum, rebuild the plugin from the source that matches your installed Checkpoint version.
 - Check the Output Log, filtered to `LogCheckpointSourceControl`, for details of any failed operation.
 

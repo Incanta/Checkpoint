@@ -37,7 +37,14 @@ When you first open the app, it asks for your **Server URL**. Enter the address 
 
 The app then shows a short device code. Select **Open authorization page**, sign in to the web app in your browser if needed, and confirm the code. The desktop app finishes signing in on its own once you confirm.
 
-You can be signed in to more than one account or server at once. On the Dashboard, open the **Accounts** menu and choose **Add login credentials...** to add another, or **Logout** to sign out of the selected one.
+You can be signed in to more than one account or server at once. On the Dashboard, the **Accounts** menu switches between them. Choose **Manage...** at the bottom of it to open **Manage Accounts**, where you can:
+
+- **Add an account**, either by signing in with your browser (as above) or with an API token. An optional **Label** (such as "Work" or "Staging") tells accounts apart in the menu.
+- **Edit an account**'s label, server URL, or API token, for example when your server moves. Checkpoint checks the new server or token before saving; if the server is down right now, **Save anyway** skips the check.
+- **Switch to** an account.
+- **Remove** an account. This signs this computer out of that server and forgets its token. Files in its workspaces stay on disk.
+
+The list marks any account whose server can't be reached.
 
 ## The tray app
 
@@ -60,7 +67,7 @@ A workspace is a folder on your computer linked to a repository. Repositories ar
 3. Enter a **Workspace Name** and a **Workspace Path** (use **Browse** to pick a folder), then select **Create Workspace**.
 4. Select **Open workspace** next to the new workspace, then select **Pull** on the Files tab to download the repository's files.
 
-New workspaces start on the `main` branch. Each workspace on the Dashboard also has an **Unlink workspace** button. Unlinking stops Checkpoint from tracking the folder but does not delete any files.
+New workspaces start on the `main` branch. Each workspace on the Dashboard also has a **Rename workspace** button and an **Unlink workspace** button. Renaming changes the name on the server and in the workspace (up to 100 characters) but not the folder on disk; `chk rename` does the same from the CLI. Unlinking stops Checkpoint from tracking the folder but does not delete any files.
 
 :::tip
 To get back to the Dashboard from a workspace, open the workspace menu at the top left and choose **Configure...**.
@@ -68,7 +75,7 @@ To get back to the Dashboard from a workspace, open the workspace menu at the to
 
 ## The workspace window
 
-The top bar shows the current workspace (use its menu to switch workspaces), the current branch (with a `+N` count when other branches are active in the workspace), and a **Team Sync** button. The status bar at the bottom shows whether you are up to date. Click it to refresh, or to preview incoming changes before you pull. The preview lists every incoming file and shows its diff.
+The top bar shows the current workspace (use its menu to switch workspaces), the current branch (with a `+N` count when other branches are active in the workspace), and a **Team Sync** button. The status bar at the bottom shows whether you are up to date. Click it to refresh, or to preview incoming changes before you pull. The preview lists every incoming file and shows its diff. If the branch you are on was merged or deleted on the server, a banner says so and offers to switch you to another branch (see [When your branch is merged or deleted](../guides/branches-and-merging.md#when-your-branch-is-merged-or-deleted)).
 
 The sidebar has five tabs. You can collapse it to icons.
 
@@ -94,7 +101,7 @@ Your local changes, grouped the same way they will be submitted:
 - Each branch's default changelist, holding files you have staged for that branch.
 - Numbered pending changelists you created to group related work.
 
-Right-click files to **Stage to** a changelist, **Move to** another one, **Unstage**, or **Revert if Unchanged**. Choose **New changelist...** to start a numbered one. Each changelist has buttons to edit its description, delete it (its files stay staged in the branch's default changelist), and submit it. Select a file to see its diff. The toolbar has **Refresh** and **Revert Unchanged Files**, which reverts every pending file whose content matches the server.
+Use the arrow on a section's header to collapse or expand it. The app remembers which sections you collapsed. Right-click files to **Stage to** a changelist, **Move to** another one, **Unstage**, or **Revert if Unchanged**. Choose **New changelist...** to start a numbered one. Each changelist has buttons to edit its description, delete it (its files stay staged in the branch's default changelist), and submit it. The submit dialog shows the upload's progress until the submit finishes. Select a file to see its diff. The toolbar has **Refresh** and **Revert Unchanged Files**, which reverts every pending file whose content matches the server.
 
 See [Everyday workflow](../guides/workflow.md) for how staging, checkouts, and submitting fit together.
 
@@ -111,7 +118,7 @@ Every branch in the repository, with its type, head changelist, creator, and whe
 Named pointers to changelists. Right-click a label to **Rename...**, **Change changelist...**, or **Delete** it.
 
 :::note
-Diffs in the desktop app are syntax highlighted, including Unreal Angelscript (`.as`) files.
+Diffs in the desktop app are syntax highlighted, including Unreal Angelscript (`.as`) files. Press Ctrl+F (Cmd+F on macOS) in a diff to search it.
 :::
 
 ## Team Sync

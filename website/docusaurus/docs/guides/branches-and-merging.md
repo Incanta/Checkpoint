@@ -167,3 +167,14 @@ What happens when a branch is deleted, whether by you or by a merge:
 - **The server keeps a record of where it ended,** so it can be restored later under its old name or a new one. Restoring a deleted branch is not available in the apps yet.
 
 Deleting a branch with work its parent never received (changelists that were never merged) is refused at first, and the error lists those changelists. The desktop app then asks whether to delete it anyway and discard them. A branch with other branches stacked on it can't be deleted until those are merged or deleted.
+
+### When your branch is merged or deleted
+
+A teammate may merge or delete the feature branch your workspace is on. Your workspace can't sync a branch that no longer exists, so pulls stop until you switch it to another branch. Checkpoint doesn't switch for you, since you may have work in progress on it. Instead, every client tells you what happened and which branch to switch to: the nearest branch beneath it that still exists in your workspace, usually the branch it was merged into.
+
+- **Desktop app:** a banner above the workspace says the branch was merged or deleted, with a **Switch to *branch*** button. The status bar reads "can't sync" until you switch.
+- **CLI:** `chk status` reports it, and `chk pull` fails with the same message. Both suggest the `chk switch <branch>` to run.
+- **VS Code:** a warning with a **Switch to *branch*** button. The sync status in the status bar shows the branch is gone and opens the branch picker when clicked.
+- **Unreal Editor:** the revision control status shows "Cannot sync" with the reason, and the Output Log has a warning. Switch from the desktop app or the CLI.
+
+For a deleted branch, the message also notes that you can restore the branch instead, once restoring is available in the apps.

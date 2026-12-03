@@ -73,6 +73,7 @@ Type a message in the input box and press **Ctrl+Enter** (or use **Submit Change
 
 - The status bar shows the current branch (click to switch branches) and the sync status (click to pull).
 - **Pull Latest** syncs the workspace and reports any merges and conflicts.
+- If the branch the workspace is on was merged or deleted on the server, a warning says so with a **Switch to *branch*** button, and the sync status shows the branch is gone (click it to pick a branch). See [When your branch is merged or deleted](../guides/branches-and-merging.md#when-your-branch-is-merged-or-deleted).
 - **Switch Branch** and **Create Branch** are in the view's toolbar and the Command Palette.
 - **Show Changelist History** browses the branch's history with diffs, and **Show File History** shows the history of the current file.
 

@@ -142,7 +142,7 @@ List saved logins with their name, email, ID, and server.
 
 #### `chk status`
 
-Show the current branch, whether you are behind the server, and your pending changes: each branch's default changelist, each numbered pending changelist (including empty ones), and changes not yet staged.
+Show the current branch, whether you are behind the server, and your pending changes: each branch's default changelist, each numbered pending changelist (including empty ones), and changes not yet staged. If the branch you are on was merged or deleted on the server, it says so and suggests the `chk switch` that gets you syncing again (see [When your branch is merged or deleted](../guides/branches-and-merging.md#when-your-branch-is-merged-or-deleted)).
 
 #### `chk add <file...>`
 
@@ -222,7 +222,7 @@ Submit one changelist as a new version. By default that is the domain branch's d
 
 #### `chk pull`
 
-Sync the workspace to the head of its branch.
+Sync the workspace to the head of its branch. If that branch was merged or deleted on the server, the pull fails without changing anything and tells you which branch to `chk switch` to.
 
 | Option | Description |
 | --- | --- |

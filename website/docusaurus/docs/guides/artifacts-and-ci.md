@@ -86,6 +86,8 @@ The status bar shows which sets are applied ("editor-win64 @ CL 1230"), and the 
 
 A badge is a named status on one changelist. Posting a badge again with the same name and changelist updates it, so post `STARTING` when a build begins and the result when it ends.
 
+If you build with [Unreal Horde](../integrations/horde.md), you don't need to post badges yourself: the Checkpoint Horde plugin posts your BuildGraph's UGS badges for you (see [Build badges](../integrations/horde.md#build-badges)).
+
 | State | Meaning |
 |---|---|
 | `STARTING` | Build in progress. |
