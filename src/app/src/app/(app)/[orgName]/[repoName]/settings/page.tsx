@@ -280,6 +280,13 @@ function IssueTrackerCard({ repoId }: { repoId: string }) {
             <label className="mb-1 block text-sm font-medium text-[var(--color-text-primary)]">
               {tokenLabel}
             </label>
+            {platform === "CODECKS" && (
+              <p className="mb-1.5 text-xs text-[var(--color-text-muted)]">
+                An organization token (cdxat_…) from Organization Settings →
+                Integrations → API Tokens with read access to the projects to
+                list, or a personal token (cdxut_…) from your profile.
+              </p>
+            )}
             <input
               type="password"
               value={token}

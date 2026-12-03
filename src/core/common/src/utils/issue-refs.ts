@@ -11,13 +11,15 @@ export type IssuesPlatformKind =
   | "DISABLED";
 
 // Each pattern captures: (1) the boundary prefix, (2) the platform-native id.
+// Anything matched between the two (Codecks' optional "$") is shown but is not
+// part of the id.
 // Only the configured platform's pattern is ever applied, so e.g. "#123" is
 // not linkified on a repo configured for Jira.
 const REF_PATTERNS: Record<IssuesPlatformKind, RegExp | null> = {
   CHECKPOINT: /(^|[^\w#])#(\d+)\b/g,
   HACKNPLAN: /(^|[^\w#])#(\d+)\b/g,
   JIRA: /(^|[^\w#])#([A-Z][A-Z0-9]+-\d+)\b/g,
-  CODECKS: /(^|[^\w#])#(\$?[0-9a-z]{2,5})\b/g,
+  CODECKS: /(^|[^\w#])#\$?([0-9a-z]{2,5})\b/g,
   DISABLED: null,
 };
 
@@ -54,7 +56,7 @@ export function tokenizeIssueRefs(
     if (refStart > lastIndex) {
       segments.push({ type: "text", text: text.slice(lastIndex, refStart) });
     }
-    segments.push({ type: "ref", text: `#${refId}`, refId });
+    segments.push({ type: "ref", text: full.slice(prefix.length), refId });
     lastIndex = match.index + full.length;
   }
 

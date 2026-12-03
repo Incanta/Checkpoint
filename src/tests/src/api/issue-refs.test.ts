@@ -57,16 +57,37 @@ describe("tokenizeIssueRefs", () => {
   });
 
   it("matches short card ids on CODECKS, with optional $", () => {
+    expect(tokenizeIssueRefs("card #1a7 done", "CODECKS")).toEqual([
+      { type: "text", text: "card " },
+      { type: "ref", text: "#1a7", refId: "1a7" },
+      { type: "text", text: " done" },
+    ]);
+    // The "$" stays in the shown text but not in the id, since Codecks card
+    // URLs leave it out (/card/1a7)
+    expect(tokenizeIssueRefs("card #$1a7 done", "CODECKS")).toEqual([
+      { type: "text", text: "card " },
+      { type: "ref", text: "#$1a7", refId: "1a7" },
+      { type: "text", text: " done" },
+    ]);
+  });
+
+  it("matches a $-prefixed CODECKS ref at the start and end of text", () => {
+    expect(tokenizeIssueRefs("#$16x", "CODECKS")).toEqual([
+      { type: "ref", text: "#$16x", refId: "16x" },
+    ]);
+    expect(tokenizeIssueRefs("see #$16x.", "CODECKS")).toEqual([
+      { type: "text", text: "see " },
+      { type: "ref", text: "#$16x", refId: "16x" },
+      { type: "text", text: "." },
+    ]);
+  });
+
+  it("does not match a bare $ or a too-short id on CODECKS", () => {
     expect(
-      tokenizeIssueRefs("card #1a7 done", "CODECKS").find(
+      tokenizeIssueRefs("#$ and #$a and #a", "CODECKS").filter(
         (s) => s.type === "ref",
-      )?.refId,
-    ).toBe("1a7");
-    expect(
-      tokenizeIssueRefs("card #$1a7 done", "CODECKS").find(
-        (s) => s.type === "ref",
-      )?.refId,
-    ).toBe("$1a7");
+      ),
+    ).toEqual([]);
   });
 
   it("never matches on DISABLED", () => {
@@ -107,6 +128,9 @@ describe("buildIssueUrlTemplate / fillIssueUrl", () => {
       codecksSubdomain: "acme",
     });
     expect(template).toBe("https://acme.codecks.io/card/{id}");
+    expect(fillIssueUrl(template!, "16x")).toBe(
+      "https://acme.codecks.io/card/16x",
+    );
   });
 
   it("returns null for CHECKPOINT/DISABLED and missing config", () => {
