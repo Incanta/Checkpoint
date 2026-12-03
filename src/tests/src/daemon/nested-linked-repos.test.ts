@@ -341,6 +341,69 @@ describe("Team Sync nested linked repos", { timeout: 120_000 }, () => {
     expect(await child()).toBeUndefined();
   });
 
+  describe("required (a shared plugin every build needs)", () => {
+    it("creates and follows it like any nested link", async () => {
+      links.set(s.gameRepoId, { changelist: s.pluginsV1, required: true });
+      expect(only(await syncLatest(s.bobGame))).toMatchObject({
+        status: "synced",
+        created: true,
+        required: true,
+      });
+      expect(await readFile(childFile(), "utf8")).toBe("v1\n");
+    });
+
+    it("stops the parent's sync when its workspace can't be created", async () => {
+      links.set(s.gameRepoId, {
+        changelist: s.pluginsV1,
+        repo: "NoSuchRepo",
+        required: true,
+      });
+      await expect(syncLatest(s.bobGame)).rejects.toThrow(
+        /required linked repos are not ready[\s\S]*NoSuchRepo: required at changelist \d+, but its workspace could not be created \(No repo named NoSuchRepo/,
+      );
+      expect(existsSync(path.join(s.bobGame.root, "Source/game.cpp"))).toBe(false);
+    });
+
+    it("is created even when off by default", async () => {
+      links.set(s.gameRepoId, {
+        changelist: s.pluginsV1,
+        enabledByDefault: false,
+        required: true,
+      });
+      expect(only(await syncLatest(s.bobGame)).status).toBe("synced");
+      expect(await readFile(childFile(), "utf8")).toBe("v1\n");
+    });
+
+    it("is created even when the workspace chose to ignore it", async () => {
+      links.set(s.gameRepoId, { changelist: s.pluginsV1, required: true });
+      await setTeamSync(s.bobGame, {
+        linkedWorkspaces: { StudioPlugins: { mode: "ignore" } },
+      });
+      expect(only(await syncLatest(s.bobGame))).toMatchObject({
+        status: "synced",
+        created: true,
+      });
+      expect(await readFile(childFile(), "utf8")).toBe("v1\n");
+    });
+
+    it("stops the sync in manual mode before its workspace exists", async () => {
+      links.set(s.gameRepoId, { changelist: s.pluginsV1, required: true });
+      await setTeamSync(s.bobGame, {
+        linkedWorkspaces: { StudioPlugins: { mode: "manual" } },
+      });
+      await expect(syncLatest(s.bobGame)).rejects.toThrow(
+        /StudioPlugins: required at changelist \d+, but its workspace has not been created/,
+      );
+    });
+
+    it("is created by a daemonless CLI (a build agent's pull)", async () => {
+      links.set(s.gameRepoId, { changelist: s.pluginsV1, required: true });
+      DaemonManager.Get().ephemeral = true;
+      expect(only(await syncLatest(s.bobGame)).status).toBe("synced");
+      expect(await readFile(childFile(), "utf8")).toBe("v1\n");
+    });
+  });
+
   it("reports, and leaves alone, a workspace in the folder this daemon doesn't know", async () => {
     links.set(s.gameRepoId, { changelist: s.pluginsV1 });
     await mkdir(`${childFolder()}/.checkpoint`, { recursive: true });

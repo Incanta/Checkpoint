@@ -2,17 +2,21 @@
 
 // Full lifecycle test of Checkpoint + Horde + Team Sync, the way a studio's Unreal workflow uses
 // them, with the engine simulated (engine/Engine/Build/BatchFiles/RunUAT.sh stands in for UAT). The
-// engine is a repo of its own that the project links to (teamsync.yaml linkedRepos, required), as
-// a studio's engine branch would be:
+// project links three other repos (teamsync.yaml linkedRepos), each pinned per changelist: the
+// engine, required, somewhere on disk each person chooses, as a studio's engine branch would be; a
+// shared plugin, required, mounted inside the project like a submodule; and source art, also
+// mounted inside, off unless a workspace turns it on:
 //
-//    1. Checkpoint repos are set up: the engine, and the project (teamsync.yaml with "binaries" and
-//       "screenshots" artifact channels, pinning the engine).
+//    1. Checkpoint repos are set up: the engine, the shared plugin, the source art, and the project
+//       (teamsync.yaml with "binaries" and "screenshots" artifact channels, pinning the other three).
 //    2. Horde is set up with the Checkpoint plugin and a stream on the project (the workflow's job).
 //    3. Clients A, B, and C pull with Team Sync. The required engine stops a pull until it is set
-//       up; then each gets the engine at its pin along with the project.
+//       up; then each gets the engine at its pin along with the project, and the shared plugin in
+//       its folder with nothing to set up. Only Client A turns on the source art.
 //    4. Client A submits a change.
-//    5. Horde builds it: a real agent syncs the changelist and its pinned engine through the
-//       Checkpoint JobDriver, and runs "Compile Game", then "Run Tests".
+//    5. Horde builds it: a real agent syncs the changelist, its pinned engine, and the shared plugin
+//       (but not the source art) through the Checkpoint JobDriver, and runs "Compile Game", then
+//       "Run Tests".
 //    6. Client B sees the new changelist with the Compile badge started but not finished, and B and
 //       C pull it mid-build; B's row is greyed (no binaries yet).
 //    7. Horde uploads the binaries, and keeps going before finishing: while the Compile badge is
@@ -32,13 +36,14 @@
 //   18. A cancelled build doesn't leave its badge stuck at STARTING.
 //   19. An engine upgrade (the pin moves) greys the project's rows, moves every client's engine, and
 //       the agent builds against the new engine.
-//   20. Team Sync shows who is synced where.
+//   20. Team Sync shows who is synced where, and the linked repos are still where each client put
+//       them.
 //
 // Two phases, so the repos exist before Horde starts and reads its stream config:
 //
 //   node lifecycle-test.mjs seed --state <file> --workdir <dir>
-//     Creates the repos and the three users, and submits the engine and the project from Client
-//     A's workspaces. Needs CHECKPOINT_API_TOKEN: the Horde service account's token, a member of
+//     Creates the repos and the three users, and submits the linked repos and the project from
+//     Client A's workspaces. Needs CHECKPOINT_API_TOKEN: the Horde service account's token, a member of
 //     horde-ci-org.
 //
 //   node lifecycle-test.mjs run --state <file> --gate-file <path> [--horde <url>]
@@ -60,17 +65,30 @@ import { parseArgs } from "node:util";
 const ORG_NAME = "horde-ci-org";
 const REPO_NAME = "lifecycle-repo";
 const ENGINE_REPO_NAME = "lifecycle-engine";
+const SHARED_PLUGIN_REPO_NAME = "lifecycle-plugin";
+const ART_REPO_NAME = "lifecycle-art";
 const BRANCH = "main";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TEMPLATE_DIR = path.join(HERE, "repo");
 const ENGINE_TEMPLATE_DIR = path.join(HERE, "engine");
+const SHARED_PLUGIN_TEMPLATE_DIR = path.join(HERE, "plugin");
+const ART_TEMPLATE_DIR = path.join(HERE, "art");
 
 const BINARIES = ["Game/Binaries/Linux/LifecycleGame", "Game/Binaries/Linux/libLifecycleGame.so"];
 const PLUGIN_BINARY = "Game/Binaries/Linux/libNewPlugin.so";
+const SHARED_PLUGIN_BINARY = "Game/Binaries/Linux/libSharedPlugin.so";
 const SOURCE_FILE = "Game/Source/LifecycleGame/LifecycleGame.cpp";
 const MAP_FILE = "Game/Content/Maps/Main.umap";
 const ENGINE_VERSION_FILE = "Engine/Build/Build.version";
-const ENGINE_PIN_PLACEHOLDER = "changelist: 0 # ENGINE_PIN";
+// Nested linked repos (teamsync.yaml `path`), as the project's workspace sees them.
+const SHARED_PLUGIN_FILE = "Game/Plugins/SharedPlugin/Version.txt";
+const ART_FILE = "Art/Characters/Hero.psd";
+/** The pin placeholders in the template's teamsync.yaml, by linked repo. */
+const PIN_PLACEHOLDERS = {
+  [ENGINE_REPO_NAME]: "changelist: 0 # ENGINE_PIN",
+  [SHARED_PLUGIN_REPO_NAME]: "changelist: 0 # PLUGIN_PIN",
+  [ART_REPO_NAME]: "changelist: 0 # ART_PIN",
+};
 
 const { positionals, values: args } = parseArgs({
   allowPositionals: true,
@@ -399,8 +417,10 @@ async function seed() {
   if (!org) org = await service.mutate("org.createOrg", { name: ORG_NAME });
   const repo = await service.mutate("repo.createRepo", { name: REPO_NAME, orgId: org.id });
   const engineRepo = await service.mutate("repo.createRepo", { name: ENGINE_REPO_NAME, orgId: org.id });
-  if (!repo?.id || !engineRepo?.id) throw new Error("repo.createRepo returned no id");
-  ok(`created ${ORG_NAME}/${REPO_NAME} (${repo.id}) and ${ORG_NAME}/${ENGINE_REPO_NAME} (${engineRepo.id})`);
+  const sharedPluginRepo = await service.mutate("repo.createRepo", { name: SHARED_PLUGIN_REPO_NAME, orgId: org.id });
+  const artRepo = await service.mutate("repo.createRepo", { name: ART_REPO_NAME, orgId: org.id });
+  if (!repo?.id || !engineRepo?.id || !sharedPluginRepo?.id || !artRepo?.id) throw new Error("repo.createRepo returned no id");
+  ok(`created ${ORG_NAME}/${REPO_NAME} and its linked repos ${ENGINE_REPO_NAME}, ${SHARED_PLUGIN_REPO_NAME}, and ${ART_REPO_NAME}`);
 
   const stamp = Date.now();
   state = { repoId: repo.id, engineRepoId: engineRepo.id, repoName: `${ORG_NAME}/${REPO_NAME}`, base, clients: {} };
@@ -430,13 +450,31 @@ async function seed() {
   state.enginePin = await headNumber(a, engineRepo.id);
   ok(`Client A submitted the engine (${engineFiles.length} files) as changelist ${state.enginePin} of ${ENGINE_REPO_NAME}`);
 
-  // The project, pinning that engine, from Client A's project workspace, linked to A's engine.
+  // The shared plugin and the source art, each submitted from a scratch workspace of A's. The
+  // project mounts both inside itself, so its own workspaces get them through Team Sync.
+  const pins = { [ENGINE_REPO_NAME]: state.enginePin };
+  for (const [name, repoId, template] of [
+    [SHARED_PLUGIN_REPO_NAME, sharedPluginRepo.id, SHARED_PLUGIN_TEMPLATE_DIR],
+    [ART_REPO_NAME, artRepo.id, ART_TEMPLATE_DIR],
+  ]) {
+    const scratch = { path: path.join(base, `seed-${name}`) };
+    await createWorkspace(a, `seed-${name}`, scratch, repoId);
+    fs.cpSync(template, scratch.path, { recursive: true });
+    await submit(a, listFiles(template), `${name}: initial`, scratch);
+    pins[name] = await headNumber(a, repoId);
+    ok(`Client A submitted ${name} as changelist ${pins[name]}`);
+  }
+
+  // The project, pinning all three, from Client A's project workspace, linked to A's engine.
   await createWorkspace(a, "lifecycle-client-a");
   fs.cpSync(TEMPLATE_DIR, a.path, { recursive: true });
   const configPath = path.join(a.path, "teamsync.yaml");
-  const config = fs.readFileSync(configPath, "utf8");
-  if (!config.includes(ENGINE_PIN_PLACEHOLDER)) throw new Error(`teamsync.yaml has no "${ENGINE_PIN_PLACEHOLDER}" to replace`);
-  fs.writeFileSync(configPath, config.replace(ENGINE_PIN_PLACEHOLDER, `changelist: ${state.enginePin}`));
+  let config = fs.readFileSync(configPath, "utf8");
+  for (const [name, placeholder] of Object.entries(PIN_PLACEHOLDERS)) {
+    if (!config.includes(placeholder)) throw new Error(`teamsync.yaml has no "${placeholder}" to replace`);
+    config = config.replace(placeholder, `changelist: ${pins[name]}`);
+  }
+  fs.writeFileSync(configPath, config);
   await daemon.mutate("workspaces.teamSync.setLinkedWorkspace", {
     daemonId: a.daemonId,
     workspaceId: a.workspaceId,
@@ -577,6 +615,25 @@ async function run() {
     assert(exists(client, MAP_FILE) && exists(client, SOURCE_FILE) && exists(client, "teamsync.yaml"), `${client.name} has the project at changelist ${state.initialChangelist}`);
     assert(read(client.engine, ENGINE_VERSION_FILE).includes("5.0"), `${client.name} has the engine at its pin (${state.enginePin})`);
   }
+  // The shared plugin is a required nested link: every workspace gets it in its folder, with
+  // nothing to set up. The source art is off by default: nobody has it yet.
+  for (const client of [a, b, c]) {
+    assert(exists(client, SHARED_PLUGIN_FILE) && read(client, SHARED_PLUGIN_FILE).includes("1.0"), `${client.name} has the shared plugin, mounted at Game/Plugins/SharedPlugin`);
+    assert(!exists(client, ART_FILE), `${client.name} has no source art (off by default)`);
+  }
+
+  // Client A, a content creator, turns the source art on; the next pull creates it in its folder.
+  await daemon.mutate("workspaces.teamSync.setLinkedWorkspace", {
+    daemonId: a.daemonId,
+    workspaceId: a.workspaceId,
+    repo: ART_REPO_NAME,
+    mode: "follow-pin",
+    linkedWorkspaceId: null,
+  });
+  await teamSyncPull(a);
+  assert(exists(a, ART_FILE), "Client A turned the source art on, and the pull brought it in at Art/");
+  for (const client of [b, c]) await teamSyncPull(client);
+  assert([b, c].every((client) => !exists(client, ART_FILE)), "Clients B and C still have no source art");
   saveState();
 
   // ── 4 ──
@@ -656,6 +713,10 @@ async function run() {
   for (const rel of BINARIES) {
     assert(exists(b, rel) && read(b, rel).includes(`changelist ${change}`), `Client B has ${rel} built from changelist ${change}`);
   }
+  // What the agent synced shows in what it built: the required shared plugin (created in its
+  // folder on the agent too), and no source art (off by default there as well).
+  assert(exists(b, SHARED_PLUGIN_BINARY) && read(b, SHARED_PLUGIN_BINARY).includes("SharedPlugin 1.0"), "the agent built the shared plugin it synced as a nested link");
+  assert(read(b, BINARIES[0]).includes("source art absent"), "the agent never synced the source art", read(b, BINARIES[0]));
   await teamSyncPull(c);
   assert(BINARIES.every((rel) => !exists(c, rel)), "Client C still has no binaries after the build");
 
@@ -816,8 +877,11 @@ async function run() {
   writeFile(a.engine, ENGINE_VERSION_FILE, "Lifecycle Engine 5.1\n");
   await submit(a, [ENGINE_VERSION_FILE], "Lifecycle engine 5.1", a.engine);
   const engineV2 = await headNumber(a, state.engineRepoId);
-  const configText = read(a, "teamsync.yaml").replace(`changelist: ${state.enginePin}`, `changelist: ${engineV2}`);
-  writeFile(a, "teamsync.yaml", configText);
+  // Only the engine's pin; the other links may well share its number.
+  const enginePinLine = new RegExp(`(repo: ${ENGINE_REPO_NAME}\\s+branch: \\S+\\s+changelist: )\\d+`);
+  const configBefore = read(a, "teamsync.yaml");
+  if (!enginePinLine.test(configBefore)) throw new Error(`teamsync.yaml has no pin for ${ENGINE_REPO_NAME}`);
+  writeFile(a, "teamsync.yaml", configBefore.replace(enginePinLine, `$1${engineV2}`));
   await submit(a, ["teamsync.yaml"], `Lifecycle: upgrade the engine to ${engineV2}`);
   const upgradeCl = await headNumber(a);
   const upgradeMeta = await changelistMeta(b, upgradeCl);
@@ -853,6 +917,8 @@ async function run() {
     presence,
   );
   assert(BINARIES.every((rel) => !exists(c, rel)), "Client C still never got binaries");
+  assert(exists(a, ART_FILE) && [b, c].every((client) => !exists(client, ART_FILE)), "only Client A, who turned it on, has the source art");
+  assert([a, b, c].every((client) => exists(client, SHARED_PLUGIN_FILE)), "everyone still has the shared plugin");
 
   console.log(`\n✓ Lifecycle test passed (changelists ${state.initialChangelist} to ${upgradeCl}, first Horde job ${jobId})`);
 }
