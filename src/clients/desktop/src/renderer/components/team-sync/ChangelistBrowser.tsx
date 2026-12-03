@@ -4,6 +4,7 @@ import { currentWorkspaceAtom } from "../../../common/state/workspace";
 import {
   teamSyncChangelistsAtom,
   teamSyncMetadataAtom,
+  teamSyncSettingsAtom,
   teamSyncStatusAtom,
   getWsRecord,
   type TeamSyncChangelistEntry,
@@ -18,6 +19,11 @@ import {
 } from "../ui";
 import CommentDialog from "./dialogs/CommentDialog";
 import { describePinChange } from "./links";
+import {
+  describeStaleBinaries,
+  staleBinariesOf,
+  useTeamSyncRequest,
+} from "./stale-binaries";
 
 interface DayGroup {
   day: string;
@@ -32,6 +38,15 @@ const BADGE_STATE_COLORS: Record<string, string> = {
   SKIPPED: "var(--color-text-muted)",
 };
 
+// STARTING is the build-in-progress state (queued or running, as in UGS).
+const BADGE_STATE_LABELS: Record<string, string> = {
+  STARTING: "building",
+  SUCCESS: "succeeded",
+  WARNING: "succeeded with warnings",
+  FAILURE: "failed",
+  SKIPPED: "skipped",
+};
+
 function BadgeChips({
   meta,
 }: {
@@ -43,7 +58,7 @@ function BadgeChips({
       {meta.badges.map((badge) => (
         <span
           key={badge.name}
-          title={`${badge.name}: ${badge.state}`}
+          title={`${badge.name}: ${BADGE_STATE_LABELS[badge.state] ?? badge.state}`}
           onClick={(e) => {
             if (badge.url) {
               e.stopPropagation();
@@ -58,7 +73,7 @@ function BadgeChips({
             cursor: badge.url ? "pointer" : "default",
           }}
         >
-          {badge.name}
+          {badge.state === "STARTING" ? `${badge.name}…` : badge.name}
         </span>
       ))}
     </div>
@@ -123,6 +138,8 @@ export default function ChangelistBrowser(): React.ReactElement | null {
   const changelistsRecord = useAtomValue(teamSyncChangelistsAtom);
   const metadataRecord = useAtomValue(teamSyncMetadataAtom);
   const statusRecord = useAtomValue(teamSyncStatusAtom);
+  const settingsRecord = useAtomValue(teamSyncSettingsAtom);
+  const requestSync = useTeamSyncRequest();
   const contextMenuRef = useRef<ContextMenuHandle>(null);
   const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
   const [commentCl, setCommentCl] = useState<number | null>(null);
@@ -131,6 +148,8 @@ export default function ChangelistBrowser(): React.ReactElement | null {
   const metadata = getWsRecord(metadataRecord, currentWorkspace?.id);
   const status = getWsRecord(statusRecord, currentWorkspace?.id);
   const syncedCl = status?.syncedCl ?? null;
+  const artifactTypes =
+    getWsRecord(settingsRecord, currentWorkspace?.id)?.artifactTypes ?? [];
   const groups = useMemo(
     () => groupByDay(changelists?.entries ?? []),
     [changelists],
@@ -149,9 +168,8 @@ export default function ChangelistBrowser(): React.ReactElement | null {
       const items: MenuItem[] = [
         {
           label: "Sync to this CL",
-          command: () => {
-            ipc.sendMessage("team-sync:sync", { changelistNumber: number });
-          },
+          // Asks first when this changelist's binaries would be outdated.
+          command: () => requestSync(number),
         },
         { separator: true },
         {
@@ -208,7 +226,7 @@ export default function ChangelistBrowser(): React.ReactElement | null {
       setMenuItems(items);
       contextMenuRef.current?.show(event);
     },
-    [metadata],
+    [metadata, requestSync],
   );
 
   if (!currentWorkspace) return null;
@@ -264,11 +282,19 @@ export default function ChangelistBrowser(): React.ReactElement | null {
                     : "Content"
                 : "";
               const syncedUsers = meta?.syncedUsers ?? [];
+              // Greyed out when syncing here would bring binaries that don't
+              // match its code (unbuilt, failed, or no build); syncing asks.
+              const stale = staleBinariesOf(meta, artifactTypes);
               return (
                 <div
                   key={entry.number}
                   onContextMenu={(e) => handleContextMenu(e, entry)}
-                  className="grid cursor-default grid-cols-[1.5rem_6rem_4rem_5rem_9rem_1fr_12rem] items-center gap-2 border-b border-[var(--color-border-muted)] px-4 py-1.5 text-sm text-[var(--color-text-primary)] hover:bg-[var(--color-bg-overlay)]"
+                  title={
+                    stale.length > 0
+                      ? `Binaries not ready for this changelist: ${stale.map(describeStaleBinaries).join("; ")}.`
+                      : undefined
+                  }
+                  className={`grid cursor-default grid-cols-[1.5rem_6rem_4rem_5rem_9rem_1fr_12rem] items-center gap-2 border-b border-[var(--color-border-muted)] px-4 py-1.5 text-sm text-[var(--color-text-primary)] hover:bg-[var(--color-bg-overlay)]${stale.length > 0 ? " opacity-50" : ""}`}
                 >
                   <span
                     title={isSyncedHere ? "Synced here" : undefined}

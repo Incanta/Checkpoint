@@ -14,6 +14,7 @@ import TeamSyncSettingsDialog, {
 import CleanWorkspaceDialog from "../../components/team-sync/dialogs/CleanWorkspaceDialog";
 import BisectPanel from "../../components/team-sync/dialogs/BisectPanel";
 import LinkConfirmDialog from "../../components/team-sync/dialogs/LinkConfirmDialog";
+import StaleBinariesDialog from "../../components/team-sync/dialogs/StaleBinariesDialog";
 import { teamSyncJobAtom, getWsRecord } from "../../../common/state/team-sync";
 
 export default function TeamSync(): React.ReactElement {
@@ -113,6 +114,7 @@ export default function TeamSync(): React.ReactElement {
         onHide={() => setSettingsOpen(false)}
       />
       <LinkConfirmDialog />
+      <StaleBinariesDialog />
       <CleanWorkspaceDialog
         visible={cleanOpen}
         onHide={() => setCleanOpen(false)}

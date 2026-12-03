@@ -26,7 +26,10 @@ export function linkBadge(link: TeamSyncLinkReport): {
     case "needs-confirmation":
       return { label: "needs confirmation", tone: "warning" };
     case "not-set-up":
-      return { label: "not set up", tone: "default" };
+      // A required link blocks every sync until it is set up.
+      return link.required
+        ? { label: "required, not set up", tone: "danger" }
+        : { label: "not set up", tone: "default" };
     case "ignored":
       return { label: "ignored", tone: "default" };
     case "not-created":

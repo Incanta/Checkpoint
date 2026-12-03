@@ -80,10 +80,20 @@ export function resolveLinkChoice(
   settings: WorkspaceTeamSyncSettings | undefined,
   presets: TeamSyncPreset[],
 ): ResolvedLinkChoice {
+  // A required link can't be ignored: an "ignore" from the workspace or a
+  // preset falls back to following the pin (keeping any chosen workspace).
+  const required = link.required === true;
   const entry = lookup(settings?.linkedWorkspaces, link.repo);
-  if (entry) {
+  if (entry && !(required && entry.mode === "ignore")) {
     return {
       mode: entry.mode,
+      ...(entry.workspaceId && { workspaceId: entry.workspaceId }),
+      source: "workspace",
+    };
+  }
+  if (entry) {
+    return {
+      mode: "follow-pin",
       ...(entry.workspaceId && { workspaceId: entry.workspaceId }),
       source: "workspace",
     };
@@ -93,9 +103,11 @@ export function resolveLinkChoice(
     selectedPreset(presets, settings)?.linkedRepos,
     link.repo,
   );
-  if (presetMode) return { mode: presetMode, source: "preset" };
+  if (presetMode && !(required && presetMode === "ignore")) {
+    return { mode: presetMode, source: "preset" };
+  }
 
-  if (link.path !== undefined && !link.enabledByDefault) {
+  if (link.path !== undefined && !link.enabledByDefault && !required) {
     return { mode: "ignore", source: "default" };
   }
   return { mode: "follow-pin", source: "default" };
@@ -179,10 +191,18 @@ export function decideLinkSync(
   parentOrgId: string,
   linked: LinkedWorkspaceFacts | null | "missing",
   confirmed: boolean,
+  /**
+   * A link root is set (see {@link linkRootFolder}): a link with no workspace
+   * chosen lives at a fixed folder under it, like a nested link at its path.
+   */
+  hasLinkRoot = false,
 ): LinkDecision {
   if (choice.mode === "ignore") return { action: "report", status: "ignored" };
-  if (link.path !== undefined) {
-    // A nested link's workspace is wherever its folder is; nothing to pick.
+  const atFixedFolder =
+    link.path !== undefined || (hasLinkRoot && !choice.workspaceId);
+  if (atFixedFolder) {
+    // A nested (or link-root) workspace is wherever its folder is; nothing
+    // to pick.
     if (linked === null) {
       return choice.mode === "follow-pin"
         ? { action: "create" }
@@ -244,7 +264,47 @@ export interface LinkSyncResult {
   error?: string;
   /** Set when this sync created the nested link's workspace. */
   created?: boolean;
+  /** The link is `required`: the parent does not sync without it at its pin. */
+  required?: boolean;
 }
+
+/**
+ * Thrown when a required link is not, and would not be, at its pin (not set
+ * up, the wrong workspace, manual and behind, ...). The parent was not
+ * synced; nothing was moved.
+ */
+export class RequiredLinkError extends Error {
+  constructor(public readonly links: LinkSyncResult[]) {
+    super(describeRequired(links));
+    this.name = "RequiredLinkError";
+  }
+}
+
+const REQUIRED_STATUS_TEXT: Partial<Record<LinkSyncResult["status"], string>> = {
+  "not-set-up": "no workspace is chosen for it",
+  "not-created": "its workspace has not been created",
+  "create-failed": "its workspace could not be created",
+  "missing-workspace": "its chosen workspace is not on this machine",
+  "wrong-repo": "its chosen workspace is of a different repo",
+  "wrong-branch": "its chosen workspace is on a different branch",
+  "overlay-active": "its workspace has feature branches overlaid",
+  "out-of-date": "it is set to manual and is not at the pin",
+};
+
+function describeRequired(links: LinkSyncResult[]): string {
+  const lines = links.map((l) => {
+    const why = REQUIRED_STATUS_TEXT[l.status] ?? `its status is ${l.status}`;
+    const detail = l.error ? ` (${l.error})` : "";
+    return `${l.repo}: required at changelist ${l.pin}, but ${why}${detail}`;
+  });
+  return `Did not sync: required linked repos are not ready. Set them up under Team Sync settings > Linked Repos, or sync without linked repos.\n${lines.join("\n")}`;
+}
+
+/** Statuses that leave a link at its pin, which is all a required link needs. */
+const AT_PIN: ReadonlySet<LinkSyncResult["status"]> = new Set([
+  "up-to-date",
+  "synced",
+]);
 
 /** Thrown when a link needs the user's go-ahead; the parent was not synced. */
 export class LinkConfirmationRequiredError extends Error {
@@ -312,6 +372,36 @@ export function mountFolder(parent: UtilWorkspace, link: TeamSyncLinkedRepo) {
 }
 
 /**
+ * The link root: a folder under which a machine with nobody to set links up
+ * (a build agent) keeps the workspaces of links no workspace was chosen for,
+ * one per repo, from the `CHECKPOINT_LINK_ROOT` environment variable. A sync
+ * there creates and follows them like nested links. Unset on desktops, where
+ * the user chooses.
+ */
+export function linkRootFolder(): string | null {
+  const root = process.env["CHECKPOINT_LINK_ROOT"];
+  return root && root.trim().length > 0 ? path.resolve(root.trim()) : null;
+}
+
+/**
+ * The fixed folder a link's workspace is at, if it has one: a nested link's
+ * mount folder, or `<link root>/<repo>` for a sibling link with no workspace
+ * chosen when a link root is set. Null when the user chooses where it is.
+ */
+export function fixedLinkFolder(
+  parent: UtilWorkspace,
+  link: TeamSyncLinkedRepo,
+  choice: ResolvedLinkChoice,
+  linkRoot: string | null = linkRootFolder(),
+): string | null {
+  if (link.path !== undefined) return mountFolder(parent, link);
+  if (linkRoot && !choice.workspaceId) {
+    return path.join(linkRoot, link.repo).replace(/\\/g, "/");
+  }
+  return null;
+}
+
+/**
  * The workspace a link points at: the chosen one for a link that can live
  * anywhere, and the one in its folder for a nested link. "missing" when one
  * is chosen but not registered, or a nested link's folder holds a workspace
@@ -329,8 +419,8 @@ async function locateLinked(
   | null
 > {
   if (choice.mode === "ignore") return null;
-  if (link.path !== undefined) {
-    const folder = mountFolder(parent, link);
+  const folder = fixedLinkFolder(parent, link, choice);
+  if (folder !== null) {
     const workspace = await deps.findWorkspaceAt(folder);
     if (workspace) {
       return linkedFacts(deps, parent, workspace.id, checkLocalChanges);
@@ -381,10 +471,20 @@ export interface SyncLinkedReposResult {
 }
 
 /**
+ * The changelist whose links describe a workspace: the one it is synced to,
+ * or the branch head (null) for a workspace that has never synced. A new
+ * workspace at changelist 0 has no config yet, and without this it could not
+ * set up a required link before the first sync that the link blocks.
+ */
+export function syncedOrHead(changelistNumber: number): number | null {
+  return changelistNumber > 0 ? changelistNumber : null;
+}
+
+/**
  * The repo config at `changelist` (or the sync target branch's head), or
  * null when it cannot be read. A missing config is not an error.
  */
-async function configAt(
+export async function configAt(
   parent: UtilWorkspace,
   changelist: number | null,
 ): Promise<{ config: TeamSyncConfig | null; changelist: number } | null> {
@@ -412,10 +512,11 @@ function baseResult(
   found: Awaited<ReturnType<typeof locateLinked>>,
 ): LinkSyncResult {
   const located = found && found !== "missing" ? found : null;
-  // A nested link's workspace is the one in its folder, whatever the
-  // workspace.json entry last recorded.
+  // A nested (or link-root) link's workspace is the one in its folder,
+  // whatever the workspace.json entry last recorded.
   const workspaceId =
-    link.path !== undefined ? located?.workspace.id : choice.workspaceId;
+    located?.workspace.id ??
+    (link.path === undefined ? choice.workspaceId : undefined);
   const result: LinkSyncResult = {
     repo: link.repo,
     branch: link.branch,
@@ -425,6 +526,7 @@ function baseResult(
     status: "not-set-up",
     ...(workspaceId && { workspaceId }),
     ...(link.path !== undefined && { path: link.path }),
+    ...(link.required && { required: true }),
   };
   if (located) {
     result.workspaceName = located.workspace.name;
@@ -526,8 +628,11 @@ export async function syncLinkedRepos(
     link: TeamSyncLinkedRepo;
     workspace?: ManagerWorkspace;
     create?: boolean;
+    /** Where a created workspace goes: the mount or link-root folder. */
+    folder?: string;
   };
   const planned: Planned[] = [];
+  const linkRoot = linkRootFolder();
 
   for (const link of links) {
     const choice = resolveLinkChoice(link, settings, presets);
@@ -540,6 +645,7 @@ export async function syncLinkedRepos(
       parentOrgId,
       found === "missing" ? "missing" : (found?.facts ?? null),
       confirmed.has(link.repo.toLowerCase()),
+      linkRoot !== null,
     );
     if (decision.action === "report") {
       result.status = decision.status;
@@ -557,7 +663,10 @@ export async function syncLinkedRepos(
       ...(decision.action === "sync" &&
         found &&
         found !== "missing" && { workspace: found.workspace }),
-      ...(decision.action === "create" && { create: true }),
+      ...(decision.action === "create" && {
+        create: true,
+        folder: fixedLinkFolder(parent, link, choice, linkRoot) ?? undefined,
+      }),
     });
   }
 
@@ -575,6 +684,20 @@ export async function syncLinkedRepos(
     );
   }
 
+  // A required link that this sync won't bring to its pin stops the parent
+  // before anything moves. Ones about to sync or be created are settled below.
+  const requiredMissing = planned
+    .filter(
+      (p) =>
+        p.link.required &&
+        !p.workspace &&
+        !p.create &&
+        p.result.status !== "needs-confirmation" &&
+        !AT_PIN.has(p.result.status),
+    )
+    .map((p) => p.result);
+  if (requiredMissing.length > 0) throw new RequiredLinkError(requiredMissing);
+
   const blocked = planned
     .map((p) => p.result)
     .filter((r) => r.status === "needs-confirmation");
@@ -589,13 +712,14 @@ export async function syncLinkedRepos(
     let workspace = entry.workspace;
 
     if (entry.create) {
-      // A nested link with no workspace yet: make one at its folder, record
-      // it, and sync it like any other. A failure here (no access to the
-      // repo, a file where the folder goes) is reported rather than stopping
-      // the parent, like a link that is not set up.
-      const folder = mountFolder(parent, entry.link);
+      // A nested (or link-root) link with no workspace yet: make one at its
+      // folder, record it, and sync it like any other. A failure here (no
+      // access to the repo, a file where the folder goes) is reported rather
+      // than stopping the parent, like a link that is not set up.
+      const nested = entry.link.path !== undefined;
+      const folder = entry.folder ?? mountFolder(parent, entry.link);
       options.onStep?.(
-        `Creating linked workspace ${result.repo} at ${entry.link.path}`,
+        `Creating linked workspace ${result.repo} at ${nested ? entry.link.path : folder}`,
       );
       try {
         workspace = await deps.createWorkspace({
@@ -612,6 +736,9 @@ export async function syncLinkedRepos(
         Logger.warn(
           `Linked repo ${result.repo}: could not create its workspace at ${folder}: ${result.error}`,
         );
+        // The parent can't go without a required link. Links moved before
+        // this one stay moved, as when a linked sync fails below.
+        if (entry.link.required) throw new RequiredLinkError([result]);
         continue;
       }
       result.created = true;
@@ -619,13 +746,18 @@ export async function syncLinkedRepos(
       result.workspaceName = workspace.name;
       result.localPath = workspace.localPath;
       result.fromChangelist = 0;
-      await saveLinkEntry(parent.localPath, entry.link.repo, {
-        mode: "follow-pin",
-        workspaceId: workspace.id,
-      });
-      // The parent must treat the folder as the child's before the child's
-      // files arrive in it.
-      await deps.refreshOwnership(parent);
+      if (nested) {
+        await saveLinkEntry(parent.localPath, entry.link.repo, {
+          mode: "follow-pin",
+          workspaceId: workspace.id,
+        });
+        // The parent must treat the folder as the child's before the child's
+        // files arrive in it.
+        await deps.refreshOwnership(parent);
+      }
+      // A link-root workspace is outside the parent and found by its folder
+      // on every sync, so it needs no entry (an entry naming it would turn
+      // the folder lookup off).
     }
 
     if (workspace) {
@@ -775,7 +907,7 @@ export async function getLinkStatuses(
   const parentState = await getWorkspaceState(parent.localPath, backend);
   const resolved = await configAt(
     parent,
-    changelist ?? parentState.changelistNumber,
+    changelist ?? syncedOrHead(parentState.changelistNumber),
   );
   const links = resolved?.config?.linkedRepos ?? [];
   const settings = (await getWorkspaceConfig(parent.localPath))?.teamSync;
@@ -794,6 +926,7 @@ export async function getLinkStatuses(
       parentOrgId,
       found === "missing" ? "missing" : (found?.facts ?? null),
       true,
+      linkRootFolder() !== null,
     );
     const report: LinkStatusReport = baseResult(link, choice, found);
     report.status =

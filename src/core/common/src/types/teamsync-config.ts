@@ -104,6 +104,12 @@ export interface TeamSyncLinkedRepo {
   path?: string;
   /** Nested links only: create the child for workspaces with no entry. */
   enabledByDefault: boolean;
+  /**
+   * The project cannot work without it: a sync stops rather than move the
+   * project while the link is not at its pin, and it cannot be ignored.
+   * Absent on configs served by older app servers (treat as false).
+   */
+  required?: boolean;
 }
 
 export interface TeamSyncBuildStepLink {
@@ -270,6 +276,27 @@ export interface TeamSyncChangelistMeta {
   hasContentChanges: boolean;
   /** Linked repo pins this changelist moves; absent from older app servers. */
   pinChanges?: TeamSyncPinChange[];
+  /**
+   * Per artifact type the asking workspace takes, how well the binaries a
+   * sync to this changelist would apply match its code (mirrors the app's
+   * `BinariesStatusEntry`). Absent from older app servers.
+   */
+  binaries?: Record<string, TeamSyncBinariesStatusEntry>;
+}
+
+/**
+ * - `exact`: the changelist has its own usable set.
+ * - `compatible`: an older usable set, with only content changes since.
+ * - `outdated`: code changed after the newest usable set, so its binaries
+ *   would not match the code.
+ * - `none`: no usable set at or before the changelist.
+ */
+export type TeamSyncBinariesStatus = "exact" | "compatible" | "outdated" | "none";
+
+export interface TeamSyncBinariesStatusEntry {
+  status: TeamSyncBinariesStatus;
+  /** The changelist whose set a sync would apply, or null for `none`. */
+  changelistNumber: number | null;
 }
 
 /** Where a link points (mirrors the app's `LinkPin`). */

@@ -51,7 +51,10 @@ vi.mock(
 import { createTestDb, type TestDb } from "../harness/db";
 import { makeOrg, makeRepo, makeUser } from "../harness/fixtures";
 import { closeAllStateStores } from "../../../core/daemon/src/util/state-store.js";
-import { getWorkspaceState } from "../../../core/daemon/src/util/util.js";
+import {
+  getWorkspaceConfig,
+  getWorkspaceState,
+} from "../../../core/daemon/src/util/util.js";
 import type { LinkSyncResult } from "../../../core/daemon/src/util/team-sync/linked-repos.js";
 import { DaemonManager } from "../../../core/daemon/src/daemon-manager.js";
 import {
@@ -92,6 +95,8 @@ interface LinkScene {
 const pins = new Map<string, number>();
 /** Presets per game repo id. */
 const presets = new Map<string, TeamSyncPreset[]>();
+/** Game repo ids whose engine link is `required`. */
+const requiredLinks = new Set<string>();
 
 function configFor(repoId: string): TeamSyncConfig | null {
   const pin = pins.get(repoId);
@@ -101,7 +106,13 @@ function configFor(repoId: string): TeamSyncConfig | null {
     syncCategories: [],
     presets: presets.get(repoId) ?? [],
     linkedRepos: [
-      { repo: "UE5", branch: "main", changelist: pin, enabledByDefault: true },
+      {
+        repo: "UE5",
+        branch: "main",
+        changelist: pin,
+        enabledByDefault: true,
+        ...(requiredLinks.has(repoId) && { required: true }),
+      },
     ],
     buildSteps: [],
     artifacts: [],
@@ -139,6 +150,7 @@ describe("Team Sync linked repos", { timeout: 120_000 }, () => {
     resetStack();
     pins.clear();
     presets.clear();
+    requiredLinks.clear();
     overrides.teamSyncConfig = async (input) => {
       const { repoId } = input as { repoId: string };
       return {
@@ -666,6 +678,33 @@ describe("Team Sync linked repos", { timeout: 120_000 }, () => {
       return result;
     };
 
+    it("works for a workspace that never synced, from the branch head's config", async () => {
+      // A config that only exists after changelist 0, as in a real repo, so
+      // reading the never-synced workspace's own changelist finds no link.
+      overrides.teamSyncConfig = async (input) => {
+        const { repoId, changelistNumber } = input as {
+          repoId: string;
+          changelistNumber?: number;
+        };
+        return {
+          config: changelistNumber === 0 ? null : configFor(repoId),
+          sourceChangelistNumber: 1,
+          errors: null,
+        };
+      };
+      pins.set(s.gameRepoId, s.engineV1);
+      requiredLinks.add(s.gameRepoId);
+      expect(await clOf(s.bobGame)).toBe(0);
+
+      const result = await create();
+      expect(result.settings.linkedWorkspaces?.["UE5"]?.workspaceId).toBe(
+        result.workspace.id,
+      );
+      // And so the first sync, which the required link would block, goes.
+      await syncLatest(s.bobGame);
+      expect(await read(s.bobGame, "Source/game.cpp")).toContain("int main");
+    });
+
     it("creates an empty workspace of the linked repo on the link's branch, links it, and the next sync fills it", async () => {
       pins.set(s.gameRepoId, s.engineV1);
       const folder = await freshFolder();
@@ -744,6 +783,128 @@ describe("Team Sync linked repos", { timeout: 120_000 }, () => {
       await expect(create()).rejects.toThrow(
         /Team Sync creates its workspace there on the next sync/,
       );
+    });
+  });
+
+  describe("required links", () => {
+    beforeEach(() => {
+      pins.set(s.gameRepoId, s.engineV1);
+      requiredLinks.add(s.gameRepoId);
+    });
+
+    it("stops the sync, moving nothing, while the link is not set up", async () => {
+      const before = await clOf(s.bobGame);
+      await expect(syncLatest(s.bobGame)).rejects.toThrow(
+        /required linked repos are not ready[\s\S]*UE5: required at changelist \d+, but no workspace is chosen for it/,
+      );
+      expect(await clOf(s.bobGame)).toBe(before);
+      expect(exists(s.bobGame, "Source/game.cpp")).toBe(false);
+    });
+
+    it("carries the links in the failed job's result for clients", async () => {
+      const error = await syncLatest(s.bobGame).catch((e: unknown) => e);
+      const links = (error as { jobResult?: { requiredLinks?: LinkSyncResult[] } })
+        .jobResult?.requiredLinks;
+      expect(links).toEqual([
+        expect.objectContaining({ repo: "UE5", status: "not-set-up", required: true }),
+      ]);
+    });
+
+    it("syncs once the link is set up", async () => {
+      await link(s.bobGame, "follow-pin");
+      expect(only(await syncLatest(s.bobGame))).toMatchObject({
+        status: "synced",
+        required: true,
+      });
+      expect(await read(s.bobEngine, "Engine/Build/Build.version")).toBe("v1\n");
+    });
+
+    it("follows the pin even when the workspace chose to ignore it", async () => {
+      await link(s.bobGame, "ignore");
+      expect(only(await syncLatest(s.bobGame)).status).toBe("synced");
+      expect(await clOf(s.bobEngine)).toBe(s.engineV1);
+    });
+
+    it("stops the sync when set to manual and not at the pin", async () => {
+      await link(s.bobGame, "manual");
+      await expect(syncLatest(s.bobGame)).rejects.toThrow(
+        /it is set to manual and is not at the pin/,
+      );
+    });
+
+    it("stops the sync for the wrong workspace", async () => {
+      await link(s.bobGame, "follow-pin", s.bobGame2);
+      await expect(syncLatest(s.bobGame)).rejects.toThrow(
+        /its chosen workspace is of a different repo/,
+      );
+    });
+
+    it("still lets the user sync without linked repos", async () => {
+      await syncLatest(s.bobGame, { skipLinks: true });
+      expect(await read(s.bobGame, "Source/game.cpp")).toContain("int main");
+    });
+
+    it("does not block a link that is not required", async () => {
+      requiredLinks.clear();
+      expect(only(await syncLatest(s.bobGame)).status).toBe("not-set-up");
+      expect(await read(s.bobGame, "Source/game.cpp")).toContain("int main");
+    });
+  });
+
+  describe("a link root (CHECKPOINT_LINK_ROOT, as on a build agent)", () => {
+    let root: string;
+
+    beforeEach(async () => {
+      root = await mkdtemp(path.join(tmpdir(), "chk-link-root-"));
+      vi.stubEnv("CHECKPOINT_LINK_ROOT", root);
+      pins.set(s.gameRepoId, s.engineV1);
+      requiredLinks.add(s.gameRepoId);
+    });
+
+    afterEach(async () => {
+      vi.unstubAllEnvs();
+      const manager = DaemonManager.Get();
+      for (const list of [...manager.workspaces.values()]) {
+        for (const w of [...list]) {
+          if (path.resolve(w.localPath).startsWith(path.resolve(root))) {
+            manager.unlinkWorkspace(w.id, w.daemonId);
+          }
+        }
+      }
+      closeAllStateStores();
+      await rm(root, { recursive: true, force: true });
+    });
+
+    it("creates the linked workspace under the root and syncs it to the pin", async () => {
+      const first = only(await syncLatest(s.bobGame));
+      expect(first).toMatchObject({ status: "synced", created: true, required: true });
+      const engineDir = path.join(root, "UE5");
+      expect(
+        await readFile(path.join(engineDir, "Engine/Build/Build.version"), "utf8"),
+      ).toBe("v1\n");
+      expect(await read(s.bobGame, "Source/game.cpp")).toContain("int main");
+
+      // The workspace is found by its folder, so nothing is written to the
+      // game's workspace.json for it.
+      const settings = await getWorkspaceConfig(s.bobGame.root);
+      expect(settings?.teamSync?.linkedWorkspaces?.["UE5"]).toBeUndefined();
+
+      await settle();
+      // The next sync finds it there and moves it with the pin.
+      pins.set(s.gameRepoId, s.engineV2);
+      expect(only(await syncLatest(s.bobGame))).toMatchObject({ status: "synced" });
+      expect(
+        await readFile(path.join(engineDir, "Engine/Build/Build.version"), "utf8"),
+      ).toBe("v2\n");
+    });
+
+    it("leaves a workspace the user chose alone", async () => {
+      await link(s.bobGame, "follow-pin");
+      expect(only(await syncLatest(s.bobGame))).toMatchObject({
+        status: "synced",
+        workspaceId: s.bobEngine.workspace.id,
+      });
+      expect(await clOf(s.bobEngine)).toBe(s.engineV1);
     });
   });
 });

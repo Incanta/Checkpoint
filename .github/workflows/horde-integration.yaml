@@ -41,7 +41,9 @@ concurrency:
 env:
   # The plugin binds Horde's assemblies exactly, so it is compiled against this image's own /app.
   # Bumping the tag is how to test a new Horde release (see the compatibility notes in
-  # src/clients/horde/README.md).
+  # src/clients/horde/README.md). A new tag also needs a new agent zip at HORDE_AGENT_URL, built
+  # from the matching engine with scripts/build-agent-bundle.ps1 and uploaded by hand (see
+  # src/clients/horde/jobdriver/CLAUDE.md).
   HORDE_IMAGE: ghcr.io/epicgames/horde-server:5.8.0
   HORDE_PORT: "13340"
   HORDE_STREAM_ID: checkpoint-ci-main
@@ -258,7 +260,8 @@ jobs:
             --token "${{ steps.auth.outputs.API_TOKEN }}" \
             --workdir "$RUNNER_TEMP"
 
-      # Step 1 of the lifecycle test (the repo and its users), before Horde reads the stream config.
+      # Step 1 of the lifecycle test (the engine and project repos, and the users), before Horde
+      # reads the stream config.
       - name: Seed the lifecycle repo
         env:
           CHECKPOINT_API_TOKEN: ${{ steps.auth.outputs.API_TOKEN }}
@@ -339,8 +342,11 @@ jobs:
         run: dotnet test src/clients/horde/tests/Checkpoint.Integration.Tests/Checkpoint.Integration.Tests.csproj --logger "console;verbosity=normal"
 
       # ----------------------------------------------------------------
-      # Lifecycle test: a real Horde agent (with the Checkpoint JobDriver) builds a changelist while
-      # three Team Sync clients watch, pull, add artifacts, and vote. See
+      # Lifecycle test: a real Horde agent (with the Checkpoint JobDriver) builds changelists while
+      # three Team Sync clients watch, pull, add artifacts, and vote. The engine is a separate repo
+      # the project links to; the JobDriver syncs it into the agent workspace's Links folder (its
+      # CHECKPOINT_LINK_ROOT), which the stream's enginePath points at. LIFECYCLE_GATE_FILE is the
+      # prefix of the files the test steers each build with. See
       # src/clients/horde/tests/lifecycle/lifecycle-test.mjs for the steps.
       # ----------------------------------------------------------------
       - name: Download the Horde agent

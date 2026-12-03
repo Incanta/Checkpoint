@@ -43,6 +43,12 @@ public sealed class CheckpointWorkspaceMaterializer : IWorkspaceMaterializer
 	/// <inheritdoc/>
 	public DirectoryReference SyncDir { get; }
 
+	/// <summary>
+	/// Where Team Sync linked repos that live outside the project (an engine) are kept, one
+	/// workspace per repo (CHECKPOINT_LINK_ROOT)
+	/// </summary>
+	public DirectoryReference LinksDir { get; }
+
 	/// <inheritdoc/>
 	public string Identifier => _agentWorkspace.Identifier;
 
@@ -69,6 +75,7 @@ public sealed class CheckpointWorkspaceMaterializer : IWorkspaceMaterializer
 
 		BaseDir = DirectoryReference.Combine(workingDir, agentWorkspace.Identifier);
 		SyncDir = DirectoryReference.Combine(BaseDir, "Sync");
+		LinksDir = DirectoryReference.Combine(BaseDir, "Links");
 
 		Dictionary<string, string> cliEnvironment = new Dictionary<string, string>
 		{
@@ -77,6 +84,11 @@ public sealed class CheckpointWorkspaceMaterializer : IWorkspaceMaterializer
 			// Force the workspace-scoped ephemeral daemon so builds never depend on (or interfere
 			// with) a resident desktop daemon on the agent
 			["CHECKPOINT_DAEMONLESS"] = "1",
+			// Team Sync linked repos that live outside the project (an engine) have nobody to set
+			// them up on an agent, so a pull creates each at Links/<repo> and syncs it to the pin
+			// the changelist's teamsync.yaml sets. Point the stream's enginePath there, for example
+			// "../Links/UE5/Engine". Nested links go in their folder inside Sync as usual.
+			["CHECKPOINT_LINK_ROOT"] = LinksDir.FullName,
 		};
 
 		string? bundledDaemonDir = CheckpointCli.ResolveBundledDaemonDir();
@@ -99,6 +111,10 @@ public sealed class CheckpointWorkspaceMaterializer : IWorkspaceMaterializer
 			["CHECKPOINT_BRANCH"] = _branchName,
 			["CHECKPOINT_CLI"] = cliPath,
 			["CHECKPOINT_DAEMONLESS"] = "1",
+			// The project workspace itself, which a step needs when the job's working directory is
+			// a linked engine's (an enginePath outside Sync), and where linked repos are
+			["CHECKPOINT_WORKSPACE"] = SyncDir.FullName,
+			["CHECKPOINT_LINK_ROOT"] = LinksDir.FullName,
 		};
 		if (bundledDaemonDir != null)
 		{
@@ -137,6 +153,7 @@ public sealed class CheckpointWorkspaceMaterializer : IWorkspaceMaterializer
 		}
 
 		DirectoryReference.CreateDirectory(SyncDir);
+		DirectoryReference.CreateDirectory(LinksDir);
 
 		if (options.FakeSync)
 		{

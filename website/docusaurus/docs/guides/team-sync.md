@@ -24,7 +24,9 @@ Changelists on your branch are listed newest first and grouped by day. Each row 
 - **CL**: the changelist number. A green dot means precompiled binaries were uploaded at exactly this changelist (hover to see their types). A ▶ marks the changelist you are synced to.
 - **Type**: `Code`, `Content`, or `Both`, based on the file extensions in the change (see [`codeExtensions`](#codeextensions)).
 - **Time**, **Author**, and **Message**. A "*Repo* update" chip before the message means the changelist moves a [linked repo](linked-repos.md) pin.
-- **Status**: CI badges posted for that changelist, colored by state. Click a badge to open its build page. A person icon with a count shows how many teammates are synced there (hover for names).
+- **Status**: CI badges posted for that changelist, colored by state. A badge whose build is still running (or waiting for an agent) is grey with a trailing "…". Click a badge to open its build page. A person icon with a count shows how many teammates are synced there (hover for names).
+
+If you sync [precompiled binaries](#precompiled-binaries-artifacts), a row is greyed out when syncing there would give you binaries that don't match its code: its build hasn't finished, failed, or never ran, and code changed since the last good build (or there is no good build at all). Hover the row to see which binaries you'd get. A content-only changelist after a good build is not greyed, since that build's binaries still match. Syncing to a greyed row (with **Sync to this CL** or **Sync Latest**) asks first: **Sync with outdated binaries?** lists what you'd get, and **Sync anyway** goes ahead.
 
 Right-click a changelist for:
 
@@ -42,7 +44,7 @@ The changelist's author gets a notification when someone marks it bad or comment
 The status bar has the main actions:
 
 - **Sync Latest**: sync to the head of your branch.
-- **Sync Latest Good**: sync to the newest changelist where every required badge succeeded. Required badges come from the `requiredBadges` of the [`artifacts`](#artifacts) entries in `teamsync.yaml`. If the config defines none, there is no "good" changelist to find and Team Sync tells you so.
+- **Sync Latest Good**: sync to the newest changelist where every required badge succeeded. Required badges come from the `requiredBadges` of the [`artifacts`](#artifacts) entries in `teamsync.yaml`. If no changelist qualifies, or the config defines no required badges, Team Sync tells you there is no good changelist to sync to.
 - **Build**: run the configured [build steps](#buildsteps).
 - **Launch Editor**: Unreal repos only (see [Unreal Engine support](#unreal-engine-support)).
 
@@ -67,7 +69,9 @@ To choose types:
 1. Open **Team Sync settings** (the gear icon) and go to **After Sync**.
 2. Under **Build**, click **Sync artifacts...** and tick the types you want.
 
-No types are selected by default. Your choice saves immediately and applies on the next sync. Unticking a type removes its files on the next sync. If an `artifacts` entry has `requiredBadges`, Team Sync only uses sets from changelists where all of those badges succeeded. Team Sync looks back up to 200 changelists for a matching set.
+No types are selected by default. Your choice saves immediately and applies on the next sync. Unticking a type removes its files on the next sync. If an `artifacts` entry has `requiredBadges`, Team Sync only uses sets from changelists where all of those badges succeeded: binaries a build uploaded before it finished, or before it failed, are never applied. Team Sync looks back up to 200 changelists for a matching set.
+
+When the binaries a sync applies come from an older changelist, or there are none yet, the sync notification says so ("Using binaries from CL 1234."), and the status bar shows which changelist each applied set came from.
 
 See [Artifacts and CI](artifacts-and-ci.md) for how CI uploads artifacts and posts badges.
 
@@ -106,7 +110,7 @@ Under **Team Sync settings > Scheduled Sync** you can have the daemon sync the w
 Targets:
 
 - **Latest changelist**: the branch head.
-- **Latest good changelist**: the newest changelist whose required badges all succeeded. If the config has no required badges, this syncs the branch head.
+- **Latest good changelist**: the newest changelist whose required badges all succeeded. If none has, that day's sync is skipped rather than syncing a head that may be broken. If the config has no required badges, every changelist counts as good and this syncs the branch head.
 - **Latest starred changelist**: not resolved yet in this release; it currently syncs the branch head.
 
 If the computer was asleep at the scheduled time, the sync runs when the daemon next checks, as long as that is within 6 hours. A busy workspace is retried within the same window. A linked repo that needs your confirmation fails the run and leaves the workspace where it was. Scheduled syncs do not run build steps.

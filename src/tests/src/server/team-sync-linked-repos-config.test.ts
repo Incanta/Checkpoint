@@ -16,7 +16,7 @@ describe("teamsync.yaml linkedRepos", () => {
     expect(result.config?.presets[0]?.linkedRepos).toEqual({});
   });
 
-  it("accepts an anywhere-on-disk link and fills in enabledByDefault", () => {
+  it("accepts an anywhere-on-disk link and fills in enabledByDefault and required", () => {
     const result = parse(
       [
         "version: 1",
@@ -28,8 +28,44 @@ describe("teamsync.yaml linkedRepos", () => {
     );
     expect(result.errors).toBeNull();
     expect(result.config?.linkedRepos).toEqual([
-      { repo: "UE5", branch: "main", changelist: 48213, enabledByDefault: true },
+      {
+        repo: "UE5",
+        branch: "main",
+        changelist: 48213,
+        enabledByDefault: true,
+        required: false,
+      },
     ]);
+  });
+
+  it("accepts a required link", () => {
+    const result = parse(
+      [
+        "version: 1",
+        "linkedRepos:",
+        "  - repo: UE5",
+        "    branch: main",
+        "    changelist: 48213",
+        "    required: true",
+      ].join("\n"),
+    );
+    expect(result.errors).toBeNull();
+    expect(result.config?.linkedRepos?.[0]?.required).toBe(true);
+  });
+
+  it("rejects a required flag that is not a boolean", () => {
+    const result = parse(
+      [
+        "version: 1",
+        "linkedRepos:",
+        "  - repo: UE5",
+        "    branch: main",
+        "    changelist: 48213",
+        "    required: yes please",
+      ].join("\n"),
+    );
+    expect(result.config).toBeNull();
+    expect(result.errors?.join("\n")).toMatch(/linkedRepos\.0\.required/);
   });
 
   it("accepts a nested link with a path", () => {

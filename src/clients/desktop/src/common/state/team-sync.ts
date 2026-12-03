@@ -176,6 +176,8 @@ export interface TeamSyncLinkReport {
   path?: string;
   /** Set with "create-failed": why. */
   error?: string;
+  /** Syncs stop until this link is at its pin; it can't be ignored. */
+  required?: boolean;
   workspaceId?: string;
   workspaceName?: string;
   localPath?: string;

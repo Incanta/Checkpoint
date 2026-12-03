@@ -1,33 +1,51 @@
 #!/usr/bin/env node
 
 // Full lifecycle test of Checkpoint + Horde + Team Sync, the way a studio's Unreal workflow uses
-// them, with the engine simulated (repo/Engine/Build/BatchFiles/RunUAT.sh stands in for UAT):
+// them, with the engine simulated (engine/Engine/Build/BatchFiles/RunUAT.sh stands in for UAT). The
+// engine is a repo of its own that the project links to (teamsync.yaml linkedRepos, required), as
+// a studio's engine branch would be:
 //
-//    1. A Checkpoint repo is set up (simulated Unreal project, teamsync.yaml with "binaries" and
-//       "screenshots" artifact channels).
-//    2. Horde is set up with the Checkpoint plugin and a stream on that repo (the workflow's job).
-//    3. Clients A and B pull with Team Sync.
+//    1. Checkpoint repos are set up: the engine, and the project (teamsync.yaml with "binaries" and
+//       "screenshots" artifact channels, pinning the engine).
+//    2. Horde is set up with the Checkpoint plugin and a stream on the project (the workflow's job).
+//    3. Clients A, B, and C pull with Team Sync. The required engine stops a pull until it is set
+//       up; then each gets the engine at its pin along with the project.
 //    4. Client A submits a change.
-//    5. Horde builds it: a real agent syncs the changelist through the Checkpoint JobDriver and runs
-//       the "Compile Game" node.
-//    6. Client B sees the new changelist, with the Compile badge started but not finished.
-//    7. Horde finishes and uploads the binaries to the changelist as the "binaries" artifact set.
-//    8. Client B sees Compile succeed and pulls the changelist with its binaries.
+//    5. Horde builds it: a real agent syncs the changelist and its pinned engine through the
+//       Checkpoint JobDriver, and runs "Compile Game", then "Run Tests".
+//    6. Client B sees the new changelist with the Compile badge started but not finished, and B and
+//       C pull it mid-build; B's row is greyed (no binaries yet).
+//    7. Horde uploads the binaries, and keeps going before finishing: while the Compile badge is
+//       still STARTING, Client B's pull must not apply them.
+//    8. Client B sees Compile succeed (and Tests end with a warning) and pulls the changelist with
+//       its binaries.
 //    9. Client B adds screenshots to the changelist by hand.
 //   10. Client A pulls the changelist and gets binaries and screenshots.
 //   11. Client A marks the changelist good, and Client B sees the vote.
 //   12. Client C (a programmer who builds their own binaries) syncs throughout and never gets the
 //       binaries, but does get the screenshots.
+//   13. A content-only changelist after a good build keeps that build's binaries.
+//   14. A build that fails after uploading never hands out its binaries.
+//   15. Client B investigates the failure, votes it bad, and comments; Client A sees all three.
+//   16. "Sync latest good" lands on the last good build, not the broken head.
+//   17. A fixed build adds a plugin binary; QA syncs back to an older build and loses it.
+//   18. A cancelled build doesn't leave its badge stuck at STARTING.
+//   19. An engine upgrade (the pin moves) greys the project's rows, moves every client's engine, and
+//       the agent builds against the new engine.
+//   20. Team Sync shows who is synced where.
 //
-// Two phases, so the repo exists before Horde starts and reads its stream config:
+// Two phases, so the repos exist before Horde starts and reads its stream config:
 //
 //   node lifecycle-test.mjs seed --state <file> --workdir <dir>
-//     Creates the repo and the three users, and submits the project from Client A's workspace.
-//     Needs CHECKPOINT_API_TOKEN: the Horde service account's token, a member of horde-ci-org.
+//     Creates the repos and the three users, and submits the engine and the project from Client
+//     A's workspaces. Needs CHECKPOINT_API_TOKEN: the Horde service account's token, a member of
+//     horde-ci-org.
 //
 //   node lifecycle-test.mjs run --state <file> --gate-file <path> [--horde <url>]
-//     Steps 3 to 12. The Horde agent must run with LIFECYCLE_GATE_FILE=<path>: the compile node
-//     holds until this script creates that file, which is how step 6 sees an unfinished build.
+//     Steps 3 to 20. The Horde agent must run with LIFECYCLE_GATE_FILE=<path>. The fake RunUAT reads
+//     files named "<path>.<CL>.<name>" that this script writes, to hold a changelist's build
+//     ("hold", released by "go" and "finish") or fail it after uploading ("fail"). The script orders
+//     the builds by these files, not by sleeps.
 //
 // Everything goes through the running app (:13000) and daemon (~/.checkpoint/daemon.json), the
 // same HTTP APIs the desktop client uses. Each client is its own user (dev login) with its own
@@ -41,12 +59,18 @@ import { parseArgs } from "node:util";
 
 const ORG_NAME = "horde-ci-org";
 const REPO_NAME = "lifecycle-repo";
+const ENGINE_REPO_NAME = "lifecycle-engine";
 const BRANCH = "main";
-const TEMPLATE_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "repo");
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const TEMPLATE_DIR = path.join(HERE, "repo");
+const ENGINE_TEMPLATE_DIR = path.join(HERE, "engine");
 
 const BINARIES = ["Game/Binaries/Linux/LifecycleGame", "Game/Binaries/Linux/libLifecycleGame.so"];
+const PLUGIN_BINARY = "Game/Binaries/Linux/libNewPlugin.so";
 const SOURCE_FILE = "Game/Source/LifecycleGame/LifecycleGame.cpp";
 const MAP_FILE = "Game/Content/Maps/Main.umap";
+const ENGINE_VERSION_FILE = "Engine/Build/Build.version";
+const ENGINE_PIN_PLACEHOLDER = "changelist: 0 # ENGINE_PIN";
 
 const { positionals, values: args } = parseArgs({
   allowPositionals: true,
@@ -218,17 +242,34 @@ async function waitForJob(jobId, what, timeoutMs = 5 * 60_000) {
   );
 }
 
-async function createWorkspace(client, name) {
-  fs.mkdirSync(client.path, { recursive: true });
+/** Creates a workspace of `repoId` for `client` at `where` (an object with path, gets workspaceId). */
+async function createWorkspace(client, name, where = client, repoId = state.repoId) {
+  fs.mkdirSync(where.path, { recursive: true });
   const { workspace } = await daemon.mutate("workspaces.ops.create", {
     daemonId: client.daemonId,
     name,
-    repoId: state.repoId,
-    path: client.path,
+    repoId,
+    path: where.path,
     defaultBranchName: BRANCH,
   });
   if (!workspace?.id) throw new Error(`workspaces.ops.create for ${name} returned no id`);
-  client.workspaceId = workspace.id;
+  where.workspaceId = workspace.id;
+}
+
+/**
+ * What the desktop's Linked Repos settings do for a link that lives outside the project: create an
+ * empty workspace of the engine at a folder the user picks, and link it. The next pull fills it.
+ */
+async function setUpEngine(client) {
+  client.engine = { path: `${client.path}-engine` };
+  const { workspace } = await daemon.mutate("workspaces.teamSync.createLinkedWorkspace", {
+    daemonId: client.daemonId,
+    workspaceId: client.workspaceId,
+    repo: ENGINE_REPO_NAME,
+    path: client.engine.path,
+    name: `${client.key}-engine`,
+  });
+  client.engine.workspaceId = workspace.id;
 }
 
 async function setArtifactTypes(client, artifactTypes) {
@@ -239,7 +280,10 @@ async function setArtifactTypes(client, artifactTypes) {
   });
 }
 
-/** A Team Sync pull (the same daemon call the desktop's Sync button makes). Null = latest. */
+/**
+ * A Team Sync pull (the same daemon call the desktop's Sync button makes). Null = latest. Returns
+ * the job's result: what it applied, including `artifacts` ({ applied, missing }).
+ */
 async function teamSyncPull(client, changelistId = null) {
   const { jobId } = await daemon.mutate("workspaces.sync.pull", {
     daemonId: client.daemonId,
@@ -248,15 +292,15 @@ async function teamSyncPull(client, changelistId = null) {
     filePaths: null,
     noProgress: true,
   });
-  return waitForJob(jobId, `${client.name}'s pull`);
+  return (await waitForJob(jobId, `${client.name}'s pull`)).result ?? {};
 }
 
-async function submit(client, paths, message) {
-  await daemon.query("workspaces.pending.refresh", { daemonId: client.daemonId, workspaceId: client.workspaceId });
-  await daemon.mutate("workspaces.pending.stage", { daemonId: client.daemonId, workspaceId: client.workspaceId, paths });
+async function submit(client, paths, message, where = client) {
+  await daemon.query("workspaces.pending.refresh", { daemonId: client.daemonId, workspaceId: where.workspaceId });
+  await daemon.mutate("workspaces.pending.stage", { daemonId: client.daemonId, workspaceId: where.workspaceId, paths });
   const { jobId } = await daemon.mutate("workspaces.pending.submit", {
     daemonId: client.daemonId,
-    workspaceId: client.workspaceId,
+    workspaceId: where.workspaceId,
     message,
     noProgress: true,
   });
@@ -272,9 +316,9 @@ async function syncStatus(client) {
 }
 
 /**
- * Team Sync's per-changelist metadata (badges, votes, artifact types) as the client's daemon
- * serves it. The daemon turns any app error into "no metadata", so when it comes back empty this
- * asks the app directly to surface the real error.
+ * Team Sync's per-changelist metadata (badges, votes, artifact types, and how well the client's
+ * binaries would match) as the client's daemon serves it. The daemon turns any app error into "no
+ * metadata", so when it comes back empty this asks the app directly to surface the real error.
  */
 async function changelistMeta(client, number) {
   const result = await daemon.query("workspaces.teamSync.getChangelistMeta", {
@@ -292,10 +336,15 @@ async function changelistMeta(client, number) {
 }
 
 const badgeState = (meta, name) => meta?.badges?.find((b) => b.name === name)?.state ?? null;
+/** The client's binaries status for a changelist: what greys its row out in the browser. */
+const binariesOf = (meta) => meta?.binaries?.binaries ?? null;
+/** The changelist a pull's "binaries" came from, or null if it applied none. */
+const appliedBinariesCl = (result) =>
+  result?.artifacts?.applied?.find((a) => a.type === "binaries")?.changelistNumber ?? null;
 
-async function headNumber(client) {
+async function headNumber(client, repoId = state.repoId) {
   const changelists = await appAs(tokenFor(client.daemonId)).query("changelist.getChangelists", {
-    repoId: state.repoId,
+    repoId,
     branchName: BRANCH,
     start: { number: null, timestamp: null },
     count: 5,
@@ -305,8 +354,8 @@ async function headNumber(client) {
 
 // ─── Files ───────────────────────────────────────────────────────────
 
-const exists = (client, rel) => fs.existsSync(path.join(client.path, rel));
-const read = (client, rel) => fs.readFileSync(path.join(client.path, rel), "utf8");
+const exists = (where, rel) => fs.existsSync(path.join(where.path, rel));
+const read = (where, rel) => fs.readFileSync(path.join(where.path, rel), "utf8");
 
 function listFiles(root, base = root) {
   const files = [];
@@ -318,8 +367,8 @@ function listFiles(root, base = root) {
   return files.sort();
 }
 
-function writeFile(client, rel, content) {
-  const full = path.join(client.path, rel);
+function writeFile(where, rel, content) {
+  const full = path.join(where.path, rel);
   fs.mkdirSync(path.dirname(full), { recursive: true });
   fs.writeFileSync(full, content);
 }
@@ -342,18 +391,19 @@ async function seed() {
   const service = appAs(serviceToken);
   const base = fs.mkdtempSync(path.join(args.workdir, "lifecycle-"));
 
-  step("1. Set up the Checkpoint repo");
+  step("1. Set up the Checkpoint repos");
 
-  // The org the integration tests' seed made, so the Horde service account can read the repo.
+  // The org the integration tests' seed made, so the Horde service account can read the repos.
   const orgs = await service.query("org.myOrgs", undefined);
   let org = orgs.find((o) => o.name === ORG_NAME);
   if (!org) org = await service.mutate("org.createOrg", { name: ORG_NAME });
   const repo = await service.mutate("repo.createRepo", { name: REPO_NAME, orgId: org.id });
-  if (!repo?.id) throw new Error("repo.createRepo returned no id");
-  ok(`created ${ORG_NAME}/${REPO_NAME} (${repo.id})`);
+  const engineRepo = await service.mutate("repo.createRepo", { name: ENGINE_REPO_NAME, orgId: org.id });
+  if (!repo?.id || !engineRepo?.id) throw new Error("repo.createRepo returned no id");
+  ok(`created ${ORG_NAME}/${REPO_NAME} (${repo.id}) and ${ORG_NAME}/${ENGINE_REPO_NAME} (${engineRepo.id})`);
 
   const stamp = Date.now();
-  state = { repoId: repo.id, repoName: `${ORG_NAME}/${REPO_NAME}`, base, clients: {} };
+  state = { repoId: repo.id, engineRepoId: engineRepo.id, repoName: `${ORG_NAME}/${REPO_NAME}`, base, clients: {} };
   for (const [key, label] of [
     ["a", "Client A (content creator)"],
     ["b", "Client B (QA)"],
@@ -366,17 +416,38 @@ async function seed() {
       // A rerun against the same database finds them already there.
       if (!/already/i.test(error.message)) throw error;
     });
-    state.clients[key] = { name: label, email, daemonId, path: path.join(base, `client-${key}`) };
+    state.clients[key] = { key, name: label, email, daemonId, path: path.join(base, `client-${key}`) };
   }
   ok("logged in Clients A, B, and C as their own users, members of the org");
 
+  // The engine, from Client A's engine workspace.
   const a = state.clients.a;
+  a.engine = { path: `${a.path}-engine` };
+  await createWorkspace(a, "a-engine", a.engine, engineRepo.id);
+  fs.cpSync(ENGINE_TEMPLATE_DIR, a.engine.path, { recursive: true });
+  const engineFiles = listFiles(ENGINE_TEMPLATE_DIR);
+  await submit(a, engineFiles, "Lifecycle engine 5.0", a.engine);
+  state.enginePin = await headNumber(a, engineRepo.id);
+  ok(`Client A submitted the engine (${engineFiles.length} files) as changelist ${state.enginePin} of ${ENGINE_REPO_NAME}`);
+
+  // The project, pinning that engine, from Client A's project workspace, linked to A's engine.
   await createWorkspace(a, "lifecycle-client-a");
   fs.cpSync(TEMPLATE_DIR, a.path, { recursive: true });
+  const configPath = path.join(a.path, "teamsync.yaml");
+  const config = fs.readFileSync(configPath, "utf8");
+  if (!config.includes(ENGINE_PIN_PLACEHOLDER)) throw new Error(`teamsync.yaml has no "${ENGINE_PIN_PLACEHOLDER}" to replace`);
+  fs.writeFileSync(configPath, config.replace(ENGINE_PIN_PLACEHOLDER, `changelist: ${state.enginePin}`));
+  await daemon.mutate("workspaces.teamSync.setLinkedWorkspace", {
+    daemonId: a.daemonId,
+    workspaceId: a.workspaceId,
+    repo: ENGINE_REPO_NAME,
+    mode: "follow-pin",
+    linkedWorkspaceId: a.engine.workspaceId,
+  });
   const files = listFiles(TEMPLATE_DIR);
   await submit(a, files, "Lifecycle: initial project");
   state.initialChangelist = await headNumber(a);
-  ok(`Client A submitted the project (${files.length} files) as changelist ${state.initialChangelist}`);
+  ok(`Client A submitted the project (${files.length} files) as changelist ${state.initialChangelist}, pinning the engine at ${state.enginePin}`);
 
   saveState();
   if (process.env.GITHUB_OUTPUT) {
@@ -384,7 +455,7 @@ async function seed() {
   }
 }
 
-// ─── Phase: run (steps 3 to 12) ──────────────────────────────────────
+// ─── Horde ───────────────────────────────────────────────────────────
 
 async function hordeJob(jobId) {
   const { status, json, text } = await horde("GET", `/api/v1/jobs/${jobId}`);
@@ -399,11 +470,82 @@ function describeJob(job) {
   return `job ${job.id} ${job.state}; ${steps.length ? steps.join(", ") : `batches: ${JSON.stringify(job.batches ?? [])}`}`;
 }
 
+const jobStep = (job, name) => (job.batches ?? []).flatMap((batch) => batch.steps ?? []).find((s) => s.name === name);
+
+let controlPrefix;
+/** The files the fake RunUAT reads to steer one changelist's build (see its header). */
+const control = (change, name) => `${controlPrefix}.${change}.${name}`;
+const touch = (file) => fs.writeFileSync(file, `written by the lifecycle test at ${new Date().toISOString()}\n`);
+
+/** Starts a Horde build of `change` once Horde has ingested it. `hold` makes RunUAT wait for go/finish. */
+async function startBuild(change, { hold = false } = {}) {
+  await waitFor(
+    `Horde to ingest changelist ${change}`,
+    async () => {
+      const res = await horde("GET", `/api/v1/streams/${args.stream}/changes/${change}`);
+      return { done: res.status === 200, detail: `HTTP ${res.status}` };
+    },
+    { timeoutMs: 120_000 },
+  );
+  if (hold) touch(control(change, "hold"));
+  const created = await horde("POST", "/api/v1/jobs", {
+    streamId: args.stream,
+    templateId: args.template,
+    commitId: String(change),
+    name: `Lifecycle build of changelist ${change}`,
+  });
+  assert(created.status === 200 && created.json?.id, `created a Horde job for changelist ${change}`, created.text.slice(0, 1000));
+  info(`${HORDE_URL}/job/${created.json.id}`);
+  return created.json.id;
+}
+
+async function waitForJobComplete(jobId) {
+  return waitFor(
+    `Horde job ${jobId} to complete`,
+    async () => {
+      const job = await hordeJob(jobId);
+      return { done: job.state === "Complete", value: job, detail: describeJob(job) };
+    },
+    { timeoutMs: BUILD_TIMEOUT_MS, intervalMs: 3_000 },
+  );
+}
+
+/** Waits until a client sees the Compile badge in `predicate`'s state, failing early if the job ends first. */
+async function waitForBadge(client, change, jobId, name, predicate, what, timeoutMs = BUILD_TIMEOUT_MS) {
+  return waitFor(
+    what,
+    async () => {
+      const job = jobId ? await hordeJob(jobId) : null;
+      const meta = await changelistMeta(client, change);
+      if (predicate(badgeState(meta, name))) return { done: true, value: meta };
+      if (job?.state === "Complete") throw new Error(`Horde job finished before ${what}: ${describeJob(job)}; badges ${JSON.stringify(meta?.badges ?? [])}`);
+      return { done: false, detail: `${job ? describeJob(job) : ""}; badges ${JSON.stringify(meta?.badges ?? [])}` };
+    },
+    { timeoutMs, intervalMs: 3_000 },
+  );
+}
+
+/** Waits until the build has attached binaries to `change`, with the job still running. */
+async function waitForUpload(client, change, jobId) {
+  return waitFor(
+    `binaries attached to changelist ${change}`,
+    async () => {
+      const job = await hordeJob(jobId);
+      if (job.state === "Complete") throw new Error(`Horde job finished before the binaries were seen: ${describeJob(job)}`);
+      const meta = await changelistMeta(client, change);
+      return { done: meta.artifactTypes.includes("binaries"), value: meta, detail: { badges: meta?.badges, artifactTypes: meta?.artifactTypes } };
+    },
+    { timeoutMs: 120_000 },
+  );
+}
+
+// ─── Phase: run (steps 3 to 20) ──────────────────────────────────────
+
 async function run() {
   state = JSON.parse(fs.readFileSync(args.state, "utf8"));
-  const gateFile = args["gate-file"];
-  if (!gateFile) throw new Error("--gate-file is required for run (and the agent needs LIFECYCLE_GATE_FILE set to it)");
-  fs.rmSync(gateFile, { force: true });
+  controlPrefix = args["gate-file"];
+  if (!controlPrefix) throw new Error("--gate-file is required for run (and the agent needs LIFECYCLE_GATE_FILE set to it)");
+  fs.mkdirSync(path.dirname(controlPrefix), { recursive: true });
 
   const { a, b, c } = state.clients;
 
@@ -415,9 +557,25 @@ async function run() {
   await setArtifactTypes(a, ["binaries", "screenshots"]);
   await setArtifactTypes(b, ["binaries", "screenshots"]);
   await setArtifactTypes(c, ["screenshots"]);
+
+  // The engine is required: a pull stops, moving nothing, until it is set up.
+  const blocked = await teamSyncPull(c).then(
+    () => null,
+    (error) => error,
+  );
+  assert(
+    blocked && /required linked repos are not ready[\s\S]*lifecycle-engine/.test(blocked.message),
+    "Client C's first pull stops until the required engine is set up",
+    blocked?.message ?? "the pull succeeded",
+  );
+  assert(!exists(c, SOURCE_FILE), "and nothing was synced");
+
+  for (const client of [b, c]) await setUpEngine(client);
+  ok("Clients B and C set up their engine workspaces from Team Sync");
   for (const client of [a, b, c]) await teamSyncPull(client);
   for (const client of [b, c]) {
     assert(exists(client, MAP_FILE) && exists(client, SOURCE_FILE) && exists(client, "teamsync.yaml"), `${client.name} has the project at changelist ${state.initialChangelist}`);
+    assert(read(client.engine, ENGINE_VERSION_FILE).includes("5.0"), `${client.name} has the engine at its pin (${state.enginePin})`);
   }
   saveState();
 
@@ -433,40 +591,12 @@ async function run() {
 
   // ── 5 ──
   step(`5. Horde builds changelist ${change}`);
-  await waitFor(
-    `Horde to ingest changelist ${change}`,
-    async () => {
-      const res = await horde("GET", `/api/v1/streams/${args.stream}/changes/${change}`);
-      return { done: res.status === 200, detail: `HTTP ${res.status}` };
-    },
-    { timeoutMs: 120_000 },
-  );
-  ok(`Horde sees changelist ${change} in stream ${args.stream}`);
-
-  const created = await horde("POST", "/api/v1/jobs", {
-    streamId: args.stream,
-    templateId: args.template,
-    commitId: String(change),
-    name: `Lifecycle build of changelist ${change}`,
-  });
-  assert(created.status === 200 && created.json?.id, `created Horde job for changelist ${change}`, created.text.slice(0, 1000));
-  const jobId = created.json.id;
+  const jobId = await startBuild(change, { hold: true });
   state.jobId = jobId;
   saveState();
-  info(`${HORDE_URL}/job/${jobId}`);
-
-  // The plugin posts Compile=STARTING when the Compile Game node starts. That takes the agent's
-  // lease, its Checkpoint sync, and the graph export first.
-  const startedMeta = await waitFor(
-    `the Compile badge on changelist ${change} to start (the agent has to pick up the job, sync, and export the graph)`,
-    async () => {
-      const job = await hordeJob(jobId);
-      if (job.state === "Complete") throw new Error(`Horde job finished before the compile started: ${describeJob(job)}`);
-      const meta = await changelistMeta(b, change);
-      return { done: badgeState(meta, "Compile") === "STARTING", value: meta, detail: `${describeJob(job)}; badges ${JSON.stringify(meta?.badges ?? [])}` };
-    },
-    { timeoutMs: BUILD_TIMEOUT_MS, intervalMs: 3_000 },
-  );
+  // The plugin posts Compile=STARTING once the graph is known. That takes the agent's lease, its
+  // Checkpoint sync (project and engine), and the graph export first.
+  const startedMeta = await waitForBadge(b, change, jobId, "Compile", (s) => s === "STARTING", `the Compile badge on changelist ${change} to start`);
 
   // ── 6 ──
   step("6. Client B sees the change, and a build that has started but not finished");
@@ -474,38 +604,43 @@ async function run() {
   assert(statusB.remoteHeadNumber === change && statusB.changelistsToPull.includes(change), `Client B's Team Sync shows changelist ${change} to pull`, statusB);
   assert(badgeState(startedMeta, "Compile") === "STARTING", "Client B sees the Compile badge as STARTING");
   assert(!startedMeta.artifactTypes.includes("binaries"), "Client B sees no binaries on the changelist yet", startedMeta.artifactTypes);
-  const runningJob = await hordeJob(jobId);
-  assert(runningJob.state !== "Complete", "the Horde job is still running", describeJob(runningJob));
+  assert(binariesOf(startedMeta)?.status === "none", "Client B's row is greyed: there are no binaries to sync", binariesOf(startedMeta));
+  assert((await hordeJob(jobId)).state !== "Complete", "the Horde job is still running");
 
-  // C syncs mid-build: gets the new source and content, and no binaries.
-  await teamSyncPull(c);
-  assert(read(c, MAP_FILE).includes("revision 2"), `Client C pulled changelist ${change} mid-build`);
-  assert(BINARIES.every((rel) => !exists(c, rel)), "Client C has no binaries");
+  // B and C sync mid-build: both get the new source and content, and neither gets binaries.
+  for (const client of [b, c]) {
+    await teamSyncPull(client);
+    assert(read(client, MAP_FILE).includes("revision 2"), `${client.name} pulled changelist ${change} mid-build`);
+    assert(BINARIES.every((rel) => !exists(client, rel)), `${client.name} has no binaries`);
+  }
 
   // ── 7 ──
-  step("7. Horde finishes the build and uploads the binaries to the changelist");
-  fs.mkdirSync(path.dirname(gateFile), { recursive: true });
-  fs.writeFileSync(gateFile, `released by the lifecycle test at ${new Date().toISOString()}\n`);
-  const finishedJob = await waitFor(
-    `Horde job ${jobId} to complete`,
-    async () => {
-      const job = await hordeJob(jobId);
-      return { done: job.state === "Complete", value: job, detail: describeJob(job) };
-    },
-    { timeoutMs: BUILD_TIMEOUT_MS, intervalMs: 3_000 },
-  );
-  const steps = (finishedJob.batches ?? []).flatMap((batch) => batch.steps ?? []);
-  const compileStep = steps.find((s) => s.name === "Compile Game");
-  assert(compileStep?.outcome === "Success", "the Compile Game step succeeded", describeJob(finishedJob));
+  step("7. Horde uploads the binaries to the changelist, then finishes the build");
+  touch(control(change, "go"));
+  // RunUAT compiles, uploads, and holds before finishing: the binaries are on the changelist but
+  // the Compile badge is still STARTING, as in a real build whose later nodes are still running.
+  const uploadedMeta = await waitForUpload(b, change, jobId);
+  ok("the build attached binaries to the changelist");
+  assert(badgeState(uploadedMeta, "Compile") === "STARTING", "the Compile badge is still STARTING after the upload", uploadedMeta.badges);
+  assert(binariesOf(uploadedMeta)?.status === "none", "Client B's row stays greyed: the attached binaries aren't good yet", binariesOf(uploadedMeta));
+  // The binaries channel requires a successful Compile badge, so Team Sync must not apply binaries
+  // that are attached but not yet good.
+  await teamSyncPull(b);
+  assert(BINARIES.every((rel) => !exists(b, rel)), "Client B gets no binaries while the Compile badge is STARTING");
+
+  touch(control(change, "finish"));
+  const finishedJob = await waitForJobComplete(jobId);
+  assert(jobStep(finishedJob, "Compile Game")?.outcome === "Success", "the Compile Game step succeeded", describeJob(finishedJob));
+  assert(jobStep(finishedJob, "Run Tests")?.outcome === "Warnings", "the Run Tests step finished with warnings", describeJob(finishedJob));
 
   // ── 8 ──
   step("8. Client B sees the finished build and pulls the changelist with its binaries");
   const finishedMeta = await waitFor(
-    `the Compile badge on changelist ${change} to succeed and the binaries to be attached`,
+    `the Compile badge on changelist ${change} to succeed, and Tests to finish`,
     async () => {
       const meta = await changelistMeta(b, change);
       return {
-        done: badgeState(meta, "Compile") === "SUCCESS" && meta.artifactTypes.includes("binaries"),
+        done: badgeState(meta, "Compile") === "SUCCESS" && badgeState(meta, "Tests") !== "STARTING" && badgeState(meta, "Tests") !== null,
         value: meta,
         detail: { badges: meta?.badges, artifactTypes: meta?.artifactTypes },
       };
@@ -513,14 +648,14 @@ async function run() {
     { timeoutMs: 60_000 },
   );
   assert(badgeState(finishedMeta, "Compile") === "SUCCESS", "Client B sees the Compile badge as SUCCESS");
-  assert(finishedMeta.artifactTypes.includes("binaries"), "Client B sees binaries on the changelist");
+  assert(badgeState(finishedMeta, "Tests") === "WARNING", "Client B sees the Tests badge as WARNING", finishedMeta.badges);
+  assert(binariesOf(finishedMeta)?.status === "exact", "Client B's row is no longer greyed: the binaries are its own", binariesOf(finishedMeta));
 
-  await teamSyncPull(b);
-  assert(read(b, MAP_FILE).includes("revision 2"), `Client B pulled changelist ${change}`);
+  const pulledB = await teamSyncPull(b);
+  assert(appliedBinariesCl(pulledB) === change, `Client B's pull applied the binaries of changelist ${change}`, pulledB.artifacts);
   for (const rel of BINARIES) {
     assert(exists(b, rel) && read(b, rel).includes(`changelist ${change}`), `Client B has ${rel} built from changelist ${change}`);
   }
-
   await teamSyncPull(c);
   assert(BINARIES.every((rel) => !exists(c, rel)), "Client C still has no binaries after the build");
 
@@ -571,7 +706,155 @@ async function run() {
   assert(exists(c, screenshot), `Client C has ${screenshot}`);
   assert(BINARIES.every((rel) => !exists(c, rel)), "Client C has no binaries");
 
-  console.log(`\n✓ Lifecycle test passed (changelist ${change}, Horde job ${jobId})`);
+  // ── 13 ──
+  step("13. A content-only changelist keeps the last build's binaries");
+  writeFile(a, MAP_FILE, "simulated map asset, revision 3\n");
+  await submit(a, [MAP_FILE], "Lifecycle: map tweak");
+  const contentCl = await headNumber(a);
+  const contentMeta = await changelistMeta(b, contentCl);
+  assert(
+    binariesOf(contentMeta)?.status === "compatible" && binariesOf(contentMeta)?.changelistNumber === change,
+    `Client B's row for changelist ${contentCl} is not greyed: only content changed since the build of ${change}`,
+    binariesOf(contentMeta),
+  );
+  const pulledContent = await teamSyncPull(b);
+  assert(read(b, MAP_FILE).includes("revision 3"), `Client B pulled changelist ${contentCl}`);
+  assert(appliedBinariesCl(pulledContent) === change, `and kept the binaries of changelist ${change}`, pulledContent.artifacts);
+
+  // ── 14 ──
+  step("14. A build that fails after uploading never hands out its binaries");
+  writeFile(a, SOURCE_FILE, `${read(a, SOURCE_FILE)}\nint LifecycleGameBroken() { return; }\n`);
+  await submit(a, [SOURCE_FILE], "Lifecycle: a change that breaks the build");
+  const brokenCl = await headNumber(a);
+  const brokenJob = await startBuild(brokenCl, { hold: true });
+  await waitForBadge(b, brokenCl, brokenJob, "Compile", (s) => s === "STARTING", `the Compile badge on changelist ${brokenCl} to start`);
+  touch(control(brokenCl, "go"));
+  await waitForUpload(b, brokenCl, brokenJob);
+  ok(`the failing build attached binaries to changelist ${brokenCl} before failing`);
+  touch(control(brokenCl, "fail"));
+  touch(control(brokenCl, "finish"));
+  const brokenDone = await waitForJobComplete(brokenJob);
+  assert(jobStep(brokenDone, "Compile Game")?.outcome === "Failure", "the Compile Game step failed", describeJob(brokenDone));
+  const brokenMeta = await waitForBadge(b, brokenCl, null, "Compile", (s) => s === "FAILURE", `the Compile badge on changelist ${brokenCl} to fail`);
+  assert(
+    binariesOf(brokenMeta)?.status === "outdated" && binariesOf(brokenMeta)?.changelistNumber === change,
+    `Client B's row for changelist ${brokenCl} is greyed: its binaries would be the build of ${change}`,
+    binariesOf(brokenMeta),
+  );
+  const pulledBroken = await teamSyncPull(b);
+  assert(appliedBinariesCl(pulledBroken) === change, `Client B's pull of changelist ${brokenCl} kept the binaries of ${change}, not the failed build's`, pulledBroken.artifacts);
+  assert(read(b, BINARIES[0]).includes(`changelist ${change}`), `Client B's ${BINARIES[0]} is still the build of ${change}`);
+
+  // ── 15 ──
+  step("15. Client B investigates the failure, votes it bad, and comments; Client A sees it");
+  const reviewB = { daemonId: b.daemonId, workspaceId: b.workspaceId, changelistNumber: brokenCl };
+  await daemon.mutate("workspaces.teamSync.setInvestigating", { ...reviewB, investigating: true });
+  await daemon.mutate("workspaces.teamSync.setVote", { ...reviewB, vote: "BAD" });
+  await daemon.mutate("workspaces.teamSync.addComment", { ...reviewB, body: "Compile error in LifecycleGameBroken; looking into it." });
+  const reviewedMeta = await waitFor(
+    "Client A to see Client B's review",
+    async () => {
+      const meta = await changelistMeta(a, brokenCl);
+      return { done: meta?.reviews?.badVotes >= 1 && meta?.reviews?.commentCount >= 1, value: meta, detail: meta?.reviews };
+    },
+    { timeoutMs: 30_000, intervalMs: 1_000 },
+  );
+  assert(reviewedMeta.reviews.verdict === "bad", "Client A sees the changelist's verdict as bad", reviewedMeta.reviews);
+  assert(reviewedMeta.reviews.investigators.length === 1, "Client A sees one person investigating", reviewedMeta.reviews.investigators);
+  assert(reviewedMeta.reviews.lastComment?.body.includes("LifecycleGameBroken"), "Client A sees Client B's comment", reviewedMeta.reviews.lastComment);
+
+  // ── 16 ──
+  step('16. "Sync latest good" lands on the last good build');
+  const latestGood = await daemon.query("workspaces.teamSync.findLatestGood", { daemonId: a.daemonId, workspaceId: a.workspaceId });
+  assert(latestGood?.changelistNumber === change, `the latest good changelist is ${change}, not the broken head ${brokenCl}`, latestGood);
+
+  // ── 17 ──
+  step("17. A fixed build adds a plugin binary, and QA syncs back to an older build");
+  writeFile(a, SOURCE_FILE, read(a, SOURCE_FILE).replace("int LifecycleGameBroken() { return; }", "int LifecycleGameBroken() { return 0; }"));
+  writeFile(a, "Game/Plugins/NewPlugin/NewPlugin.uplugin", '{ "FriendlyName": "New Plugin" }\n');
+  await submit(a, [SOURCE_FILE, "Game/Plugins/NewPlugin/NewPlugin.uplugin"], "Lifecycle: fix the build, add NewPlugin");
+  const fixedCl = await headNumber(a);
+  const fixedJob = await startBuild(fixedCl);
+  const fixedDone = await waitForJobComplete(fixedJob);
+  assert(jobStep(fixedDone, "Compile Game")?.outcome === "Success", `the build of changelist ${fixedCl} succeeded`, describeJob(fixedDone));
+  await waitForBadge(b, fixedCl, null, "Compile", (s) => s === "SUCCESS", `the Compile badge on changelist ${fixedCl} to succeed`);
+  await teamSyncPull(b);
+  assert(exists(b, PLUGIN_BINARY) && read(b, PLUGIN_BINARY).includes(`changelist ${fixedCl}`), `Client B has ${PLUGIN_BINARY} from changelist ${fixedCl}`);
+
+  const pulledBack = await teamSyncPull(b, change);
+  assert(read(b, MAP_FILE).includes("revision 2"), `Client B synced back to changelist ${change}`);
+  assert(appliedBinariesCl(pulledBack) === change, `with the binaries of changelist ${change}`, pulledBack.artifacts);
+  assert(!exists(b, PLUGIN_BINARY), `and ${PLUGIN_BINARY}, which that build didn't make, is gone`);
+  assert(read(b, BINARIES[0]).includes(`changelist ${change}`), `Client B's ${BINARIES[0]} is the build of ${change} again`);
+
+  // ── 18 ──
+  step("18. A cancelled build doesn't leave its badge stuck at STARTING");
+  writeFile(a, SOURCE_FILE, `${read(a, SOURCE_FILE)}\nint LifecycleGameSlow() { return 3; }\n`);
+  await submit(a, [SOURCE_FILE], "Lifecycle: a change whose build gets cancelled");
+  const cancelledCl = await headNumber(a);
+  const cancelledJob = await startBuild(cancelledCl, { hold: true });
+  await waitForBadge(b, cancelledCl, cancelledJob, "Compile", (s) => s === "STARTING", `the Compile badge on changelist ${cancelledCl} to start`);
+  const aborted = await horde("PUT", `/api/v1/jobs/${cancelledJob}`, { aborted: true });
+  assert(aborted.status === 200, `cancelled Horde job ${cancelledJob}`, aborted.text.slice(0, 500));
+  await waitForJobComplete(cancelledJob);
+  const cancelledMeta = await waitForBadge(
+    b,
+    cancelledCl,
+    null,
+    "Compile",
+    (s) => s !== null && s !== "STARTING",
+    `the Compile badge on changelist ${cancelledCl} to leave STARTING`,
+    120_000,
+  );
+  assert(["SKIPPED", "FAILURE"].includes(badgeState(cancelledMeta, "Compile")), `the Compile badge ended as ${badgeState(cancelledMeta, "Compile")}`, cancelledMeta.badges);
+  assert(binariesOf(cancelledMeta)?.status === "outdated", `Client B's row for changelist ${cancelledCl} is greyed`, binariesOf(cancelledMeta));
+  touch(control(cancelledCl, "go"));
+  touch(control(cancelledCl, "finish"));
+
+  // ── 19 ──
+  step("19. An engine upgrade moves every client's engine, and the agent builds against it");
+  writeFile(a.engine, ENGINE_VERSION_FILE, "Lifecycle Engine 5.1\n");
+  await submit(a, [ENGINE_VERSION_FILE], "Lifecycle engine 5.1", a.engine);
+  const engineV2 = await headNumber(a, state.engineRepoId);
+  const configText = read(a, "teamsync.yaml").replace(`changelist: ${state.enginePin}`, `changelist: ${engineV2}`);
+  writeFile(a, "teamsync.yaml", configText);
+  await submit(a, ["teamsync.yaml"], `Lifecycle: upgrade the engine to ${engineV2}`);
+  const upgradeCl = await headNumber(a);
+  const upgradeMeta = await changelistMeta(b, upgradeCl);
+  assert((upgradeMeta.pinChanges ?? []).some((p) => p.repo === ENGINE_REPO_NAME), `changelist ${upgradeCl} shows the engine pin moving`, upgradeMeta.pinChanges);
+  assert(binariesOf(upgradeMeta)?.status === "outdated", `Client B's row for changelist ${upgradeCl} is greyed: the engine changed since the last build`, binariesOf(upgradeMeta));
+
+  for (const client of [b, c]) {
+    await teamSyncPull(client);
+    assert(read(client.engine, ENGINE_VERSION_FILE).includes("5.1"), `${client.name}'s engine moved to ${engineV2} with the pull`);
+  }
+  const upgradeJob = await startBuild(upgradeCl);
+  const upgradeDone = await waitForJobComplete(upgradeJob);
+  assert(jobStep(upgradeDone, "Compile Game")?.outcome === "Success", `the build of changelist ${upgradeCl} succeeded`, describeJob(upgradeDone));
+  await waitForBadge(b, upgradeCl, null, "Compile", (s) => s === "SUCCESS", `the Compile badge on changelist ${upgradeCl} to succeed`);
+  await teamSyncPull(b);
+  assert(read(b, BINARIES[0]).includes("Lifecycle Engine 5.1"), "the agent built against the upgraded engine", read(b, BINARIES[0]));
+
+  // ── 20 ──
+  step("20. Team Sync shows who is synced where");
+  await teamSyncPull(a);
+  const presence = await waitFor(
+    `all three clients to show as synced to changelist ${upgradeCl}`,
+    async () => {
+      const meta = await changelistMeta(b, upgradeCl);
+      const names = (meta?.syncedUsers ?? []).map((u) => u.workspaceName).sort();
+      return { done: names.length >= 3, value: names, detail: names };
+    },
+    { timeoutMs: 30_000, intervalMs: 1_000 },
+  );
+  assert(
+    ["lifecycle-client-a", "lifecycle-client-b", "lifecycle-client-c"].every((name) => presence.includes(name)),
+    `Clients A, B, and C show as synced to changelist ${upgradeCl}`,
+    presence,
+  );
+  assert(BINARIES.every((rel) => !exists(c, rel)), "Client C still never got binaries");
+
+  console.log(`\n✓ Lifecycle test passed (changelists ${state.initialChangelist} to ${upgradeCl}, first Horde job ${jobId})`);
 }
 
 // ─── Main ────────────────────────────────────────────────────────────

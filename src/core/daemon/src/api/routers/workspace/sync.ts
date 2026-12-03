@@ -8,6 +8,7 @@ import { checkConflicts, readFileFromChangelist } from "../../../util/index.js";
 import { runSyncPipeline } from "../../../util/team-sync/sync-pipeline.js";
 import {
   LinkConfirmationRequiredError,
+  RequiredLinkError,
   syncLinkedRepos,
   stalePinsAfterSync,
   type SyncLinkedReposResult,
@@ -157,7 +158,9 @@ export const syncRouter = router({
               e.message ?? String(e),
               e instanceof LinkConfirmationRequiredError
                 ? { linkConfirmations: e.links }
-                : null,
+                : e instanceof RequiredLinkError
+                  ? { requiredLinks: e.links }
+                  : null,
             );
             return;
           }
@@ -216,6 +219,17 @@ export const syncRouter = router({
 
           jobManager.completeJob(job.id, {
             ...mergeResult,
+            syncedChangelistNumber: pipelineResult.syncedChangelistNumber,
+            // Which binaries the sync applied (each type's set may be from an
+            // older changelist) and which types had none, so clients can say
+            // so rather than leave stale or missing binaries unexplained.
+            ...((pipelineResult.appliedArtifacts.length > 0 ||
+              pipelineResult.missingArtifactTypes.length > 0) && {
+              artifacts: {
+                applied: pipelineResult.appliedArtifacts,
+                missing: pipelineResult.missingArtifactTypes,
+              },
+            }),
             ...(links &&
               links.links.length > 0 && { linkedRepos: links.links }),
             // Links whose pin moved between resolving the target and the
