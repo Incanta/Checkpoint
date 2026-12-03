@@ -222,6 +222,21 @@ describe("a linked repo's binaries in the project", { timeout: 120_000 }, () => 
     expect(await read(artistEngine, "Engine/Binaries/UnrealEditor")).toBe(`engine built from ${e1}`);
   });
 
+  it("applies engine binaries uploaded after the engine workspace reached its pin", async () => {
+    const e1 = await engineChange(1);
+    await pinEngine(e1);
+    await syncLatest(artistGame);
+    // The engine is at its pin already, with nothing to apply yet.
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    await expect(read(artistEngine, "Engine/Binaries/UnrealEditor")).rejects.toThrow();
+
+    // The engine programmer uploads later; the next project sync has no engine
+    // changelist to move to, but still brings the binaries in.
+    await uploadEngine(e1);
+    await syncLatest(artistGame);
+    expect(await read(artistEngine, "Engine/Binaries/UnrealEditor")).toBe(`engine built from ${e1}`);
+  });
+
   it("lists the linked repo's artifact types for the project's picker, and saves them on the linked workspace", async () => {
     const daemon = await daemonApi();
     await pinEngine(await engineChange(1));

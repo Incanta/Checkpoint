@@ -43,6 +43,7 @@ import {
   type ScheduledWorkspace,
 } from "./util/team-sync/scheduler.js";
 import { runSyncPipeline } from "./util/team-sync/sync-pipeline.js";
+import { applyArtifacts } from "./util/team-sync/artifacts.js";
 import { createAndRegisterWorkspace } from "./util/workspace-create.js";
 import { compareWithBaseline } from "./util/baseline.js";
 import { recoverInterruptedPull } from "./util/interrupted-pull.js";
@@ -2884,6 +2885,37 @@ export class DaemonManager {
         } finally {
           await this.endVcsOperation(workspace.id);
         }
+      },
+      refreshArtifacts: async (workspace) => {
+        const settings =
+          (await getWorkspaceConfig(workspace.localPath))?.teamSync ?? {};
+        const backend = (await DaemonConfig.Get()).stateBackend;
+        const state = await getWorkspaceState(workspace.localPath, backend);
+        const hasApplied =
+          Object.keys(state.artifactFiles ?? {}).length > 0 ||
+          Object.keys(state.teamSync?.appliedArtifacts ?? {}).length > 0;
+        // Nothing chosen and nothing to remove: no call to the server at all.
+        if ((settings.artifactTypes?.length ?? 0) === 0 && !hasApplied) return;
+        let orgId = workspace.orgId;
+        if (!orgId) {
+          const client = await CreateApiClientAuth(workspace.daemonId);
+          const repo = await client.repo.getRepo.query({ id: workspace.repoId });
+          orgId = repo?.orgId ?? "";
+        }
+        await applyArtifacts(
+          {
+            id: workspace.id,
+            repoId: workspace.repoId,
+            domainBranchName: workspace.domainBranchName,
+            activeBranches: workspace.activeBranches,
+            workspaceName: workspace.name,
+            localPath: workspace.localPath,
+            daemonId: workspace.daemonId,
+          },
+          orgId,
+          state.changelistNumber,
+          settings,
+        );
       },
       findWorkspaceAt: (localPath) => this.workspaceAtFolder(localPath),
       createWorkspace: async (input) => {
