@@ -833,6 +833,30 @@ bool FCheckpointSyncWorker::Execute(
 
   const TArray<FString> *PathsPtr = RelPaths.Num() > 0 ? &RelPaths : nullptr;
 
+  // A branch merged or deleted out from under the workspace has no head to
+  // pull to; say so plainly instead of attempting the pull.
+  {
+    FString MissingError;
+    bCheckedMissingBranch = Client.GetMissingBranchMessage(
+      Settings.GetDaemonId(),
+      Settings.GetWorkspaceId(),
+      MissingBranchMessage,
+      MissingError
+    );
+    if (bCheckedMissingBranch && !MissingBranchMessage.IsEmpty()) {
+      UE_LOG(
+        LogCheckpointSourceControl,
+        Error,
+        TEXT("Pull/Sync failed: %s"),
+        *MissingBranchMessage
+      );
+      InCommand.ResultInfo.ErrorMessages.Add(
+        FText::FromString(MissingBranchMessage)
+      );
+      return false;
+    }
+  }
+
   if (!Client.Pull(
         Settings.GetDaemonId(), Settings.GetWorkspaceId(), PathsPtr, Error
       )) {
@@ -950,6 +974,10 @@ bool FCheckpointSyncWorker::Execute(
 
 bool FCheckpointSyncWorker::UpdateStates() {
   auto &SccProvider = GetProvider();
+
+  if (bCheckedMissingBranch) {
+    SccProvider.SetMissingBranchMessage(MissingBranchMessage);
+  }
 
   for (auto &Pair : FileStates) {
     auto State = SccProvider.GetStateInternal(Pair.Key);

@@ -224,6 +224,18 @@ public:
     FString &OutError
   );
 
+  /**
+   * Checks whether the branch the workspace syncs was merged or deleted on
+   * the server. Sets OutMessage to the daemon's explanation when it was, and
+   * empties it when not.
+   */
+  bool GetMissingBranchMessage(
+    const FString &DaemonId,
+    const FString &WorkspaceId,
+    FString &OutMessage,
+    FString &OutError
+  );
+
   /** Pull/sync workspace to latest */
   bool Pull(
     const FString &DaemonId,

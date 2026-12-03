@@ -442,7 +442,13 @@ inline int cmdStatus() {
   std::cout << color::dim() << "Workspace: " << ws.workspaceName
             << " (" << ws.id << ")" << color::reset() << std::endl;
 
-  if (!syncStatus.upToDate && syncStatus.changelistsBehind > 0) {
+  if (!syncStatus.missingBranch.empty()) {
+    std::cout << color::yellow() << syncStatus.missingMessage << color::reset()
+              << std::endl;
+    std::cout << color::dim() << "  (use \"chk switch "
+              << syncStatus.missingSwitchTo << "\" to keep syncing)"
+              << color::reset() << std::endl;
+  } else if (!syncStatus.upToDate && syncStatus.changelistsBehind > 0) {
     std::cout << color::yellow() << "Your workspace is "
               << syncStatus.changelistsBehind << " changelist(s) behind remote."
               << color::reset() << std::endl;
@@ -1243,6 +1249,17 @@ inline int cmdPull(bool noProgress = false,
     from_json(syncResult, syncStatus);
   }
 
+  // The branch this workspace syncs was merged or deleted: there is no head
+  // to pull to until the user switches off it.
+  if (!syncStatus.missingBranch.empty()) {
+    std::cerr << color::red() << "error: " << syncStatus.missingMessage
+              << color::reset() << std::endl;
+    std::cerr << color::dim() << "  (use \"chk switch "
+              << syncStatus.missingSwitchTo << "\", then \"chk pull\")"
+              << color::reset() << std::endl;
+    return 1;
+  }
+
   // Linked repos only sync as part of a pull, so a workspace that is already
   // where it should be still pulls when a linked repo is behind its pin.
   auto linksToSync = [&]() -> std::vector<std::string> {
@@ -1742,7 +1759,10 @@ inline int cmdSwitch(const std::string& branchName) {
   auto& client = ctx.client;
   auto& ws = ctx.workspace;
 
-  if (branchName == ws.domainBranchName) {
+  // Switching to the domain root with a feature branch overlaid is how you
+  // leave the overlay (including one that was merged or deleted), so it is
+  // only a no-op with nothing overlaid.
+  if (branchName == ws.domainBranchName && ws.activeBranches.empty()) {
     std::cout << "Already on branch '" << branchName << "'." << std::endl;
     return 0;
   }

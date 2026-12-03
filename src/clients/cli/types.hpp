@@ -344,6 +344,12 @@ struct SyncStatus {
   int changelistsBehind = 0;
   std::vector<int> changelistsToPull;
   std::string checkedAt;
+  // Set when the branch this workspace syncs was merged or deleted on the
+  // server. Nothing pulls until the workspace switches to missingSwitchTo;
+  // missingMessage is the daemon's explanation, printed as is.
+  std::string missingBranch;
+  std::string missingSwitchTo;
+  std::string missingMessage;
 };
 
 inline void from_json(const nlohmann::json& j, SyncStatus& ss) {
@@ -355,6 +361,12 @@ inline void from_json(const nlohmann::json& j, SyncStatus& ss) {
     ss.changelistsToPull = j["changelistsToPull"].get<std::vector<int>>();
   }
   ss.checkedAt = j.value("checkedAt", "");
+  if (j.contains("missingBranch") && j["missingBranch"].is_object()) {
+    const auto& m = j["missingBranch"];
+    ss.missingBranch = m.value("name", "");
+    ss.missingSwitchTo = m.value("switchTo", "");
+    ss.missingMessage = m.value("message", "");
+  }
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────

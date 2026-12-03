@@ -737,6 +737,35 @@ bool FCheckpointDaemonClient::Pull(
   return PollJob(JobId, JobResult, OutError);
 }
 
+bool FCheckpointDaemonClient::GetMissingBranchMessage(
+  const FString &DaemonId,
+  const FString &WorkspaceId,
+  FString &OutMessage,
+  FString &OutError
+) {
+  OutMessage.Empty();
+
+  TSharedPtr<FJsonObject> Input = MakeShareable(new FJsonObject());
+  Input->SetStringField(TEXT("daemonId"), DaemonId);
+  Input->SetStringField(TEXT("workspaceId"), WorkspaceId);
+  Input->SetBoolField(TEXT("forceRefresh"), true);
+
+  TSharedPtr<FJsonObject> Result;
+  if (!QueryProcedure(
+        TEXT("workspaces.sync.getSyncStatus"), Input, Result, OutError
+      )) {
+    return false;
+  }
+
+  const TSharedPtr<FJsonObject> *Missing;
+  if (Result.IsValid() &&
+      Result->TryGetObjectField(TEXT("missingBranch"), Missing) &&
+      Missing->IsValid()) {
+    (*Missing)->TryGetStringField(TEXT("message"), OutMessage);
+  }
+  return true;
+}
+
 bool FCheckpointDaemonClient::GetHistory(
   const FString &DaemonId,
   const FString &WorkspaceId,

@@ -179,6 +179,13 @@ public:
   /** File states discovered after sync */
   TMap<FString, ECheckpointFileStatus::Type> FileStates;
 
+  /**
+   * The daemon's explanation when the branch this workspace syncs was merged
+   * or deleted, else empty; handed to the provider in UpdateStates.
+   */
+  FString MissingBranchMessage;
+  bool bCheckedMissingBranch = false;
+
   /** The subset of FileStates the daemon has staged */
   TSet<FString> StagedFiles;
 };

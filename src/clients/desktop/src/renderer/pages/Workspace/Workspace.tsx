@@ -15,6 +15,7 @@ import WorkspaceLabels from "../../components/WorkspaceLabels";
 import WorkspaceBranches from "../../components/WorkspaceBranches";
 import SyncPreview from "../../components/SyncPreview";
 import SyncStatusBadge from "../../components/SyncStatusBadge";
+import MissingBranchBanner from "../../components/MissingBranchBanner";
 import TitleBar from "../../components/TitleBar";
 import { Badge, Button, Select } from "../../components/ui";
 
@@ -127,6 +128,8 @@ export default function Workspace(): React.ReactElement {
           </>
         }
       />
+
+      <MissingBranchBanner />
 
       {/* Body */}
       <div className="flex min-h-0 flex-1 overflow-hidden">

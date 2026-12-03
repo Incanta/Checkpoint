@@ -71,6 +71,18 @@ void FCheckpointSourceControlProvider::Init(bool bForceConnection) {
 
       WorkspaceName = Settings.GetWorkspaceName();
 
+      // A teammate may have merged or deleted the branch this workspace is
+      // on since it was last opened; nothing syncs until it switches off.
+      FString Missing, MissingError;
+      if (DaemonClient.GetMissingBranchMessage(
+            Settings.GetDaemonId(),
+            Settings.GetWorkspaceId(),
+            Missing,
+            MissingError
+          )) {
+        SetMissingBranchMessage(Missing);
+      }
+
       UE_LOG(
         LogCheckpointSourceControl,
         Log,
@@ -111,6 +123,24 @@ void FCheckpointSourceControlProvider::Close() {
   UserEmail.Empty();
   UserName.Empty();
   WorkspaceName.Empty();
+  MissingBranchMessage.Empty();
+}
+
+void FCheckpointSourceControlProvider::SetMissingBranchMessage(
+  const FString &InMessage
+) {
+  if (InMessage == MissingBranchMessage) {
+    return;
+  }
+  MissingBranchMessage = InMessage;
+  if (!MissingBranchMessage.IsEmpty()) {
+    UE_LOG(
+      LogCheckpointSourceControl,
+      Warning,
+      TEXT("Checkpoint: %s Use the Checkpoint desktop app or \"chk switch\" to switch."),
+      *MissingBranchMessage
+    );
+  }
 }
 
 const FName &FCheckpointSourceControlProvider::GetName() const {
@@ -119,6 +149,19 @@ const FName &FCheckpointSourceControlProvider::GetName() const {
 }
 
 FText FCheckpointSourceControlProvider::GetStatusText() const {
+  if (bServerAvailable && !MissingBranchMessage.IsEmpty()) {
+    return FText::Format(
+      NSLOCTEXT(
+        "CheckpointSC",
+        "StatusMissingBranch",
+        "Connected to Checkpoint - {0} ({1})
+Cannot sync: {2}"
+      ),
+      FText::FromString(WorkspaceName),
+      FText::FromString(UserEmail),
+      FText::FromString(MissingBranchMessage)
+    );
+  }
   if (bServerAvailable) {
     if (!WorkspaceName.IsEmpty()) {
       return FText::Format(

@@ -157,6 +157,36 @@ export default function SyncStatusBadge() {
     );
   }
 
+  if (syncStatus.missingBranch) {
+    // The banner above the workspace explains it and offers the switch.
+    return (
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: "0.4rem",
+          fontSize: "0.75rem",
+          color: "var(--color-warning)",
+          padding: "0 0.5rem",
+        }}
+      >
+        <span
+          style={{ cursor: "pointer" }}
+          onClick={handleRefresh}
+          title={syncStatus.missingBranch.message}
+        >
+          Branch &quot;{syncStatus.missingBranch.name}&quot;{" "}
+          {syncStatus.missingBranch.reason === "merged"
+            ? "was merged"
+            : syncStatus.missingBranch.reason === "deleted"
+              ? "was deleted"
+              : "is gone"}
+          : can&apos;t sync
+        </span>
+      </div>
+    );
+  }
+
   if (syncStatus.upToDate) {
     return (
       <div

@@ -254,6 +254,11 @@ interface SyncStatusSummary {
   localChangelistNumber: number;
   remoteHeadNumber: number;
   changelistsBehind: number;
+  /**
+   * The branch this workspace syncs was merged or deleted on the server;
+   * nothing pulls until the workspace switches to `switchTo`.
+   */
+  missingBranch?: { name: string; switchTo: string; message: string };
 }
 
 export class CheckpointRepository implements vscode.Disposable {
@@ -300,6 +305,8 @@ export class CheckpointRepository implements vscode.Disposable {
    */
   private baselineMoved = false;
   private syncStatus: SyncStatusSummary | null = null;
+  /** The missing branch already announced, so the warning shows once. */
+  private announcedMissingBranch: string | undefined;
   private syncTimer: NodeJS.Timeout | undefined;
   /** Last value written to sourceControl.count, to avoid redundant writes. */
   private lastCount = -1;
@@ -1111,11 +1118,66 @@ export class CheckpointRepository implements vscode.Disposable {
         localChangelistNumber: status.localChangelistNumber,
         remoteHeadNumber: status.remoteHeadNumber,
         changelistsBehind: status.changelistsBehind,
+        ...(status.missingBranch && { missingBranch: status.missingBranch }),
       };
+      this.announceMissingBranch();
     } catch (error) {
       this.model.handleDaemonError("checking sync status", error);
     }
     this.updateStatusBar();
+  }
+
+  /**
+   * Tells the user, once per branch, that the branch this workspace syncs
+   * was merged or deleted, and offers the switch that gets it syncing again.
+   * The status bar keeps saying so until they switch.
+   */
+  private announceMissingBranch(): void {
+    const missing = this.syncStatus?.missingBranch;
+    if (!missing) {
+      this.announcedMissingBranch = undefined;
+      return;
+    }
+    if (this.announcedMissingBranch === missing.name) {
+      return;
+    }
+    this.announcedMissingBranch = missing.name;
+    const action = `Switch to ${missing.switchTo}`;
+    void vscode.window
+      .showWarningMessage(`Checkpoint: ${missing.message}`, action)
+      .then((choice) => {
+        if (choice === action) {
+          void this.switchToBranch(missing.switchTo);
+        }
+      });
+  }
+
+  /** Switches the workspace to a branch by name, with progress. */
+  public async switchToBranch(branchName: string): Promise<void> {
+    try {
+      await vscode.window.withProgress(
+        {
+          location: vscode.ProgressLocation.Notification,
+          title: `Checkpoint: switching to "${branchName}"`,
+        },
+        async () => {
+          const client = await this.model.getClient();
+          await client.workspaces.branches.switch.mutate({
+            daemonId: this.daemonId,
+            workspaceId: this.workspaceId,
+            branchName,
+          });
+          this.baselineMoved = true;
+        },
+      );
+    } catch (error) {
+      void vscode.window.showErrorMessage(
+        `Checkpoint: branch switch failed. ${errorMessage(error)}`,
+      );
+    }
+
+    await this.refresh();
+    await this.updateSyncStatus(true);
   }
 
   private restartSyncTimer(): void {
@@ -1147,9 +1209,15 @@ export class CheckpointRepository implements vscode.Disposable {
 
     let syncTitle = "$(sync) Checking…";
     let syncTooltip = "Checkpoint: checking sync status";
+    let syncCommand = "checkpoint.pull";
     if (!this.model.connected) {
       syncTitle = "$(warning) Daemon offline";
       syncTooltip = "The Checkpoint daemon is not reachable";
+    } else if (this.syncStatus?.missingBranch) {
+      const missing = this.syncStatus.missingBranch;
+      syncTitle = `$(warning) "${missing.name}" is gone`;
+      syncTooltip = `Checkpoint: ${missing.message}`;
+      syncCommand = "checkpoint.switchBranch";
     } else if (this.syncStatus) {
       if (this.syncStatus.upToDate) {
         syncTitle = `CL ${this.syncStatus.localChangelistNumber}`;
@@ -1162,7 +1230,7 @@ export class CheckpointRepository implements vscode.Disposable {
 
     // Reassigning statusBarCommands pushes a new array to the SCM view even
     // when the contents are identical, so only write when something changed.
-    const signature = `${branch.title}|${syncTitle}|${syncTooltip}`;
+    const signature = `${branch.title}|${syncTitle}|${syncTooltip}|${syncCommand}`;
     if (signature === this.lastStatusBar) {
       return;
     }
@@ -1171,7 +1239,7 @@ export class CheckpointRepository implements vscode.Disposable {
     this.sourceControl.statusBarCommands = [
       branch,
       {
-        command: "checkpoint.pull",
+        command: syncCommand,
         title: syncTitle,
         tooltip: syncTooltip,
         arguments: [this.sourceControl],

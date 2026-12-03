@@ -1983,6 +1983,9 @@ export default class DaemonHandler {
     store.set(workspaceHistoryAtom, null);
     store.set(workspaceSyncStatusAtom, null);
     store.set(workspaceSyncPreviewAtom, null);
+    // Fetched again at once: the status is also what reports a branch that
+    // was merged or deleted, and its banner should clear with the switch.
+    void this.workspaceSyncStatus(true);
   }
 
   /**

@@ -15,6 +15,52 @@ import {
 } from "../../../util/index.js";
 import { TRPCError } from "@trpc/server";
 
+/**
+ * Records a workspace's domain root and overlay in memory, in the daemon's
+ * config, and in the workspace's own config file. The server's copy is the
+ * caller's to set first (workspace.setBranchState), since it may refuse.
+ */
+async function saveBranchStateLocally(
+  workspace: {
+    id: string;
+    repoId: string;
+    name: string;
+    localPath: string;
+    daemonId: string;
+    domainBranchName: string;
+    activeBranches: string[];
+  },
+  domainBranchName: string,
+  activeBranches: string[],
+): Promise<void> {
+  workspace.domainBranchName = domainBranchName;
+  workspace.activeBranches = activeBranches;
+
+  const daemonConfig = DaemonConfig.Ensure();
+  const configWorkspace = daemonConfig.vars.workspaces.find(
+    (w) => w.id === workspace.id,
+  );
+  if (configWorkspace) {
+    configWorkspace.domainBranchName = domainBranchName;
+    configWorkspace.activeBranches = activeBranches;
+  }
+  await DaemonConfig.Save();
+
+  const workspaceConfig = await getWorkspaceConfig(workspace.localPath);
+  const workspaceConfigToSave: UtilWorkspace = workspaceConfig ?? {
+    id: workspace.id,
+    repoId: workspace.repoId,
+    domainBranchName,
+    activeBranches,
+    workspaceName: workspace.name,
+    localPath: workspace.localPath,
+    daemonId: workspace.daemonId,
+  };
+  workspaceConfigToSave.domainBranchName = domainBranchName;
+  workspaceConfigToSave.activeBranches = activeBranches;
+  await saveWorkspaceConfig(workspaceConfigToSave);
+}
+
 export const branchesRouter = router({
   list: publicProcedure
     .input(
@@ -268,34 +314,7 @@ export const branchesRouter = router({
         activeBranches,
       });
 
-      workspace.domainBranchName = domainBranchName;
-      workspace.activeBranches = activeBranches;
-
-      // Update daemon config
-      const daemonConfig = DaemonConfig.Ensure();
-      const configWorkspace = daemonConfig.vars.workspaces.find(
-        (w) => w.id === workspace.id,
-      );
-      if (configWorkspace) {
-        configWorkspace.domainBranchName = domainBranchName;
-        configWorkspace.activeBranches = activeBranches;
-      }
-      await DaemonConfig.Save();
-
-      // Save workspace config to disk
-      const workspaceConfig = await getWorkspaceConfig(workspace.localPath);
-      const workspaceConfigToSave: UtilWorkspace = workspaceConfig ?? {
-        id: workspace.id,
-        repoId: workspace.repoId,
-        domainBranchName,
-        activeBranches,
-        workspaceName: workspace.name,
-        localPath: workspace.localPath,
-        daemonId: workspace.daemonId,
-      };
-      workspaceConfigToSave.domainBranchName = domainBranchName;
-      workspaceConfigToSave.activeBranches = activeBranches;
-      await saveWorkspaceConfig(workspaceConfigToSave);
+      await saveBranchStateLocally(workspace, domainBranchName, activeBranches);
 
       // Pull to the target head. For an overlay this is the feature branch's
       // head, which carries the domain root's content plus that branch's
@@ -652,6 +671,26 @@ export const branchesRouter = router({
         targetBranchName: workspace.domainBranchName,
       });
 
+      // The merge deleted the branch, and the server restacked any branch
+      // built on it onto its parent. A workspace that had it in its overlay
+      // would otherwise go on syncing to a branch that no longer exists, and
+      // every pull after this one would fail.
+      if (workspace.activeBranches.includes(input.incomingBranchName)) {
+        const activeBranches = workspace.activeBranches.filter(
+          (b) => b !== input.incomingBranchName,
+        );
+        await client.workspace.setBranchState.mutate({
+          workspaceId: workspace.id,
+          domainBranchName: workspace.domainBranchName,
+          activeBranches,
+        });
+        await saveBranchStateLocally(
+          workspace,
+          workspace.domainBranchName,
+          activeBranches,
+        );
+      }
+
       // Pull the merge CL into the workspace
       const repo = await client.repo.getRepo.query({ id: workspace.repoId });
       if (repo) {
@@ -662,6 +701,7 @@ export const branchesRouter = router({
               id: workspace.id,
               repoId: workspace.repoId,
               domainBranchName: workspace.domainBranchName,
+              activeBranches: workspace.activeBranches,
               workspaceName: workspace.name,
               localPath: workspace.localPath,
               daemonId: workspace.daemonId,

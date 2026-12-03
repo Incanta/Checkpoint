@@ -3014,6 +3014,9 @@ export class DaemonManager {
       id: workspace.id,
       repoId: workspace.repoId,
       domainBranchName: workspace.domainBranchName,
+      // Without it the status compares a workspace on a feature branch with
+      // the domain root's head.
+      activeBranches: workspace.activeBranches,
       workspaceName: workspace.name,
       localPath: workspace.localPath,
       daemonId: workspace.daemonId,

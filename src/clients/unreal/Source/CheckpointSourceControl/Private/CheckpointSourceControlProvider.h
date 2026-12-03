@@ -191,6 +191,12 @@ public:
     return WorkspaceName;
   }
 
+  /**
+   * Records whether the branch this workspace syncs was merged or deleted
+   * (empty when not), for the status text. Game thread only.
+   */
+  void SetMissingBranchMessage(const FString &InMessage);
+
 private:
   /**
    * Branches the editor asked for cross-branch status on, in priority order,
@@ -219,6 +225,9 @@ private:
   FString UserEmail;
   FString UserName;
   FString WorkspaceName;
+
+  /** The daemon's explanation of a merged or deleted branch, or empty. */
+  FString MissingBranchMessage;
 
   /** State cache: maps absolute file path -> state */
   TMap<FString, TSharedRef<FCheckpointSourceControlState, ESPMode::ThreadSafe>>

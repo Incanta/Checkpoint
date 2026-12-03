@@ -512,18 +512,10 @@ export async function getLatestChangelistId(
 ): Promise<string> {
   const client = await CreateApiClientAuth(workspace.daemonId);
 
-  const branch = await client.branch.getBranch.query({
-    repoId: workspace.repoId,
-    name: syncTargetBranch(workspace),
-  });
+  const { getSyncTargetHead } = await import("./missing-branch.js");
+  const { headNumber } = await getSyncTargetHead(client, workspace);
 
-  if (!branch) {
-    throw new Error("Could not get latest changelist number");
-  }
-
-  const changelistNumber = branch.headNumber;
-
-  return getChangelistId(workspace, changelistNumber);
+  return getChangelistId(workspace, headNumber);
 }
 
 export async function getChangelistId(

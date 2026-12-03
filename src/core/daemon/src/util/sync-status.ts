@@ -2,6 +2,13 @@ import { CreateApiClientAuth } from "@checkpointvcs/common";
 import { getWorkspaceState, syncTargetBranch, type Workspace } from "./util.js";
 import { getBinaryExtensions, isBinaryFile } from "./binary-extensions.js";
 import { DaemonConfig } from "../daemon-config.js";
+import {
+  getSyncTargetHead,
+  MissingBranchError,
+  type MissingBranch,
+} from "./missing-branch.js";
+
+export type { MissingBranch } from "./missing-branch.js";
 
 /**
  * Represents a file that is outdated (remote has a newer version).
@@ -55,6 +62,12 @@ export interface SyncStatus {
   newOnRemote: string[];
   /** Timestamp of when this check was performed */
   checkedAt: Date;
+  /**
+   * Set when the branch this workspace syncs was merged or deleted on the
+   * server. Nothing can be pulled until the workspace switches to
+   * `missingBranch.switchTo`; clients show `missingBranch.message`.
+   */
+  missingBranch?: MissingBranch;
 }
 
 /**
@@ -83,18 +96,30 @@ export async function checkSyncStatus(
     daemonConfig.stateBackend,
   );
 
-  // Get branch head info
-  const branchResponse = await client.branch.getBranch.query({
-    repoId: workspace.repoId,
-    name: targetBranch,
-  });
-
-  if (!branchResponse) {
-    throw new Error("Could not get branch information");
-  }
-
-  const remoteHeadNumber = branchResponse.headNumber;
   const localChangelistNumber = workspaceState.changelistNumber;
+
+  // Get branch head info. A branch that is gone is a status to report, not a
+  // failed check: clients poll this, and it is how they learn of it.
+  let remoteHeadNumber: number;
+  try {
+    remoteHeadNumber = (
+      await getSyncTargetHead(client, workspace, targetBranch)
+    ).headNumber;
+  } catch (err) {
+    if (!(err instanceof MissingBranchError)) throw err;
+    return {
+      upToDate: false,
+      localChangelistNumber,
+      remoteHeadNumber: localChangelistNumber,
+      changelistsBehind: 0,
+      changelistsToPull: [],
+      outdatedFiles: [],
+      deletedOnRemote: [],
+      newOnRemote: [],
+      checkedAt: new Date(),
+      missingBranch: err.missing,
+    };
+  }
 
   // If already at head, no diff needed
   if (localChangelistNumber === remoteHeadNumber) {

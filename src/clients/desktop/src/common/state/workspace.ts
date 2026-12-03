@@ -127,6 +127,19 @@ export interface SyncStatusOutdatedFile {
   remoteChangelist: number;
 }
 
+/**
+ * The branch this workspace syncs was merged or deleted on the server, so
+ * nothing can be pulled until the workspace switches to `switchTo`. `message`
+ * is the daemon's explanation, shown as is.
+ */
+export interface MissingBranchState {
+  name: string;
+  reason: "merged" | "deleted" | "unknown";
+  mergedInto: string | null;
+  switchTo: string;
+  message: string;
+}
+
 export interface SyncStatusState {
   upToDate: boolean;
   localChangelistNumber: number;
@@ -137,6 +150,7 @@ export interface SyncStatusState {
   deletedOnRemote: string[];
   newOnRemote: string[];
   checkedAt: Date;
+  missingBranch?: MissingBranchState;
 }
 
 export const workspaceSyncStatusAtom = atom<SyncStatusState | null>(null);

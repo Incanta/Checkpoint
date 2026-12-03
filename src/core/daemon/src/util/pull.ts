@@ -25,6 +25,7 @@ import {
   STORAGE_PROTOCOL,
 } from "./storage-options.js";
 import { readFileFromChangelist } from "./read-file.js";
+import { getSyncTargetHead } from "./missing-branch.js";
 import { getBinaryExtensions, isBinaryFile } from "./binary-extensions.js";
 import { autoMergeText } from "./auto-merge.js";
 import {
@@ -255,16 +256,11 @@ async function pullOnce(
   // The branch this pull brings the workspace to (see syncTargetBranch).
   const targetBranch = syncTargetBranch(workspace);
   if (changelistNumber === null) {
-    const branchResponse = await client.branch.getBranch.query({
-      repoId: workspace.repoId,
-      name: targetBranch,
-    });
-
-    if (!branchResponse) {
-      throw new Error("Could not get branch information");
-    }
-
-    changelistNumber = branchResponse.headNumber;
+    // A branch merged or deleted out from under the workspace fails here,
+    // with a message that says so and where to switch.
+    changelistNumber = (
+      await getSyncTargetHead(client, workspace, targetBranch)
+    ).headNumber;
   }
 
   // Resolved after changelistNumber is known so the caller can compile its
@@ -1509,16 +1505,9 @@ export async function pullTextFilesForSubmit(
   );
 
   // Get the remote branch head
-  const branchResponse = await client.branch.getBranch.query({
-    repoId: workspace.repoId,
-    name: targetBranch,
-  });
-
-  if (!branchResponse) {
-    throw new Error("Could not get branch information");
-  }
-
-  const remoteHeadNumber = branchResponse.headNumber;
+  const remoteHeadNumber = (
+    await getSyncTargetHead(client, workspace, targetBranch)
+  ).headNumber;
 
   // Already at head, nothing to do
   if (workspaceState.changelistNumber === remoteHeadNumber) {
