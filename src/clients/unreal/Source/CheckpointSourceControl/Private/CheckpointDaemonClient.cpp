@@ -598,7 +598,7 @@ bool FCheckpointDaemonClient::ListChangelists(
     for (const auto &Pair : (*AssignmentsObj)->Values) {
       int32 Id = INDEX_NONE;
       if (Pair.Value->TryGetNumber(Id)) {
-        OutChangelists.Assignments.Add(Pair.Key, Id);
+        OutChangelists.Assignments.Add(FString(*Pair.Key),Id);
       }
     }
   }
@@ -608,7 +608,7 @@ bool FCheckpointDaemonClient::ListChangelists(
     for (const auto &Pair : (*DescriptionsObj)->Values) {
       FString Description;
       if (Pair.Value->TryGetString(Description)) {
-        OutChangelists.DefaultDescriptions.Add(Pair.Key, Description);
+        OutChangelists.DefaultDescriptions.Add(FString(*Pair.Key),Description);
       }
     }
   }
@@ -842,7 +842,7 @@ bool FCheckpointDaemonClient::GetPendingChanges(
   for (const auto &Pair : Files) {
     int32 Status = 0;
     Pair.Value->TryGetNumberField(TEXT("status"), Status);
-    OutFileStatuses.Add(Pair.Key, Status);
+    OutFileStatuses.Add(FString(*Pair.Key),Status);
   }
 
   return true;
@@ -874,7 +874,7 @@ bool FCheckpointDaemonClient::GetPendingFiles(
     for (const auto &Pair : (*FilesObj)->Values) {
       const TSharedPtr<FJsonObject> *FileObj;
       if (Pair.Value->TryGetObject(FileObj)) {
-        OutFiles.Add(Pair.Key, *FileObj);
+        OutFiles.Add(FString(*Pair.Key),*FileObj);
       }
     }
   }

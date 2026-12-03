@@ -3,6 +3,7 @@
 #pragma once
 
 #include "ISourceControlProvider.h"
+#include "Misc/EngineVersionComparison.h"
 
 #include "CheckpointDaemonClient.h"
 #include "CheckpointSourceControlChangelistState.h"
@@ -103,8 +104,16 @@ public:
   virtual bool UsesFileRevisions() const override;
   virtual bool UsesSnapshots() const override;
   virtual bool AllowsDiffAgainstDepot() const override;
+#if UE_VERSION_NEWER_THAN_OR_EQUAL(5, 8, 0)
+  // 5.8 made IsAtLatestRevision and GetNumLocalChanges final and replaced them
+  // with these.
+  virtual bool UsesSoftRevertOnDelete() const override;
+  virtual TOptional<bool> HasChangesToSync() const override;
+  virtual TOptional<bool> HasChangesToCheckIn() const override;
+#else
   virtual TOptional<bool> IsAtLatestRevision() const override;
   virtual TOptional<int> GetNumLocalChanges() const override;
+#endif
   virtual void Tick() override;
 
 #if SOURCE_CONTROL_WITH_SLATE

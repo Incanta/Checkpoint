@@ -86,9 +86,11 @@ public:
   }
 
   friend uint32 GetTypeHash(const FCheckpointSourceControlChangelist &CL) {
+    // Unqualified so FString's hash is found by argument-dependent lookup
+    // (5.8 moved it to a hidden friend, which ::GetTypeHash can't see).
     return CL.IsNumbered()
-      ? ::GetTypeHash(CL.Id)
-      : HashCombine(::GetTypeHash(INDEX_NONE), ::GetTypeHash(CL.BranchName));
+      ? GetTypeHash(CL.Id)
+      : HashCombine(GetTypeHash(INDEX_NONE), GetTypeHash(CL.BranchName));
   }
 
 private:

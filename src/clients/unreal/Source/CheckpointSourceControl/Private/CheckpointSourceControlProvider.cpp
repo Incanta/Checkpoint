@@ -429,6 +429,26 @@ bool FCheckpointSourceControlProvider::AllowsDiffAgainstDepot() const {
   return true;
 }
 
+#if UE_VERSION_NEWER_THAN_OR_EQUAL(5, 8, 0)
+bool FCheckpointSourceControlProvider::UsesSoftRevertOnDelete() const {
+  return false;
+}
+
+TOptional<bool> FCheckpointSourceControlProvider::HasChangesToSync() const {
+  // Could be implemented by comparing local changelist number
+  // to the head changelist. Not implemented yet.
+  return TOptional<bool>();
+}
+
+TOptional<bool> FCheckpointSourceControlProvider::HasChangesToCheckIn() const {
+  for (const auto &Pair : StateCache) {
+    if (Pair.Value->IsModified()) {
+      return true;
+    }
+  }
+  return false;
+}
+#else
 TOptional<bool> FCheckpointSourceControlProvider::IsAtLatestRevision() const {
   // Could be implemented by comparing local changelist number
   // to the head changelist. Not implemented yet.
@@ -445,6 +465,7 @@ TOptional<int> FCheckpointSourceControlProvider::GetNumLocalChanges() const {
   }
   return Count;
 }
+#endif
 
 void FCheckpointSourceControlProvider::Tick() {
   // Process completed async commands
