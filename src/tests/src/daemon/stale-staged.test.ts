@@ -78,7 +78,8 @@ async function manager() {
 }
 
 async function daemon() {
-  const { createCaller } = await import("../../../core/daemon/src/api/index.js");
+  const { createCaller } =
+    await import("../../../core/daemon/src/api/index.js");
   return createCaller({ manager: await manager() });
 }
 
@@ -116,186 +117,190 @@ async function refresh(
   );
 }
 
-describe("a full refresh drops stale staged paths", { timeout: 120_000 }, () => {
-  let testDb: TestDb;
-  let scene: Scene | undefined;
+describe(
+  "a full refresh drops stale staged paths",
+  { timeout: 120_000 },
+  () => {
+    let testDb: TestDb;
+    let scene: Scene | undefined;
 
-  beforeAll(async () => {
-    testDb = await createTestDb();
-    globalThis.__checkpointTestDb = testDb.client;
-  }, 120_000);
+    beforeAll(async () => {
+      testDb = await createTestDb();
+      globalThis.__checkpointTestDb = testDb.client;
+    }, 120_000);
 
-  afterAll(async () => {
-    await testDb.teardown();
-    delete globalThis.__checkpointTestDb;
-  });
-
-  beforeEach(async () => {
-    await testDb.reset();
-    resetStack();
-    scene = await makeScene(testDb.client);
-  });
-
-  afterEach(async () => {
-    closeAllStateStores();
-    await tearDownScene(scene);
-    scene = undefined;
-  });
-
-  it("a submitted file left staged is dropped, and its next change starts unstaged", async () => {
-    const { alice } = scene!;
-    await put(alice, "Script/Puzzle/Conductor.as", "v1\n");
-    await stageAndSubmit(alice, ["Script/Puzzle/Conductor.as"]);
-    await leaveStaged(alice, ["Script/Puzzle/Conductor.as"]);
-
-    await refresh(alice);
-    expect(await stagedSet(alice)).toEqual([]);
-
-    // The reported scenario: renaming it away shows the old path deleted.
-    await rm(fileIn(alice, "Script/Puzzle/Conductor.as"));
-    await put(alice, "Script/Puzzle/MageConductor.as", "v1\n");
-    expect(await refresh(alice)).toEqual({
-      "Script/Puzzle/Conductor.as": false,
-      "Script/Puzzle/MageConductor.as": false,
-    });
-  });
-
-  it("a tracked folder and a submitted untracked-folder row left staged are dropped", async () => {
-    const { alice } = scene!;
-    await put(alice, "Content/Study/a.uasset", "a\n");
-    await put(alice, "Content/Study/b.uasset", "b\n");
-    await stageAndSubmit(alice, ["Content/Study/a.uasset"]);
-    await leaveStaged(alice, ["Content", "Content/Study"]);
-
-    await refresh(alice);
-    expect(await stagedSet(alice)).toEqual([]);
-  });
-
-  it("a path that never existed is dropped", async () => {
-    const { alice } = scene!;
-    await leaveStaged(alice, ["nowhere/ghost.txt"]);
-
-    await refresh(alice);
-    expect(await stagedSet(alice)).toEqual([]);
-  });
-
-  it("a dropped path also leaves its numbered changelist", async () => {
-    const { alice } = scene!;
-    const d = await daemon();
-    await put(alice, "kept.txt", "kept\n");
-    await put(alice, "gone.txt", "gone\n");
-    await stageAndSubmit(alice, ["gone.txt"]);
-
-    const cl = await d.workspaces.pending.createChangelist({
-      ...ids(alice),
-      description: "numbered",
-    });
-    await d.workspaces.pending.stage({
-      ...ids(alice),
-      paths: ["kept.txt"],
-      changelistId: cl.id,
-    });
-    await leaveStaged(alice, ["gone.txt"]);
-    await assignToPendingChangelist(alice.root, ["gone.txt"], cl.id);
-
-    await refresh(alice);
-    expect(await stagedSet(alice)).toEqual(["kept.txt"]);
-    const state = await d.workspaces.pending.listChangelists(ids(alice));
-    expect(state.assignments).toEqual({ "kept.txt": cl.id });
-  });
-
-  it("staged edits, new files, and deletes are kept", async () => {
-    const { alice } = scene!;
-    const d = await daemon();
-    await put(alice, "edited.txt", "v1\n");
-    await put(alice, "deleted.txt", "v1\n");
-    await stageAndSubmit(alice, ["edited.txt", "deleted.txt"]);
-
-    await put(alice, "edited.txt", "v2\n");
-    await rm(fileIn(alice, "deleted.txt"));
-    await put(alice, "new.txt", "new\n");
-    await d.workspaces.pending.stage({
-      ...ids(alice),
-      paths: ["edited.txt", "deleted.txt", "new.txt"],
+    afterAll(async () => {
+      await testDb.teardown();
+      delete globalThis.__checkpointTestDb;
     });
 
-    expect(await refresh(alice)).toEqual({
-      "edited.txt": true,
-      "deleted.txt": true,
-      "new.txt": true,
-    });
-    expect(await stagedSet(alice)).toEqual([
-      "deleted.txt",
-      "edited.txt",
-      "new.txt",
-    ]);
-  });
-
-  it("a collapsed untracked folder and a file staged from inside it are kept", async () => {
-    const { alice } = scene!;
-    const d = await daemon();
-    await put(alice, "folder/a.txt", "a\n");
-    await put(alice, "other/inner.txt", "inner\n");
-    await put(alice, "other/rest.txt", "rest\n");
-    await d.workspaces.pending.stage({
-      ...ids(alice),
-      paths: ["folder", "other/inner.txt"],
+    beforeEach(async () => {
+      await testDb.reset();
+      resetStack();
+      scene = await makeScene(testDb.client);
     });
 
-    const flags = await refresh(alice);
-    expect(flags["folder"]).toBe(true);
-    expect(flags["other/inner.txt"]).toBe(true);
-    expect(await stagedSet(alice)).toEqual(["folder", "other/inner.txt"]);
-  });
-
-  it("a file staged from inside a collapsed folder is dropped once deleted, and the rest kept", async () => {
-    const { alice } = scene!;
-    const d = await daemon();
-    await put(alice, "other/inner.txt", "inner\n");
-    await put(alice, "other/rest.txt", "rest\n");
-    await d.workspaces.pending.stage({
-      ...ids(alice),
-      paths: ["other/inner.txt", "other/rest.txt"],
+    afterEach(async () => {
+      closeAllStateStores();
+      await tearDownScene(scene);
+      scene = undefined;
     });
-    await rm(fileIn(alice, "other/inner.txt"));
 
-    await refresh(alice);
-    expect(await stagedSet(alice)).toEqual(["other/rest.txt"]);
-  });
+    it("a submitted file left staged is dropped, and its next change starts unstaged", async () => {
+      const { alice } = scene!;
+      await put(alice, "Script/Puzzle/Conductor.as", "v1\n");
+      await stageAndSubmit(alice, ["Script/Puzzle/Conductor.as"]);
+      await leaveStaged(alice, ["Script/Puzzle/Conductor.as"]);
 
-  it("partially staged content is kept", async () => {
-    const { alice } = scene!;
-    const d = await daemon();
-    await put(alice, "partial.txt", "one\ntwo\n");
-    await stageAndSubmit(alice, ["partial.txt"]);
-    await put(alice, "partial.txt", "ONE\nTWO\n");
-    const staged = await d.workspaces.pending.stageContent({
-      ...ids(alice),
-      path: "partial.txt",
-      content: "ONE\ntwo\n",
+      await refresh(alice);
+      expect(await stagedSet(alice)).toEqual([]);
+
+      // The reported scenario: renaming it away shows the old path deleted.
+      await rm(fileIn(alice, "Script/Puzzle/Conductor.as"));
+      await put(alice, "Script/Puzzle/MageConductor.as", "v1\n");
+      expect(await refresh(alice)).toEqual({
+        "Script/Puzzle/Conductor.as": false,
+        "Script/Puzzle/MageConductor.as": false,
+      });
     });
-    expect(staged.partial).toBe(true);
 
-    await refresh(alice);
-    expect(await stagedSet(alice)).toEqual(["partial.txt"]);
-  });
+    it("a tracked folder and a submitted untracked-folder row left staged are dropped", async () => {
+      const { alice } = scene!;
+      await put(alice, "Content/Study/a.uasset", "a\n");
+      await put(alice, "Content/Study/b.uasset", "b\n");
+      await stageAndSubmit(alice, ["Content/Study/a.uasset"]);
+      await leaveStaged(alice, ["Content", "Content/Study"]);
 
-  it("nothing is dropped while a VCS operation runs, and it is dropped after", async () => {
-    const { alice } = scene!;
-    await put(alice, "done.txt", "v1\n");
-    await stageAndSubmit(alice, ["done.txt"]);
-    await leaveStaged(alice, ["done.txt"]);
+      await refresh(alice);
+      expect(await stagedSet(alice)).toEqual([]);
+    });
 
-    const m = await manager();
-    m.beginVcsOperation(alice.workspace.id);
-    try {
-      await refresh(alice, { duringVcs: true });
-      expect(await stagedSet(alice)).toEqual(["done.txt"]);
-    } finally {
-      await m.endVcsOperation(alice.workspace.id);
-    }
+    it("a path that never existed is dropped", async () => {
+      const { alice } = scene!;
+      await leaveStaged(alice, ["nowhere/ghost.txt"]);
 
-    await refresh(alice);
-    expect(await stagedSet(alice)).toEqual([]);
-  });
-});
+      await refresh(alice);
+      expect(await stagedSet(alice)).toEqual([]);
+    });
+
+    it("a dropped path also leaves its numbered changelist", async () => {
+      const { alice } = scene!;
+      const d = await daemon();
+      await put(alice, "kept.txt", "kept\n");
+      await put(alice, "gone.txt", "gone\n");
+      await stageAndSubmit(alice, ["gone.txt"]);
+
+      const cl = await d.workspaces.pending.createChangelist({
+        ...ids(alice),
+        description: "numbered",
+      });
+      await d.workspaces.pending.stage({
+        ...ids(alice),
+        paths: ["kept.txt"],
+        changelistId: cl.id,
+      });
+      await leaveStaged(alice, ["gone.txt"]);
+      await assignToPendingChangelist(alice.root, ["gone.txt"], cl.id);
+
+      await refresh(alice);
+      expect(await stagedSet(alice)).toEqual(["kept.txt"]);
+      const state = await d.workspaces.pending.listChangelists(ids(alice));
+      expect(state.assignments).toEqual({ "kept.txt": cl.id });
+    });
+
+    it("staged edits, new files, and deletes are kept", async () => {
+      const { alice } = scene!;
+      const d = await daemon();
+      await put(alice, "edited.txt", "v1\n");
+      await put(alice, "deleted.txt", "v1\n");
+      await stageAndSubmit(alice, ["edited.txt", "deleted.txt"]);
+
+      await put(alice, "edited.txt", "v2\n");
+      await rm(fileIn(alice, "deleted.txt"));
+      await put(alice, "new.txt", "new\n");
+      await d.workspaces.pending.stage({
+        ...ids(alice),
+        paths: ["edited.txt", "deleted.txt", "new.txt"],
+      });
+
+      expect(await refresh(alice)).toEqual({
+        "edited.txt": true,
+        "deleted.txt": true,
+        "new.txt": true,
+      });
+      expect(await stagedSet(alice)).toEqual([
+        "deleted.txt",
+        "edited.txt",
+        "new.txt",
+      ]);
+    });
+
+    it("a collapsed untracked folder and a file staged from inside it are kept", async () => {
+      const { alice } = scene!;
+      const d = await daemon();
+      await put(alice, "folder/a.txt", "a\n");
+      await put(alice, "other/inner.txt", "inner\n");
+      await put(alice, "other/rest.txt", "rest\n");
+      await d.workspaces.pending.stage({
+        ...ids(alice),
+        paths: ["folder", "other/inner.txt"],
+      });
+
+      const flags = await refresh(alice);
+      expect(flags["folder"]).toBe(true);
+      expect(flags["other/inner.txt"]).toBe(true);
+      expect(await stagedSet(alice)).toEqual(["folder", "other/inner.txt"]);
+    });
+
+    it("a file staged from inside a collapsed folder is dropped once deleted, and the rest kept", async () => {
+      const { alice } = scene!;
+      const d = await daemon();
+      await put(alice, "other/inner.txt", "inner\n");
+      await put(alice, "other/rest.txt", "rest\n");
+      await d.workspaces.pending.stage({
+        ...ids(alice),
+        paths: ["other/inner.txt", "other/rest.txt"],
+      });
+      await rm(fileIn(alice, "other/inner.txt"));
+
+      await refresh(alice);
+      expect(await stagedSet(alice)).toEqual(["other/rest.txt"]);
+    });
+
+    it("partially staged content is kept", async () => {
+      const { alice } = scene!;
+      const d = await daemon();
+      await put(alice, "partial.txt", "one\ntwo\n");
+      await stageAndSubmit(alice, ["partial.txt"]);
+      await put(alice, "partial.txt", "ONE\nTWO\n");
+      const staged = await d.workspaces.pending.stageContent({
+        ...ids(alice),
+        path: "partial.txt",
+        content: "ONE\ntwo\n",
+      });
+      expect(staged.partial).toBe(true);
+
+      await refresh(alice);
+      expect(await stagedSet(alice)).toEqual(["partial.txt"]);
+    });
+
+    it("nothing is dropped while a VCS operation runs, and it is dropped after", async () => {
+      const { alice } = scene!;
+      await put(alice, "done.txt", "v1\n");
+      await stageAndSubmit(alice, ["done.txt"]);
+      await leaveStaged(alice, ["done.txt"]);
+
+      const m = await manager();
+      m.beginVcsOperation(alice.workspace.id);
+      try {
+        await refresh(alice, { duringVcs: true });
+        expect(await stagedSet(alice)).toEqual(["done.txt"]);
+      } finally {
+        await m.endVcsOperation(alice.workspace.id);
+      }
+
+      await refresh(alice);
+      expect(await stagedSet(alice)).toEqual([]);
+    });
+  },
+);

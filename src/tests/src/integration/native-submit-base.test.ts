@@ -82,7 +82,11 @@ describe.skipIf(!enabled)("native submit: base changelist", () => {
     expect(second.changelistNumber).toBeNull();
 
     expect(await headChangelistNumber(ctx)).toBe(head);
-    const stored = await readCommitted(ctx, first.changelistNumber!, "shared.bin");
+    const stored = await readCommitted(
+      ctx,
+      first.changelistNumber!,
+      "shared.bin",
+    );
     expect(stored.equals(alices)).toBe(true);
 
     // Once Bob has taken Alice's version as his base, his edit goes in.
@@ -90,7 +94,11 @@ describe.skipIf(!enabled)("native submit: base changelist", () => {
       edit("shared.bin", first.changelistNumber!),
     ]);
     expect(retried.error).toBe(0);
-    const bobStored = await readCommitted(ctx, retried.changelistNumber!, "shared.bin");
+    const bobStored = await readCommitted(
+      ctx,
+      retried.changelistNumber!,
+      "shared.bin",
+    );
     expect(bobStored.equals(bobs)).toBe(true);
   });
 
@@ -113,7 +121,9 @@ describe.skipIf(!enabled)("native submit: base changelist", () => {
     const added = await nativeSubmit(ctx, alice, [edit("moving.bin", null)]);
     const base = added.changelistNumber!;
     await write(alice, "moving.bin", randomBytes(2048));
-    expect((await nativeSubmit(ctx, alice, [edit("moving.bin", base)])).error).toBe(0);
+    expect(
+      (await nativeSubmit(ctx, alice, [edit("moving.bin", base)])).error,
+    ).toBe(0);
     const head = await headChangelistNumber(ctx);
 
     await write(bob, "moving.bin", randomBytes(2048));
@@ -137,11 +147,17 @@ describe.skipIf(!enabled)("native submit: base changelist", () => {
     expect(updated.error).toBe(0);
     const head = await headChangelistNumber(ctx);
 
-    const outcome = await nativeSubmit(ctx, bob, [edit("doomed.bin", base, true)]);
+    const outcome = await nativeSubmit(ctx, bob, [
+      edit("doomed.bin", base, true),
+    ]);
     expect(outcome.error).toBe(409);
     expect(await headChangelistNumber(ctx)).toBe(head);
 
-    const stored = await readCommitted(ctx, updated.changelistNumber!, "doomed.bin");
+    const stored = await readCommitted(
+      ctx,
+      updated.changelistNumber!,
+      "doomed.bin",
+    );
     expect(stored.equals(changed)).toBe(true);
   });
 

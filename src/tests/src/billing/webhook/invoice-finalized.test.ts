@@ -1,14 +1,7 @@
 // `invoice.finalized` — when Stripe finalizes an invoice it may auto-apply
 // customer balance. We sync the balance back into our local cache.
 
-import {
-  describe,
-  it,
-  expect,
-  beforeAll,
-  afterAll,
-  beforeEach,
-} from "vitest";
+import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { setupWebhookEnv } from "../harness/webhook";
 import { buildSignedWebhookRequest } from "../harness/sign";
 import { makeOrg, makeStripeEvent } from "../harness/fixtures";

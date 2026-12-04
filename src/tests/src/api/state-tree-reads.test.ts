@@ -10,7 +10,12 @@
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createTestDb, type TestDb } from "../harness/db";
-import { makeOrg, makeRepo, makeUser, makeWorkspace } from "../harness/fixtures";
+import {
+  makeOrg,
+  makeRepo,
+  makeUser,
+  makeWorkspace,
+} from "../harness/fixtures";
 import { makeAppCaller } from "../harness/caller";
 import { getStateTreePaths, stateTreeFileCount } from "~/server/state-tree";
 
@@ -35,9 +40,17 @@ describe("state tree reads and writes through the routers", () => {
   beforeEach(async () => {
     await testDb.reset();
     const owner = await makeUser(testDb.client);
-    const org = await makeOrg(testDb.client, { ownerId: owner.id, ownerRole: "ADMIN" });
+    const org = await makeOrg(testDb.client, {
+      ownerId: owner.id,
+      ownerRole: "ADMIN",
+    });
     const repo = await makeRepo(testDb.client, org.id, owner.id);
-    const workspace = await makeWorkspace(testDb.client, repo.id, org.id, owner.id);
+    const workspace = await makeWorkspace(
+      testDb.client,
+      repo.id,
+      org.id,
+      owner.id,
+    );
     caller = await makeAppCaller({ asUser: owner });
     repoId = repo.id;
     workspaceId = workspace.id;
@@ -49,7 +62,10 @@ describe("state tree reads and writes through the routers", () => {
       repoId,
       versionIndex: "test.lvi",
       branchName: "main",
-      modifications: mods.map((m) => ({ path: m.path, delete: m.delete ?? false })),
+      modifications: mods.map((m) => ({
+        path: m.path,
+        delete: m.delete ?? false,
+      })),
       keepCheckedOut: false,
       workspaceId,
     });
@@ -64,11 +80,17 @@ describe("state tree reads and writes through the routers", () => {
     ).fileCount;
 
   it("records each changelist's file count from its parent's", async () => {
-    const a = await submit([{ path: "a.txt" }, { path: "d/b.txt" }, { path: "d/e/c.txt" }]);
+    const a = await submit([
+      { path: "a.txt" },
+      { path: "d/b.txt" },
+      { path: "d/e/c.txt" },
+    ]);
     // Fixture changelists predate the count; the first submit's parent is
     // counted from its tree once and the count carries on from there.
     const base = await stateTreeFileCount(testDb.client, repoId, a.number - 1);
-    expect(await stateTreeFileCount(testDb.client, repoId, a.number)).toBe(base + 3);
+    expect(await stateTreeFileCount(testDb.client, repoId, a.number)).toBe(
+      base + 3,
+    );
 
     // Re-submitting an existing path, deleting one, deleting a missing one,
     // adding and deleting the same path, and a path given twice.
@@ -83,20 +105,31 @@ describe("state tree reads and writes through the routers", () => {
     ]);
     const count = await recordedCount(b.number);
     expect(count).toBe(base + 3);
-    expect(count).toBe((await getStateTreePaths(testDb.client, repoId, b.number)).size);
+    expect(count).toBe(
+      (await getStateTreePaths(testDb.client, repoId, b.number)).size,
+    );
   });
 
   it("refuses a submit that would make a path both a file and a directory", async () => {
     await submit([{ path: "Content/Map" }]);
-    await expect(submit([{ path: "Content/Map/Actor.uasset" }])).rejects.toMatchObject({
+    await expect(
+      submit([{ path: "Content/Map/Actor.uasset" }]),
+    ).rejects.toMatchObject({
       code: "BAD_REQUEST",
     });
-    await expect(submit([{ path: "Content" }])).rejects.toMatchObject({ code: "BAD_REQUEST" });
-    await expect(submit([{ path: "x/y" }, { path: "x" }])).rejects.toMatchObject({
+    await expect(submit([{ path: "Content" }])).rejects.toMatchObject({
+      code: "BAD_REQUEST",
+    });
+    await expect(
+      submit([{ path: "x/y" }, { path: "x" }]),
+    ).rejects.toMatchObject({
       code: "BAD_REQUEST",
     });
     // Replacing the file with a directory in one submit is fine.
-    await submit([{ path: "Content/Map", delete: true }, { path: "Content/Map/Actor.uasset" }]);
+    await submit([
+      { path: "Content/Map", delete: true },
+      { path: "Content/Map/Actor.uasset" },
+    ]);
   });
 
   it("lists folders exactly as a scan of the whole state would", async () => {
@@ -112,28 +145,47 @@ describe("state tree reads and writes through the routers", () => {
     const cl = await submit(paths.map((path) => ({ path })));
     const state = await getStateTreePaths(testDb.client, repoId, cl.number);
 
-    for (const folder of ["", "Source", "Source/Game", "Source/Game/", "Content/Maps", "Nope"]) {
+    for (const folder of [
+      "",
+      "Source",
+      "Source/Game",
+      "Source/Game/",
+      "Content/Maps",
+      "Nope",
+    ]) {
       const result = await caller.file.listFolder({
         repoId,
         changelistNumber: cl.number,
         folderPath: folder,
       });
-      const prefix = folder === "" ? "" : folder.endsWith("/") ? folder : `${folder}/`;
+      const prefix =
+        folder === "" ? "" : folder.endsWith("/") ? folder : `${folder}/`;
       const expectedFiles = [...state]
-        .filter(([p]) => p.startsWith(prefix) && !p.slice(prefix.length).includes("/"))
-        .map(([p, lastCl]) => ({ name: p.slice(prefix.length), path: p, lastCl }))
+        .filter(
+          ([p]) =>
+            p.startsWith(prefix) && !p.slice(prefix.length).includes("/"),
+        )
+        .map(([p, lastCl]) => ({
+          name: p.slice(prefix.length),
+          path: p,
+          lastCl,
+        }))
         .sort((a, b) => a.name.localeCompare(b.name));
       const expectedFolders = [
         ...new Set(
           [...state.keys()]
-            .filter((p) => p.startsWith(prefix) && p.slice(prefix.length).includes("/"))
+            .filter(
+              (p) =>
+                p.startsWith(prefix) && p.slice(prefix.length).includes("/"),
+            )
             .map((p) => p.slice(prefix.length).split("/")[0]!),
         ),
       ].sort();
 
-      expect([...result.files].sort((a, b) => a.name.localeCompare(b.name)), folder).toEqual(
-        expectedFiles,
-      );
+      expect(
+        [...result.files].sort((a, b) => a.name.localeCompare(b.name)),
+        folder,
+      ).toEqual(expectedFiles);
       expect([...result.folders].sort(), folder).toEqual(expectedFolders);
       expect(result.totalFileCount).toBe(state.size);
     }

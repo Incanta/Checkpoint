@@ -20,12 +20,9 @@
 import { beforeEach, vi } from "vitest";
 
 declare global {
-  // eslint-disable-next-line no-var
   var __checkpointTestDb: import("@prisma/client").PrismaClient | undefined;
-  // eslint-disable-next-line no-var
-  var __checkpointEmailMocks:
-    | { sendEmail: import("vitest").Mock }
-    | undefined;
+
+  var __checkpointEmailMocks: { sendEmail: import("vitest").Mock } | undefined;
 }
 
 vi.mock("server-only", () => ({}));
@@ -102,8 +99,13 @@ vi.mock("~/server/auth/config", () => ({
     // "hashed:<password>" verifies against <password>.
     $context: Promise.resolve({
       password: {
-        verify: async ({ password, hash }: { password: string; hash: string }) =>
-          hash === `hashed:${password}`,
+        verify: async ({
+          password,
+          hash,
+        }: {
+          password: string;
+          hash: string;
+        }) => hash === `hashed:${password}`,
       },
     }),
   }),

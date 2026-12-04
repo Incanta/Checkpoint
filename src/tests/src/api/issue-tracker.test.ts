@@ -4,14 +4,7 @@
 // fetches are not exercised here (they need real credentials); the adapter
 // URL/tokenizer logic is covered by issue-refs.test.ts.
 
-import {
-  describe,
-  it,
-  expect,
-  beforeAll,
-  afterAll,
-  beforeEach,
-} from "vitest";
+import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { createTestDb, type TestDb } from "../harness/db";
 import { makeUser, makeOrg, makeRepo } from "../harness/fixtures";
 import { makeAppCaller } from "../harness/caller";

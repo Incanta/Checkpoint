@@ -34,10 +34,10 @@ const { copyPackageClosure, resolveStagedSymlinks, verifyBundleResolves } =
       stageDir: string;
       log?: (line: string) => void;
     }) => { relinked: number; materialised: number; dropped: number };
-    verifyBundleResolves: (opts: {
-      stageDir: string;
-      scanDirs: string[];
-    }) => { scanned: number; packages: number };
+    verifyBundleResolves: (opts: { stageDir: string; scanDirs: string[] }) => {
+      scanned: number;
+      packages: number;
+    };
   };
 
 const temporary: string[] = [];
@@ -69,7 +69,10 @@ function writePackage(
     path.join(dir, "package.json"),
     JSON.stringify({ name, version: "1.0.0", main: "index.js", ...pkg }),
   );
-  writeFile(path.join(dir, "index.js"), `module.exports = ${JSON.stringify(name)};\n`);
+  writeFile(
+    path.join(dir, "index.js"),
+    `module.exports = ${JSON.stringify(name)};\n`,
+  );
   return dir;
 }
 
@@ -244,7 +247,9 @@ describe("resolveStagedSymlinks", () => {
     const summary = resolveStagedSymlinks({ repoRoot, stageDir });
 
     expect(summary.dropped).toBe(1);
-    expect(fs.existsSync(path.join(stageDir, "node_modules/ghost"))).toBe(false);
+    expect(fs.existsSync(path.join(stageDir, "node_modules/ghost"))).toBe(
+      false,
+    );
   });
 
   it("leaves a link that already points inside the bundle alone", () => {
@@ -376,7 +381,9 @@ describe("verifyBundleResolves, following the dependency graph", () => {
 
   it("does not report an optional dependency that is absent", () => {
     const stageDir = stageWithCode(`import a from "a";\n`);
-    writePackage(stageDir, "a", { optionalDependencies: { "linux-only": "^1" } });
+    writePackage(stageDir, "a", {
+      optionalDependencies: { "linux-only": "^1" },
+    });
 
     expect(() => check(stageDir)).not.toThrow();
   });

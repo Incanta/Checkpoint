@@ -1,14 +1,7 @@
 // Tests for trial.ts — starting a free trial and reaping expired trials in
 // the daily check.
 
-import {
-  describe,
-  it,
-  expect,
-  beforeAll,
-  afterAll,
-  beforeEach,
-} from "vitest";
+import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { startTrial, checkTrialExpiry } from "~/server/billing/trial";
 import { createTestDb, type TestDb } from "../harness/db";
 import {

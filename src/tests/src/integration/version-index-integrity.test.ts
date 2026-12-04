@@ -95,9 +95,15 @@ describe.skipIf(!enabled)("version index: content addressed names", () => {
     const second = await submitFile("b.bin", randomBytes(4096));
     const third = await submitFile("c.bin", randomBytes(4096));
 
-    expect(new Set([first.indexName, second.indexName, third.indexName]).size).toBe(3);
+    expect(
+      new Set([first.indexName, second.indexName, third.indexName]).size,
+    ).toBe(3);
 
-    const firstAgain = await gatewayRequest(ctx, "GET", `versions/${first.indexName}`);
+    const firstAgain = await gatewayRequest(
+      ctx,
+      "GET",
+      `versions/${first.indexName}`,
+    );
     expect(firstAgain.body.equals(first.bytes)).toBe(true);
   });
 
@@ -145,7 +151,12 @@ describe.skipIf(!enabled)("version index: content addressed names", () => {
       const body = randomBytes(512);
       const wrongName = `${sha256(randomBytes(32))}.lvi`;
 
-      const put = await gatewayRequest(ctx, "PUT", `versions/${wrongName}`, body);
+      const put = await gatewayRequest(
+        ctx,
+        "PUT",
+        `versions/${wrongName}`,
+        body,
+      );
       expect(put.status).toBe(400);
 
       const head = await gatewayRequest(ctx, "HEAD", `versions/${wrongName}`);
@@ -172,7 +183,12 @@ describe.skipIf(!enabled)("version index: content addressed names", () => {
       `${"a".repeat(64)}.txt`,
       `${"a".repeat(64)}`,
     ])("refuses the name %s", async (name) => {
-      const put = await gatewayRequest(ctx, "PUT", `versions/${name}`, randomBytes(64));
+      const put = await gatewayRequest(
+        ctx,
+        "PUT",
+        `versions/${name}`,
+        randomBytes(64),
+      );
       expect(put.status).toBe(400);
 
       const head = await gatewayRequest(ctx, "HEAD", `versions/${name}`);
@@ -182,21 +198,39 @@ describe.skipIf(!enabled)("version index: content addressed names", () => {
     it("does not replace an index that is already stored", async () => {
       const cl = await submitFile("keep.bin", randomBytes(4096));
 
-      const put = await gatewayRequest(ctx, "PUT", `versions/${cl.indexName}`, randomBytes(cl.bytes.length));
+      const put = await gatewayRequest(
+        ctx,
+        "PUT",
+        `versions/${cl.indexName}`,
+        randomBytes(cl.bytes.length),
+      );
       // Reported as already there, which is what a retried upload needs.
       expect(put.status).toBe(200);
 
-      const after = await gatewayRequest(ctx, "GET", `versions/${cl.indexName}`);
+      const after = await gatewayRequest(
+        ctx,
+        "GET",
+        `versions/${cl.indexName}`,
+      );
       expect(after.body.equals(cl.bytes)).toBe(true);
     });
 
     it("accepts a repeat upload of the same index", async () => {
       const cl = await submitFile("again.bin", randomBytes(4096));
 
-      const put = await gatewayRequest(ctx, "PUT", `versions/${cl.indexName}`, cl.bytes);
+      const put = await gatewayRequest(
+        ctx,
+        "PUT",
+        `versions/${cl.indexName}`,
+        cl.bytes,
+      );
       expect(put.status).toBe(200);
 
-      const after = await gatewayRequest(ctx, "GET", `versions/${cl.indexName}`);
+      const after = await gatewayRequest(
+        ctx,
+        "GET",
+        `versions/${cl.indexName}`,
+      );
       expect(after.body.equals(cl.bytes)).toBe(true);
     });
 
@@ -204,7 +238,11 @@ describe.skipIf(!enabled)("version index: content addressed names", () => {
       const content = randomBytes(4096);
       const cl = await submitFile("nodelete.bin", content);
 
-      const del = await gatewayRequest(ctx, "DELETE", `versions/${cl.indexName}`);
+      const del = await gatewayRequest(
+        ctx,
+        "DELETE",
+        `versions/${cl.indexName}`,
+      );
       expect(del.status).toBe(403);
 
       const read = await readCommitted(ctx, cl.number, "nodelete.bin");
@@ -216,7 +254,9 @@ describe.skipIf(!enabled)("version index: content addressed names", () => {
     /** Reads through a proxy that serves `served` in place of the index. */
     async function readWithIndex(number: number, file: string, served: Buffer) {
       proxy = await startFaultProxy(ctx, (r) =>
-        r.path.includes("/versions/") && r.path.endsWith(".lvi") ? { respond: served } : "pass",
+        r.path.includes("/versions/") && r.path.endsWith(".lvi")
+          ? { respond: served }
+          : "pass",
       );
       return readCommitted(ctx, number, file, 20, {
         gatewayUrl: proxy.gatewayUrl,
@@ -236,7 +276,9 @@ describe.skipIf(!enabled)("version index: content addressed names", () => {
       const tampered = Buffer.from(cl.bytes);
       tampered[tampered.length - 1]! ^= 0x01;
 
-      await expect(readWithIndex(cl.number, "flipped.bin", tampered)).rejects.toThrow();
+      await expect(
+        readWithIndex(cl.number, "flipped.bin", tampered),
+      ).rejects.toThrow();
     });
 
     it("rejects another changelist's index served under this name", async () => {
@@ -246,7 +288,9 @@ describe.skipIf(!enabled)("version index: content addressed names", () => {
       const first = await submitFile("swap.bin", original);
       const second = await submitFile("swap.bin", randomBytes(4096));
 
-      await expect(readWithIndex(first.number, "swap.bin", second.bytes)).rejects.toThrow();
+      await expect(
+        readWithIndex(first.number, "swap.bin", second.bytes),
+      ).rejects.toThrow();
 
       await proxy?.close();
       proxy = undefined;
@@ -258,11 +302,17 @@ describe.skipIf(!enabled)("version index: content addressed names", () => {
       const cl = await submitFile("short.bin", randomBytes(4096));
 
       await expect(
-        readWithIndex(cl.number, "short.bin", cl.bytes.subarray(0, cl.bytes.length - 8)),
+        readWithIndex(
+          cl.number,
+          "short.bin",
+          cl.bytes.subarray(0, cl.bytes.length - 8),
+        ),
       ).rejects.toThrow();
 
       await proxy?.close();
-      await expect(readWithIndex(cl.number, "short.bin", Buffer.alloc(0))).rejects.toThrow();
+      await expect(
+        readWithIndex(cl.number, "short.bin", Buffer.alloc(0)),
+      ).rejects.toThrow();
     });
   });
 
@@ -273,7 +323,9 @@ describe.skipIf(!enabled)("version index: content addressed names", () => {
       const before = await headChangelistNumber(ctx);
 
       proxy = await startFaultProxy(ctx, (r) =>
-        r.method === "PUT" && r.path.includes("/versions/") ? "swallow" : "pass",
+        r.method === "PUT" && r.path.includes("/versions/")
+          ? "swallow"
+          : "pass",
       );
       const outcome = await nativeSubmit(ctx, ws, [add("ghost.bin")], "ghost", {
         gatewayUrl: proxy.gatewayUrl,

@@ -27,7 +27,8 @@ import {
   type LocalWorkspace,
 } from "./harness.js";
 
-const mapNameFor = (versionIndex: string) => versionIndex.replace(/\.lvi$/, ".lsi");
+const mapNameFor = (versionIndex: string) =>
+  versionIndex.replace(/\.lvi$/, ".lsi");
 
 describe.skipIf(!enabled)("block maps", () => {
   let ctx: IntegrationContext;
@@ -44,7 +45,11 @@ describe.skipIf(!enabled)("block maps", () => {
 
   async function blockMapOf(changelistNumber: number): Promise<Buffer | null> {
     const versionIndex = await versionIndexOf(ctx, changelistNumber);
-    const response = await gatewayRequest(ctx, "GET", `versions/${mapNameFor(versionIndex)}`);
+    const response = await gatewayRequest(
+      ctx,
+      "GET",
+      `versions/${mapNameFor(versionIndex)}`,
+    );
     return response.status === 200 ? response.body : null;
   }
 
@@ -67,11 +72,15 @@ describe.skipIf(!enabled)("block maps", () => {
     // uploaded, and the map must point at the earlier submit's blocks.
     const bytes = randomBytes(2 * 1024 * 1024);
     await write(ws, "dedup/original.bin", bytes);
-    const first = await nativeSubmit(ctx, ws, [{ path: "dedup/original.bin", delete: false }]);
+    const first = await nativeSubmit(ctx, ws, [
+      { path: "dedup/original.bin", delete: false },
+    ]);
     expect(first.error, first.step).toBe(0);
 
     await write(ws, "dedup/copy.bin", bytes);
-    const second = await nativeSubmit(ctx, ws, [{ path: "dedup/copy.bin", delete: false }]);
+    const second = await nativeSubmit(ctx, ws, [
+      { path: "dedup/copy.bin", delete: false },
+    ]);
     expect(second.error, second.step).toBe(0);
 
     expect(await blockMapOf(second.changelistNumber!)).not.toBeNull();
@@ -79,9 +88,13 @@ describe.skipIf(!enabled)("block maps", () => {
 
   it("refuses a submit whose block map does not cover its version, and records nothing", async () => {
     await write(ws, "forge/one.bin", randomBytes(1024 * 1024));
-    const one = await nativeSubmit(ctx, ws, [{ path: "forge/one.bin", delete: false }]);
+    const one = await nativeSubmit(ctx, ws, [
+      { path: "forge/one.bin", delete: false },
+    ]);
     await write(ws, "forge/two.bin", randomBytes(1024 * 1024));
-    const two = await nativeSubmit(ctx, ws, [{ path: "forge/two.bin", delete: false }]);
+    const two = await nativeSubmit(ctx, ws, [
+      { path: "forge/two.bin", delete: false },
+    ]);
     expect(one.error, one.step).toBe(0);
     expect(two.error, two.step).toBe(0);
 
@@ -105,7 +118,11 @@ describe.skipIf(!enabled)("block maps", () => {
         protocol: 3,
       }),
     );
-    form.append("blockMap", new Blob([new Uint8Array(mapOne!)]), "blockmap.lsi");
+    form.append(
+      "blockMap",
+      new Blob([new Uint8Array(mapOne!)]),
+      "blockmap.lsi",
+    );
     const response = await fetch(`${serverUrl.replace(/\/$/, "")}/submit`, {
       method: "POST",
       headers: { authorization: `Bearer ${token}` },
@@ -118,7 +135,10 @@ describe.skipIf(!enabled)("block maps", () => {
   });
 
   it("refuses a block map that is not a store index at all", async () => {
-    const versionIndex = await versionIndexOf(ctx, await headChangelistNumber(ctx));
+    const versionIndex = await versionIndexOf(
+      ctx,
+      await headChangelistNumber(ctx),
+    );
     const { serverUrl, token } = await storageToken(ctx, true);
     const form = new FormData();
     form.append(
@@ -134,7 +154,11 @@ describe.skipIf(!enabled)("block maps", () => {
         protocol: 3,
       }),
     );
-    form.append("blockMap", new Blob([new Uint8Array(randomBytes(64))]), "blockmap.lsi");
+    form.append(
+      "blockMap",
+      new Blob([new Uint8Array(randomBytes(64))]),
+      "blockmap.lsi",
+    );
     const response = await fetch(`${serverUrl.replace(/\/$/, "")}/submit`, {
       method: "POST",
       headers: { authorization: `Bearer ${token}` },

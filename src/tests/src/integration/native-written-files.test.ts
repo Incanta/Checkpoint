@@ -10,7 +10,14 @@
  *   workspace or names its .checkpoint directory (DL-03, DL-23).
  */
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -115,11 +122,7 @@ describe.skipIf(!enabled)("what the native layer writes", () => {
     return created;
   }
 
-  async function put(
-    s: Seat,
-    relativePath: string,
-    content: string | Buffer,
-  ) {
+  async function put(s: Seat, relativePath: string, content: string | Buffer) {
     const full = path.join(s.root, relativePath);
     await mkdir(path.dirname(full), { recursive: true });
     await writeFile(full, content);
@@ -209,7 +212,11 @@ describe.skipIf(!enabled)("what the native layer writes", () => {
     await put(alice, "second.txt", "only in the second changelist\n");
     const outcome = await nativeSubmit(
       ctx,
-      { root: alice.root, workspaceId: alice.workspace.id, cleanup: async () => {} },
+      {
+        root: alice.root,
+        workspaceId: alice.workspace.id,
+        cleanup: async () => {},
+      },
       [
         { path: "shared.bin", delete: false },
         { path: "second.txt", delete: false },

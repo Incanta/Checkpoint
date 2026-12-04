@@ -5,21 +5,9 @@
 // across branches and is its own ~200-line procedure; worth a dedicated
 // test file later if/when the merge logic changes.
 
-import {
-  describe,
-  it,
-  expect,
-  beforeAll,
-  afterAll,
-  beforeEach,
-} from "vitest";
+import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { createTestDb, type TestDb } from "../harness/db";
-import {
-  makeUser,
-  makeOrg,
-  makeRepo,
-  makeBranch,
-} from "../harness/fixtures";
+import { makeUser, makeOrg, makeRepo, makeBranch } from "../harness/fixtures";
 import { makeAppCaller } from "../harness/caller";
 
 interface World {

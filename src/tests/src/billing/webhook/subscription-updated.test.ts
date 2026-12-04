@@ -2,14 +2,7 @@
 // from Stripe and lift an org out of PAST_DUE/SUSPENDED when the
 // subscription is active again.
 
-import {
-  describe,
-  it,
-  expect,
-  beforeAll,
-  afterAll,
-  beforeEach,
-} from "vitest";
+import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { setupWebhookEnv } from "../harness/webhook";
 import { buildSignedWebhookRequest } from "../harness/sign";
 import { makeOrg, makeStripeEvent } from "../harness/fixtures";

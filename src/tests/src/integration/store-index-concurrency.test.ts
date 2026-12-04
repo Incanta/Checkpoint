@@ -82,9 +82,7 @@ describe.skipIf(!enabled)("dedup index: concurrent submits", () => {
 
   it("keeps every submit's blocks in the index when several land at once", async () => {
     const n = 6;
-    const contents = Array.from({ length: n }, () =>
-      randomBytes(300 * 1024),
-    );
+    const contents = Array.from({ length: n }, () => randomBytes(300 * 1024));
     const submitters = await Promise.all(
       contents.map(async (content, i) => {
         const ws = await workspace(`c${i}`);
@@ -124,7 +122,9 @@ describe.skipIf(!enabled)("dedup index: concurrent submits", () => {
   it("uploads blocks for content the repo has never seen (control)", async () => {
     // Guards the assertion above: a count of zero only means something if new
     // content produces a count above zero.
-    expect(await blockUploadsFor(randomBytes(300 * 1024), "fresh")).toBeGreaterThan(0);
+    expect(
+      await blockUploadsFor(randomBytes(300 * 1024), "fresh"),
+    ).toBeGreaterThan(0);
   });
 
   it("no longer writes a repo-wide store index, lock, or staging file", async () => {
@@ -155,12 +155,14 @@ describe.skipIf(!enabled)("dedup index: concurrent submits", () => {
       expect(outcome.error).toBe(0);
     }
     for (const [i, content] of contents.entries()) {
-      expect(await blockUploadsFor(content, `wavedup${i}`), `content ${i}`).toBe(0);
+      expect(
+        await blockUploadsFor(content, `wavedup${i}`),
+        `content ${i}`,
+      ).toBe(0);
     }
   }, 240_000);
 
   describe("gateway", () => {
-
     it.each([
       "store.lsi",
       "store.lsi.sync",
@@ -189,7 +191,11 @@ describe.skipIf(!enabled)("dedup index: concurrent submits", () => {
         { path: "after.bin", delete: false },
       ]);
       expect(outcome.error).toBe(0);
-      const read = await readCommitted(ctx, outcome.changelistNumber!, "after.bin");
+      const read = await readCommitted(
+        ctx,
+        outcome.changelistNumber!,
+        "after.bin",
+      );
       expect(read.equals(content)).toBe(true);
     });
   });

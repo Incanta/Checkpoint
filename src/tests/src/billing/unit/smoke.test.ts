@@ -40,7 +40,9 @@ describe("billing test harness smoke", () => {
       status: "TRIAL",
       stripeCustomerId: "cus_smoke",
     });
-    const row = await testDb.client.org.findUniqueOrThrow({ where: { id: o.id } });
+    const row = await testDb.client.org.findUniqueOrThrow({
+      where: { id: o.id },
+    });
     expect(row.subscriptionTier).toBe("PRO");
     expect(row.subscriptionStatus).toBe("TRIAL");
     expect(row.stripeCustomerId).toBe("cus_smoke");

@@ -284,10 +284,9 @@ describe("repo router", () => {
       // Name rewritten so the original is reusable.
       expect(row.name.startsWith(repo.name + "-deleted-")).toBe(true);
 
-      expect(vi.mocked(storageService.deleteRepoDirectory)).toHaveBeenCalledWith(
-        org.id,
-        repo.id,
-      );
+      expect(
+        vi.mocked(storageService.deleteRepoDirectory),
+      ).toHaveBeenCalledWith(org.id, repo.id);
     });
 
     it("non-admin cannot delete", async () => {

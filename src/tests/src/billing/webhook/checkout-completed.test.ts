@@ -3,14 +3,7 @@
 // one for the resubscribe path), attaches the user as ADMIN, and starts a
 // trial if requested.
 
-import {
-  describe,
-  it,
-  expect,
-  beforeAll,
-  afterAll,
-  beforeEach,
-} from "vitest";
+import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { setupWebhookEnv } from "../harness/webhook";
 import { buildSignedWebhookRequest } from "../harness/sign";
 import { makeStripeEvent, makeUser } from "../harness/fixtures";

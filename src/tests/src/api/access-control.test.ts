@@ -48,7 +48,8 @@ import { getSession } from "~/server/auth";
 // The license manager gate is read from a verified handshake at runtime;
 // tests flip it per case.
 vi.mock("~/server/license-utils", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("~/server/license-utils")>();
+  const actual =
+    await importOriginal<typeof import("~/server/license-utils")>();
   return { ...actual, isLicenseManager: vi.fn().mockReturnValue(false) };
 });
 
@@ -157,7 +158,9 @@ describe("access control", () => {
 
     it("control: updates your own profile", async () => {
       await asOutsider.user.updateUser({ id: outsider.id, name: "Renamed" });
-      const row = await db.user.findUniqueOrThrow({ where: { id: outsider.id } });
+      const row = await db.user.findUniqueOrThrow({
+        where: { id: outsider.id },
+      });
       expect(row.name).toBe("Renamed");
     });
 
@@ -166,7 +169,9 @@ describe("access control", () => {
         id: outsider.id,
         checkpointAdmin: true,
       } as unknown as { id: string });
-      const row = await db.user.findUniqueOrThrow({ where: { id: outsider.id } });
+      const row = await db.user.findUniqueOrThrow({
+        where: { id: outsider.id },
+      });
       expect(row.checkpointAdmin).toBe(false);
     });
   });
@@ -220,9 +225,9 @@ describe("access control", () => {
           }),
         ),
       ).toBe("FORBIDDEN");
-      expect(
-        await codeOf(asOwnerB.org.getDeleteStats({ id: orgA.id })),
-      ).toBe("FORBIDDEN");
+      expect(await codeOf(asOwnerB.org.getDeleteStats({ id: orgA.id }))).toBe(
+        "FORBIDDEN",
+      );
     });
 
     it("control: updateOrg cannot mass-assign billing fields", async () => {
@@ -652,9 +657,9 @@ describe("access control", () => {
 
   describe("issues and notifications", () => {
     it("finding: issue.countOpen needs read access", async () => {
-      expect(await codeOf(asOutsider.issue.countOpen({ repoId: repoA.id }))).toBe(
-        "FORBIDDEN",
-      );
+      expect(
+        await codeOf(asOutsider.issue.countOpen({ repoId: repoA.id })),
+      ).toBe("FORBIDDEN");
       expect(await asReader.issue.countOpen({ repoId: repoA.id })).toBe(0);
     });
 
@@ -673,7 +678,10 @@ describe("access control", () => {
         ),
       ).toBe("NOT_FOUND");
 
-      const issue = await asWriter.issue.create({ repoId: repoA.id, title: "t" });
+      const issue = await asWriter.issue.create({
+        repoId: repoA.id,
+        title: "t",
+      });
       expect(
         await codeOf(
           asWriter.issue.addLabelToIssue({
@@ -695,10 +703,16 @@ describe("access control", () => {
         ),
       ).toBe("BAD_REQUEST");
 
-      const issue = await asWriter.issue.create({ repoId: repoA.id, title: "t" });
+      const issue = await asWriter.issue.create({
+        repoId: repoA.id,
+        title: "t",
+      });
       expect(
         await codeOf(
-          asWriter.issue.addAssignee({ issueId: issue.id, userId: outsider.id }),
+          asWriter.issue.addAssignee({
+            issueId: issue.id,
+            userId: outsider.id,
+          }),
         ),
       ).toBe("BAD_REQUEST");
       expect(
@@ -706,7 +720,10 @@ describe("access control", () => {
       ).toBe(0);
 
       // A member who can read is fine.
-      await asWriter.issue.addAssignee({ issueId: issue.id, userId: reader.id });
+      await asWriter.issue.addAssignee({
+        issueId: issue.id,
+        userId: reader.id,
+      });
     });
 
     it("finding: notifications reach only subscribers who can still read the repo", async () => {
@@ -730,7 +747,9 @@ describe("access control", () => {
       // A member, an outsider subscribed somehow, and a member since removed.
       const removed = await makeUser(db);
       for (const userId of [reader.id, outsider.id, removed.id]) {
-        await db.issueSubscription.create({ data: { issueId: issue.id, userId } });
+        await db.issueSubscription.create({
+          data: { issueId: issue.id, userId },
+        });
         await db.mergeRequestSubscription.create({
           data: { mergeRequestId: mr.id, userId },
         });
@@ -897,16 +916,18 @@ describe("access control", () => {
     });
 
     it("finding: a device code stops working once its pairing window has passed", async () => {
-      const { id } = await makeApiToken(db, writer.id, { deviceCode: "OLD123" });
+      const { id } = await makeApiToken(db, writer.id, {
+        deviceCode: "OLD123",
+      });
       await db.apiToken.update({
         where: { id },
         data: { createdAt: new Date(Date.now() - 11 * 60 * 1000) },
       });
 
       const anon = await makeAppCaller();
-      expect(
-        await codeOf(anon.apiToken.getApiToken({ code: "OLD123" })),
-      ).toBe("NOT_FOUND");
+      expect(await codeOf(anon.apiToken.getApiToken({ code: "OLD123" }))).toBe(
+        "NOT_FOUND",
+      );
     });
 
     it("control: a device code works once, within its window", async () => {
@@ -917,9 +938,9 @@ describe("access control", () => {
 
       const first = await anon.apiToken.getApiToken({ code: "NEW123" });
       expect(first.apiToken).toBe(token);
-      expect(
-        await codeOf(anon.apiToken.getApiToken({ code: "NEW123" })),
-      ).toBe("NOT_FOUND");
+      expect(await codeOf(anon.apiToken.getApiToken({ code: "NEW123" }))).toBe(
+        "NOT_FOUND",
+      );
     });
   });
 

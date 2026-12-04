@@ -37,7 +37,8 @@ interface Seat {
   root: string;
 }
 
-const digest = (b: Buffer | string) => createHash("sha256").update(b).digest("hex");
+const digest = (b: Buffer | string) =>
+  createHash("sha256").update(b).digest("hex");
 
 describe.skipIf(!enabled)("single-pass pull", () => {
   let ctx: IntegrationContext;
@@ -58,11 +59,15 @@ describe.skipIf(!enabled)("single-pass pull", () => {
   afterAll(async () => {
     vi.restoreAllMocks();
     closeAllStateStores();
-    await Promise.all(seats.map((s) => rm(s.root, { recursive: true, force: true })));
+    await Promise.all(
+      seats.map((s) => rm(s.root, { recursive: true, force: true })),
+    );
   });
 
   async function seat(name: string): Promise<Seat> {
-    const root = (await mkdtemp(path.join(tmpdir(), `chk-sp-${name}-`))).replace(/\\/g, "/");
+    const root = (
+      await mkdtemp(path.join(tmpdir(), `chk-sp-${name}-`))
+    ).replace(/\\/g, "/");
     const row = await ctx.client.workspace.create.mutate({
       name: `${name}-${path.basename(root)}`,
       repoId: ctx.repoId,
@@ -93,11 +98,15 @@ describe.skipIf(!enabled)("single-pass pull", () => {
       s.workspace,
       ctx.orgId,
       "single-pass",
-      Object.entries(mods).map(([p, kind]) => ({ path: p, delete: kind === "delete" })),
+      Object.entries(mods).map(([p, kind]) => ({
+        path: p,
+        delete: kind === "delete",
+      })),
       s.workspace.id,
     );
 
-  const lastTiming = () => JSON.parse(timings[timings.length - 1]!.replace("[pull-timing] ", ""));
+  const lastTiming = () =>
+    JSON.parse(timings[timings.length - 1]!.replace("[pull-timing] ", ""));
   const unique = (stem: string) => `${stem}-${++counter}`;
 
   it("handles a path deleted and later added back, from every starting point", async () => {
@@ -146,10 +155,14 @@ describe.skipIf(!enabled)("single-pass pull", () => {
     const carol = await seat("carol");
     await pull(carol.workspace, ctx.orgId, cl1);
     await pull(carol.workspace, ctx.orgId, cl3);
-    expect(await readFile(path.join(carol.root, p), "utf8")).toBe("v3 back again\n");
+    expect(await readFile(path.join(carol.root, p), "utf8")).toBe(
+      "v3 back again\n",
+    );
     await pull(carol.workspace, ctx.orgId, cl1);
     expect(await readFile(path.join(carol.root, p), "utf8")).toBe("v1\n");
-    expect((await getWorkspaceState(carol.root)).files[p]?.changelist).toBe(cl1);
+    expect((await getWorkspaceState(carol.root)).files[p]?.changelist).toBe(
+      cl1,
+    );
   });
 
   it("writes a long history in one native pass, each file from its own changelist", async () => {
@@ -175,7 +188,9 @@ describe.skipIf(!enabled)("single-pass pull", () => {
     expect(timing.nativePasses).toBe(1);
     expect(timing.stale).toBe(0);
     for (const [p, bytes] of expected) {
-      expect(digest(await readFile(path.join(bob.root, p))), p).toBe(digest(bytes));
+      expect(digest(await readFile(path.join(bob.root, p))), p).toBe(
+        digest(bytes),
+      );
     }
   });
 
@@ -194,7 +209,9 @@ describe.skipIf(!enabled)("single-pass pull", () => {
     await send(alice, { [q]: "write" });
 
     await pull(bob.workspace, ctx.orgId, null);
-    expect(await readFile(path.join(bob.root, p), "utf8")).toBe("base\nbob's local edit\n");
+    expect(await readFile(path.join(bob.root, p), "utf8")).toBe(
+      "base\nbob's local edit\n",
+    );
     expect(await readFile(path.join(bob.root, q), "utf8")).toBe("x\n");
   });
 
@@ -203,15 +220,27 @@ describe.skipIf(!enabled)("single-pass pull", () => {
     const dir = unique("filtered");
     await put(alice, `${dir}/Source/a.cpp`, "a\n");
     await put(alice, `${dir}/Content/b.uasset`, randomBytes(5000));
-    await send(alice, { [`${dir}/Source/a.cpp`]: "write", [`${dir}/Content/b.uasset`]: "write" });
+    await send(alice, {
+      [`${dir}/Source/a.cpp`]: "write",
+      [`${dir}/Content/b.uasset`]: "write",
+    });
 
     const bob = await seat("bob4");
-    await pull(bob.workspace, ctx.orgId, null, null, undefined, undefined, undefined, async () => [
-      `${dir}/Source/`,
-    ]);
+    await pull(
+      bob.workspace,
+      ctx.orgId,
+      null,
+      null,
+      undefined,
+      undefined,
+      undefined,
+      async () => [`${dir}/Source/`],
+    );
     const state = await getWorkspaceState(bob.root);
     expect(existsSync(path.join(bob.root, dir, "Source", "a.cpp"))).toBe(true);
-    expect(existsSync(path.join(bob.root, dir, "Content", "b.uasset"))).toBe(false);
+    expect(existsSync(path.join(bob.root, dir, "Content", "b.uasset"))).toBe(
+      false,
+    );
     expect(state.files[`${dir}/Source/a.cpp`]).toBeDefined();
     expect(state.files[`${dir}/Content/b.uasset`]).toBeUndefined();
   });

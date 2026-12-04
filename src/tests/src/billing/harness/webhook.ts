@@ -20,20 +20,13 @@
 
 import type { NextRequest } from "next/server";
 import { createTestDb, type TestDb } from "./db";
-import {
-  enableLicenseManager,
-  setStripeClient,
-  resetGates,
-} from "./gates";
+import { enableLicenseManager, setStripeClient, resetGates } from "./gates";
 import { createStripeMock, type MockStripe } from "./stripe-mock";
 
 declare global {
-  // eslint-disable-next-line no-var
   var __checkpointTestDb: import("@prisma/client").PrismaClient | undefined;
-  // eslint-disable-next-line no-var
-  var __checkpointEmailMocks:
-    | { sendEmail: import("vitest").Mock }
-    | undefined;
+
+  var __checkpointEmailMocks: { sendEmail: import("vitest").Mock } | undefined;
 }
 
 /** Returns the shared sendEmail mock (set up by vitest-setup). */

@@ -2,14 +2,7 @@
 // PAID, extract minimum-due into credits, and restore an org from PAST_DUE
 // to ACTIVE once all invoices are settled.
 
-import {
-  describe,
-  it,
-  expect,
-  beforeAll,
-  afterAll,
-  beforeEach,
-} from "vitest";
+import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { setupWebhookEnv } from "../harness/webhook";
 import { buildSignedWebhookRequest } from "../harness/sign";
 import { makeOrg, makeInvoice, makeStripeEvent } from "../harness/fixtures";
@@ -224,7 +217,10 @@ describe("webhook: invoice.paid", () => {
         customer: "cus_minimum_due",
         lines: {
           data: [
-            { amount: 1000, pricing: { price_details: { price: "price_other" } } },
+            {
+              amount: 1000,
+              pricing: { price_details: { price: "price_other" } },
+            },
             {
               amount: 300,
               pricing: { price_details: { price: "price_cloud_minimum_due" } },

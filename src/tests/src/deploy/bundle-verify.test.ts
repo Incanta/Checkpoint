@@ -30,36 +30,35 @@ const {
   resolveCommand,
   configuredEnv,
 } = require("../../../../docker/runtime/bootstrap.js") as {
-    checkBundle: (
-      manifest: Record<string, unknown>,
-      archiveSha256: string,
-      context: { component: string; runtimeAbi: string; dbProvider: string },
-    ) => Promise<unknown>;
-    assetName: (version: string) => string;
-    manifestUrl: () => string;
-    releaseAssetUrl: (tag: string, asset: string) => string;
-    resolveCommand: (
-      dir: string,
-      command: string[],
-    ) => { file: string; args: string[] };
-    configuredEnv: (
-      dir: string,
-      configDir: string | null,
-    ) => Promise<Record<string, string>>;
-  };
-
-const { signManifest, verifySidecar } = require(
-  "../../../../scripts/bundle/signing.js",
-) as {
-  signManifest: (
-    manifest: unknown,
-    privateKeyB64: string,
-  ) => { manifest: string; signature: string };
-  verifySidecar: (
-    sidecar: unknown,
-    publicKey: crypto.KeyObject,
-  ) => Promise<Record<string, unknown>>;
+  checkBundle: (
+    manifest: Record<string, unknown>,
+    archiveSha256: string,
+    context: { component: string; runtimeAbi: string; dbProvider: string },
+  ) => Promise<unknown>;
+  assetName: (version: string) => string;
+  manifestUrl: () => string;
+  releaseAssetUrl: (tag: string, asset: string) => string;
+  resolveCommand: (
+    dir: string,
+    command: string[],
+  ) => { file: string; args: string[] };
+  configuredEnv: (
+    dir: string,
+    configDir: string | null,
+  ) => Promise<Record<string, string>>;
 };
+
+const { signManifest, verifySidecar } =
+  require("../../../../scripts/bundle/signing.js") as {
+    signManifest: (
+      manifest: unknown,
+      privateKeyB64: string,
+    ) => { manifest: string; signature: string };
+    verifySidecar: (
+      sidecar: unknown,
+      publicKey: crypto.KeyObject,
+    ) => Promise<Record<string, unknown>>;
+  };
 
 const ABI = "node24-debian12-openssl3";
 
@@ -158,11 +157,13 @@ describe("bundle signatures", () => {
     const attacker = crypto.generateKeyPairSync("ed25519");
     const sidecar = signManifest(
       manifestFor(),
-      attacker.privateKey.export({ type: "pkcs8", format: "der" }).toString(
-        "base64",
-      ),
+      attacker.privateKey
+        .export({ type: "pkcs8", format: "der" })
+        .toString("base64"),
     );
-    await expect(verifySidecar(sidecar, publicKey)).rejects.toThrow(/not valid/);
+    await expect(verifySidecar(sidecar, publicKey)).rejects.toThrow(
+      /not valid/,
+    );
   });
 
   it("rejects a sidecar with no signature at all", async () => {
@@ -291,8 +292,8 @@ describe("configuredEnv", () => {
 
   it("degrades to an empty map when the bundle carries no @incanta/config", async () => {
     const empty = fs.mkdtempSync(path.join(os.tmpdir(), "cp-noconfig-"));
-    await expect(configuredEnv(empty, path.join(empty, "config"))).resolves.toEqual(
-      {},
-    );
+    await expect(
+      configuredEnv(empty, path.join(empty, "config")),
+    ).resolves.toEqual({});
   });
 });

@@ -35,14 +35,20 @@ interface MakeCallerOpts {
   headers?: Headers;
 }
 
-function buildSession(
-  user: NonNullable<MakeCallerOpts["asUser"]>,
-): { user: { id: string; name?: string | null; email?: string | null; image?: string | null }; expires: string } {
+function buildSession(user: NonNullable<MakeCallerOpts["asUser"]>): {
+  user: {
+    id: string;
+    name?: string | null;
+    email?: string | null;
+    image?: string | null;
+  };
+  expires: string;
+} {
   return {
     user: {
       id: user.id,
-      name: "name" in user ? (user as TestUser).name ?? null : null,
-      email: "email" in user ? user.email ?? null : null,
+      name: "name" in user ? ((user as TestUser).name ?? null) : null,
+      email: "email" in user ? (user.email ?? null) : null,
       image: null,
     },
     // Far-future — procedures don't enforce expiry on the typed session
@@ -58,8 +64,7 @@ function buildSession(
  */
 export async function makeAppCaller(opts: MakeCallerOpts = {}) {
   const db =
-    opts.db ??
-    (globalThis.__checkpointTestDb as PrismaClient | undefined);
+    opts.db ?? (globalThis.__checkpointTestDb as PrismaClient | undefined);
   if (!db) {
     throw new Error(
       "No PrismaClient available — call createTestDb() in beforeAll first.",

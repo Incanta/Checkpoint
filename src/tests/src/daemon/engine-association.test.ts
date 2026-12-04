@@ -31,7 +31,11 @@ vi.mock("child_process", async (importOriginal) => {
       if (args[1] === "HKCU\\Software\\Epic Games\\Unreal Engine\\Builds") {
         cb(null, { stdout: reg.builds, stderr: "" });
       } else {
-        cb(new Error("ERROR: The system was unable to find the specified registry key or value."));
+        cb(
+          new Error(
+            "ERROR: The system was unable to find the specified registry key or value.",
+          ),
+        );
       }
     },
   };
@@ -155,34 +159,45 @@ describe("resolveEngine with a registered association", () => {
 
   const supported = ["win32", "linux", "darwin"].includes(process.platform);
 
-  it.runIf(supported)("finds an engine registered under a name the team chose", async () => {
-    await register("StudioEngine");
-    expect(await resolve("StudioEngine")).toEqual({
-      kind: "registered",
-      engineDir,
-      association: "StudioEngine",
-      version: "5.6",
-    });
-    // UE compares identifiers without case.
-    expect((await resolve("studioengine"))?.engineDir).toBe(engineDir);
-  });
+  it.runIf(supported)(
+    "finds an engine registered under a name the team chose",
+    async () => {
+      await register("StudioEngine");
+      expect(await resolve("StudioEngine")).toEqual({
+        kind: "registered",
+        engineDir,
+        association: "StudioEngine",
+        version: "5.6",
+      });
+      // UE compares identifiers without case.
+      expect((await resolve("studioengine"))?.engineDir).toBe(engineDir);
+    },
+  );
 
   it.runIf(supported)("finds a GUID with or without braces", async () => {
     await register(`{${GUID}}`);
     expect((await resolve(GUID))?.engineDir).toBe(engineDir);
-    expect((await resolve(`{${GUID.toLowerCase()}}`))?.engineDir).toBe(engineDir);
+    expect((await resolve(`{${GUID.toLowerCase()}}`))?.engineDir).toBe(
+      engineDir,
+    );
   });
 
-  it.runIf(supported)("finds nothing for a name that is not registered", async () => {
-    await register("StudioEngine");
-    expect(await resolve("OtherEngine")).toBeNull();
-  });
+  it.runIf(supported)(
+    "finds nothing for a name that is not registered",
+    async () => {
+      await register("StudioEngine");
+      expect(await resolve("OtherEngine")).toBeNull();
+    },
+  );
 
-  it.runIf(supported)("finds nothing when the registered folder is gone", async () => {
-    await register("StudioEngine");
-    await rm(engineDir, { recursive: true, force: true });
-    expect(await resolve("StudioEngine")).toBeNull();
-  });
+  it.runIf(supported)(
+    "finds nothing when the registered folder is gone",
+    async () => {
+      await register("StudioEngine");
+      await rm(engineDir, { recursive: true, force: true });
+      expect(await resolve("StudioEngine")).toBeNull();
+    },
+  );
 
   it.runIf(process.platform === "win32")(
     "never hands the association to a shell",

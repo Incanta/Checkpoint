@@ -247,7 +247,11 @@ describe("Team Sync linked repos", { timeout: 120_000 }, () => {
     await link(s.bobGame, "follow-pin");
 
     const first = only(await syncLatest(s.bobGame));
-    expect(first).toMatchObject({ status: "synced", pin: s.engineV1, fromChangelist: 0 });
+    expect(first).toMatchObject({
+      status: "synced",
+      pin: s.engineV1,
+      fromChangelist: 0,
+    });
     expect(await read(s.bobEngine, "Engine/Build/Build.version")).toBe("v1\n");
     expect(await clOf(s.bobEngine)).toBe(s.engineV1);
     expect(await read(s.bobGame, "Source/game.cpp")).toContain("int main");
@@ -283,7 +287,10 @@ describe("Team Sync linked repos", { timeout: 120_000 }, () => {
     const report = await daemon.workspaces.teamSync.getLinkedRepos(
       seatIds(s.bobGame),
     );
-    expect(report.links[0]).toMatchObject({ status: "out-of-date", mode: "follow-pin" });
+    expect(report.links[0]).toMatchObject({
+      status: "out-of-date",
+      mode: "follow-pin",
+    });
 
     expect(only(await syncLatest(s.bobGame)).status).toBe("synced");
     expect(await clOf(s.bobEngine)).toBe(s.engineV1);
@@ -380,14 +387,16 @@ describe("Team Sync linked repos", { timeout: 120_000 }, () => {
     pins.set(s.gameRepoId, s.engineV1);
     await link(s.bobGame, "follow-pin");
 
-    await expect(syncLatest(s.bobGame)).rejects.toThrow(/needs confirmation.*ahead of the pin/s);
+    await expect(syncLatest(s.bobGame)).rejects.toThrow(
+      /needs confirmation.*ahead of the pin/s,
+    );
     expect(await clOf(s.bobGame)).toBe(0);
     expect(exists(s.bobGame, "Source/game.cpp")).toBe(false);
     expect(await clOf(s.bobEngine)).toBe(s.engineV2);
 
-    expect(only(await syncLatest(s.bobGame, { confirmLinks: ["ue5"] })).status).toBe(
-      "synced",
-    );
+    expect(
+      only(await syncLatest(s.bobGame, { confirmLinks: ["ue5"] })).status,
+    ).toBe("synced");
     expect(await clOf(s.bobEngine)).toBe(s.engineV1);
     expect(await read(s.bobEngine, "Engine/Build/Build.version")).toBe("v1\n");
   });
@@ -457,8 +466,8 @@ describe("Team Sync linked repos", { timeout: 120_000 }, () => {
 
     await syncLatest(s.bobGame, { confirmLinks: ["UE5"] });
     expect(await clOf(s.bobEngine)).toBe(s.engineV2);
-    const holder = (await getWorkspaceState(s.bobEngine.root, "sqlite")).teamSync
-      ?.linkHolder;
+    const holder = (await getWorkspaceState(s.bobEngine.root, "sqlite"))
+      .teamSync?.linkHolder;
     expect(holder?.workspaceId).toBe(s.bobGame.workspace.id);
 
     // Game2 now finds the engine held by Game at another pin, and asks.
@@ -508,7 +517,9 @@ describe("Team Sync linked repos", { timeout: 120_000 }, () => {
     pins.set(s.gameRepoId, s.engineV1);
     await link(s.bobGame, "follow-pin");
 
-    const result = (await syncLatest(s.bobGame, { skipLinks: true })) as PullResult;
+    const result = (await syncLatest(s.bobGame, {
+      skipLinks: true,
+    })) as PullResult;
     expect(result.linkedRepos).toBeUndefined();
     expect(await clOf(s.bobEngine)).toBe(0);
     expect(await read(s.bobGame, "Source/game.cpp")).toContain("int main");
@@ -576,7 +587,10 @@ describe("Team Sync linked repos", { timeout: 120_000 }, () => {
     it("sets a link to a workspace of the linked repo, and refuses others", async () => {
       await setTeamSync(s.bobGame, {});
       const daemon = await daemonApi();
-      const set = (linkedWorkspaceId: string | null, mode = "follow-pin" as const) =>
+      const set = (
+        linkedWorkspaceId: string | null,
+        mode = "follow-pin" as const,
+      ) =>
         daemon.workspaces.teamSync.setLinkedWorkspace({
           ...seatIds(s.bobGame),
           repo: "UE5",
@@ -584,8 +598,12 @@ describe("Team Sync linked repos", { timeout: 120_000 }, () => {
           linkedWorkspaceId,
         });
 
-      await expect(set(s.bobGame2.workspace.id)).rejects.toThrow(/holds Game2, not UE5/);
-      await expect(set(s.bobGame.workspace.id)).rejects.toThrow(/linked to itself/);
+      await expect(set(s.bobGame2.workspace.id)).rejects.toThrow(
+        /holds Game2, not UE5/,
+      );
+      await expect(set(s.bobGame.workspace.id)).rejects.toThrow(
+        /linked to itself/,
+      );
       await expect(set("gone")).rejects.toThrow(/not registered/);
 
       const saved = await set(s.bobEngine.workspace.id);
@@ -597,7 +615,9 @@ describe("Team Sync linked repos", { timeout: 120_000 }, () => {
         ...seatIds(s.bobGame),
         repo: "ue5",
       });
-      const settings = await daemon.workspaces.teamSync.getSettings(seatIds(s.bobGame));
+      const settings = await daemon.workspaces.teamSync.getSettings(
+        seatIds(s.bobGame),
+      );
       expect(settings.linkedWorkspaces).toEqual({});
     });
 
@@ -803,10 +823,15 @@ describe("Team Sync linked repos", { timeout: 120_000 }, () => {
 
     it("carries the links in the failed job's result for clients", async () => {
       const error = await syncLatest(s.bobGame).catch((e: unknown) => e);
-      const links = (error as { jobResult?: { requiredLinks?: LinkSyncResult[] } })
-        .jobResult?.requiredLinks;
+      const links = (
+        error as { jobResult?: { requiredLinks?: LinkSyncResult[] } }
+      ).jobResult?.requiredLinks;
       expect(links).toEqual([
-        expect.objectContaining({ repo: "UE5", status: "not-set-up", required: true }),
+        expect.objectContaining({
+          repo: "UE5",
+          status: "not-set-up",
+          required: true,
+        }),
       ]);
     });
 
@@ -816,7 +841,9 @@ describe("Team Sync linked repos", { timeout: 120_000 }, () => {
         status: "synced",
         required: true,
       });
-      expect(await read(s.bobEngine, "Engine/Build/Build.version")).toBe("v1\n");
+      expect(await read(s.bobEngine, "Engine/Build/Build.version")).toBe(
+        "v1\n",
+      );
     });
 
     it("follows the pin even when the workspace chose to ignore it", async () => {
@@ -877,10 +904,17 @@ describe("Team Sync linked repos", { timeout: 120_000 }, () => {
 
     it("creates the linked workspace under the root and syncs it to the pin", async () => {
       const first = only(await syncLatest(s.bobGame));
-      expect(first).toMatchObject({ status: "synced", created: true, required: true });
+      expect(first).toMatchObject({
+        status: "synced",
+        created: true,
+        required: true,
+      });
       const engineDir = path.join(root, "UE5");
       expect(
-        await readFile(path.join(engineDir, "Engine/Build/Build.version"), "utf8"),
+        await readFile(
+          path.join(engineDir, "Engine/Build/Build.version"),
+          "utf8",
+        ),
       ).toBe("v1\n");
       expect(await read(s.bobGame, "Source/game.cpp")).toContain("int main");
 
@@ -892,9 +926,14 @@ describe("Team Sync linked repos", { timeout: 120_000 }, () => {
       await settle();
       // The next sync finds it there and moves it with the pin.
       pins.set(s.gameRepoId, s.engineV2);
-      expect(only(await syncLatest(s.bobGame))).toMatchObject({ status: "synced" });
+      expect(only(await syncLatest(s.bobGame))).toMatchObject({
+        status: "synced",
+      });
       expect(
-        await readFile(path.join(engineDir, "Engine/Build/Build.version"), "utf8"),
+        await readFile(
+          path.join(engineDir, "Engine/Build/Build.version"),
+          "utf8",
+        ),
       ).toBe("v2\n");
     });
 

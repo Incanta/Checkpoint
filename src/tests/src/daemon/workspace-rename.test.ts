@@ -68,8 +68,7 @@ import {
 type ConfigEntry = { id: string; name: string };
 
 const configWorkspaces = () =>
-  fakeDaemonConfigModule.DaemonConfig.Ensure().vars
-    .workspaces as ConfigEntry[];
+  fakeDaemonConfigModule.DaemonConfig.Ensure().vars.workspaces as ConfigEntry[];
 
 const workspaceJsonPath = (seat: Seat) =>
   path.join(seat.root, ".checkpoint", "workspace.json");
@@ -191,23 +190,26 @@ describe("renaming a workspace", { timeout: 120_000 }, () => {
       ["empty", ""],
       ["whitespace only", "   \t "],
       ["101 characters", "n".repeat(101)],
-    ])("refuses a name that is %s and changes nothing", async (_label, name) => {
-      const { alice } = scene!;
-      await persistLocally(alice);
-      const original = alice.workspace.name;
-      const before = await readWorkspaceJson(alice);
+    ])(
+      "refuses a name that is %s and changes nothing",
+      async (_label, name) => {
+        const { alice } = scene!;
+        await persistLocally(alice);
+        const original = alice.workspace.name;
+        const before = await readWorkspaceJson(alice);
 
-      await expect(rename(alice, name)).rejects.toMatchObject({
-        code: "BAD_REQUEST",
-      });
+        await expect(rename(alice, name)).rejects.toMatchObject({
+          code: "BAD_REQUEST",
+        });
 
-      expect(await serverName(testDb, alice)).toBe(original);
-      expect(alice.workspace.name).toBe(original);
-      expect(
-        configWorkspaces().find((w) => w.id === alice.workspace.id)?.name,
-      ).toBe(original);
-      expect(await readWorkspaceJson(alice)).toEqual(before);
-    });
+        expect(await serverName(testDb, alice)).toBe(original);
+        expect(alice.workspace.name).toBe(original);
+        expect(
+          configWorkspaces().find((w) => w.id === alice.workspace.id)?.name,
+        ).toBe(original);
+        expect(await readWorkspaceJson(alice)).toEqual(before);
+      },
+    );
 
     it("leaves local copies alone when the server refuses", async () => {
       const { alice } = scene!;

@@ -97,7 +97,11 @@ describe("scheduled sync to latest good", { timeout: 120_000 }, () => {
         input as { repoId: string; changelistNumber?: number },
       );
     await setTeamSync(seat, {
-      scheduledSync: { enabled: true, timeOfDay: "11:30", target: "latest-good" },
+      scheduledSync: {
+        enabled: true,
+        timeOfDay: "11:30",
+        target: "latest-good",
+      },
     });
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(NOON);
@@ -123,7 +127,7 @@ describe("scheduled sync to latest good", { timeout: 120_000 }, () => {
   const requireCompile = () =>
     commit(
       "teamsync.yaml",
-      "version: 1\nartifacts:\n  - type: binaries\n    requiredBadges: [Compile]\n    include: [\"Binaries/\"]\n",
+      'version: 1\nartifacts:\n  - type: binaries\n    requiredBadges: [Compile]\n    include: ["Binaries/"]\n',
     );
 
   /** One scheduler tick; returns the targets it synced to. */

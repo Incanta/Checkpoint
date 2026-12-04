@@ -89,9 +89,10 @@ describe("one active branch chain per workspace", () => {
   });
 
   it("refuses a chain listed deepest first", async () => {
-    await expect(setActive(["feature-x2", "feature-x"])).rejects.toMatchObject(
-      { code: "BAD_REQUEST", message: expect.stringContaining("before it") },
-    );
+    await expect(setActive(["feature-x2", "feature-x"])).rejects.toMatchObject({
+      code: "BAD_REQUEST",
+      message: expect.stringContaining("before it"),
+    });
   });
 
   it("refuses a branch listed twice", async () => {

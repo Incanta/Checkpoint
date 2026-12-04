@@ -83,7 +83,10 @@ describe("org router", () => {
       const bob = await makeUser(testDb.client);
       await makeOrg(testDb.client, { name: "Alice's", ownerId: alice.id });
       await makeOrg(testDb.client, { name: "Bob's", ownerId: bob.id });
-      await makeOrg(testDb.client, { name: "Alice and Bob's", ownerId: alice.id });
+      await makeOrg(testDb.client, {
+        name: "Alice and Bob's",
+        ownerId: alice.id,
+      });
 
       const caller = await makeAppCaller({ asUser: alice });
       const orgs = await caller.org.myOrgs();

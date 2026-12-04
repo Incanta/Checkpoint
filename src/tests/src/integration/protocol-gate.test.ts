@@ -81,9 +81,13 @@ describe.skipIf(!enabled)("storage protocol gate", () => {
 
   it("refuses new blocks that the block map does not vouch for", async () => {
     await write(ws, "gate/one.bin", randomBytes(512 * 1024));
-    const one = await nativeSubmit(ctx, ws, [{ path: "gate/one.bin", delete: false }]);
+    const one = await nativeSubmit(ctx, ws, [
+      { path: "gate/one.bin", delete: false },
+    ]);
     await write(ws, "gate/two.bin", randomBytes(512 * 1024));
-    const two = await nativeSubmit(ctx, ws, [{ path: "gate/two.bin", delete: false }]);
+    const two = await nativeSubmit(ctx, ws, [
+      { path: "gate/two.bin", delete: false },
+    ]);
     expect(one.error, one.step).toBe(0);
     expect(two.error, two.step).toBe(0);
     const headBefore = await headChangelistNumber(ctx);
@@ -96,9 +100,23 @@ describe.skipIf(!enabled)("storage protocol gate", () => {
 
     // Version two's genuine block map, but "new blocks" taken from version one.
     const form = new FormData();
-    form.append("payload", payload(versionTwo, { protocol: 3, modifications: [{ path: "gate/two.bin", delete: false }] }));
-    form.append("storeIndex", new Blob([new Uint8Array(await map(one.changelistNumber!))]), "chunk.bin");
-    form.append("blockMap", new Blob([new Uint8Array(await map(two.changelistNumber!))]), "blockmap.lsi");
+    form.append(
+      "payload",
+      payload(versionTwo, {
+        protocol: 3,
+        modifications: [{ path: "gate/two.bin", delete: false }],
+      }),
+    );
+    form.append(
+      "storeIndex",
+      new Blob([new Uint8Array(await map(one.changelistNumber!))]),
+      "chunk.bin",
+    );
+    form.append(
+      "blockMap",
+      new Blob([new Uint8Array(await map(two.changelistNumber!))]),
+      "blockmap.lsi",
+    );
     const response = await post(form);
 
     expect(response.status).toBe(400);
@@ -107,7 +125,10 @@ describe.skipIf(!enabled)("storage protocol gate", () => {
   });
 
   it("refuses new content without a block map", async () => {
-    const versionIndex = await versionIndexOf(ctx, await headChangelistNumber(ctx));
+    const versionIndex = await versionIndexOf(
+      ctx,
+      await headChangelistNumber(ctx),
+    );
     const form = new FormData();
     form.append("payload", payload(versionIndex, { protocol: 3 }));
     form.append("storeIndex", new Blob([new Uint8Array(16)]), "chunk.bin");

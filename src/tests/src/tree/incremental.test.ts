@@ -46,12 +46,26 @@ async function assertComplete(root: Hash, store: BlockStore) {
 }
 
 const DIRS = [
-  "a", "a/b", "a/b/c", "a/bb", "ab", "Content/__ExternalActors__/Map/0",
-  "Content/__ExternalActors__/Map/1", "Content/__ExternalActors__/Map/2",
-  "Source/Game", "Source/Game/Private", "dense", "Ä/ö", "x/y/z/w/v",
+  "a",
+  "a/b",
+  "a/b/c",
+  "a/bb",
+  "ab",
+  "Content/__ExternalActors__/Map/0",
+  "Content/__ExternalActors__/Map/1",
+  "Content/__ExternalActors__/Map/2",
+  "Source/Game",
+  "Source/Game/Private",
+  "dense",
+  "Ä/ö",
+  "x/y/z/w/v",
 ];
 
-function randomEdits(rand: () => number, map: StateMap, step: number): TreeEdit[] {
+function randomEdits(
+  rand: () => number,
+  map: StateMap,
+  step: number,
+): TreeEdit[] {
   const edits: TreeEdit[] = [];
   const n = 1 + Math.floor(rand() * 6);
   const existing = [...map.keys()];
@@ -59,14 +73,21 @@ function randomEdits(rand: () => number, map: StateMap, step: number): TreeEdit[
     const r = rand();
     if (r < 0.45 || existing.length === 0) {
       const dir = DIRS[Math.floor(rand() * DIRS.length)]!;
-      const name = dir === "dense"
-        ? `f${String(Math.floor(rand() * 400)).padStart(4, "0")}.uasset`
-        : `file${Math.floor(rand() * 30)}.txt`;
+      const name =
+        dir === "dense"
+          ? `f${String(Math.floor(rand() * 400)).padStart(4, "0")}.uasset`
+          : `file${Math.floor(rand() * 30)}.txt`;
       edits.push({ path: `${dir}/${name}`, cl: step });
     } else if (r < 0.7) {
-      edits.push({ path: existing[Math.floor(rand() * existing.length)]!, cl: step });
+      edits.push({
+        path: existing[Math.floor(rand() * existing.length)]!,
+        cl: step,
+      });
     } else if (r < 0.95) {
-      edits.push({ path: existing[Math.floor(rand() * existing.length)]!, delete: true });
+      edits.push({
+        path: existing[Math.floor(rand() * existing.length)]!,
+        delete: true,
+      });
     } else {
       // Delete a whole directory's worth of files.
       const dir = DIRS[Math.floor(rand() * DIRS.length)]!;
@@ -92,7 +113,8 @@ function collides(map: StateMap): boolean {
   const dirs = new Set<string>();
   for (const p of map.keys()) {
     const parts = p.split("/");
-    for (let i = 1; i < parts.length; i++) dirs.add(parts.slice(0, i).join("/"));
+    for (let i = 1; i < parts.length; i++)
+      dirs.add(parts.slice(0, i).join("/"));
   }
   for (const p of map.keys()) if (dirs.has(p)) return true;
   return false;
@@ -144,7 +166,10 @@ describe("applyChanges", () => {
   it("deleting everything gives the empty tree, and building back up works", async () => {
     const store = new MemBlockStore();
     const map: StateMap = new Map(
-      Array.from({ length: 300 }, (_, i) => [`d${i % 7}/sub${i % 3}/f${i}`, i] as [string, number]),
+      Array.from(
+        { length: 300 },
+        (_, i) => [`d${i % 7}/sub${i % 3}/f${i}`, i] as [string, number],
+      ),
     );
     const root = await buildTree(map.entries(), store, 256);
     const empty = await applyChanges(
@@ -154,50 +179,151 @@ describe("applyChanges", () => {
       256,
     );
     expect(empty).toBe(await rebuild(new Map(), 256));
-    const again = await applyChanges(empty, [...map].map(([path, cl]) => ({ path, cl })), store, 256);
+    const again = await applyChanges(
+      empty,
+      [...map].map(([path, cl]) => ({ path, cl })),
+      store,
+      256,
+    );
     expect(again).toBe(root);
   });
 
   it("builds from nothing exactly like buildTree", async () => {
     const map: StateMap = new Map(
-      Array.from({ length: 500 }, (_, i) => [`dense/f${String(i).padStart(5, "0")}`, i] as [string, number]),
+      Array.from(
+        { length: 500 },
+        (_, i) =>
+          [`dense/f${String(i).padStart(5, "0")}`, i] as [string, number],
+      ),
     );
     const store = new MemBlockStore();
-    const root = await applyChanges(null, [...map].map(([path, cl]) => ({ path, cl })), store, 256);
+    const root = await applyChanges(
+      null,
+      [...map].map(([path, cl]) => ({ path, cl })),
+      store,
+      256,
+    );
     expect(root).toBe(await rebuild(map, 256));
   });
 
   it("normalizes paths the way the full build does", async () => {
     const store = new MemBlockStore();
-    const root = await applyChanges(null, [{ path: "a//b/c.txt", cl: 1 }, { path: "/d.txt", cl: 2 }], store, 256);
-    expect(await materialize(root, store)).toEqual(new Map([["a/b/c.txt", 1], ["d.txt", 2]]));
+    const root = await applyChanges(
+      null,
+      [
+        { path: "a//b/c.txt", cl: 1 },
+        { path: "/d.txt", cl: 2 },
+      ],
+      store,
+      256,
+    );
+    expect(await materialize(root, store)).toEqual(
+      new Map([
+        ["a/b/c.txt", 1],
+        ["d.txt", 2],
+      ]),
+    );
   });
 
   it("treats deleting a path that is not a file as a no-op", async () => {
     const store = new MemBlockStore();
     const root = await buildTree([["a/b.txt", 1]], store, 256);
-    expect(await applyChanges(root, [{ path: "missing.txt", delete: true }], store, 256)).toBe(root);
-    expect(await applyChanges(root, [{ path: "a", delete: true }], store, 256)).toBe(root);
-    expect(await applyChanges(root, [{ path: "nope/deeper/x", delete: true }], store, 256)).toBe(root);
+    expect(
+      await applyChanges(
+        root,
+        [{ path: "missing.txt", delete: true }],
+        store,
+        256,
+      ),
+    ).toBe(root);
+    expect(
+      await applyChanges(root, [{ path: "a", delete: true }], store, 256),
+    ).toBe(root);
+    expect(
+      await applyChanges(
+        root,
+        [{ path: "nope/deeper/x", delete: true }],
+        store,
+        256,
+      ),
+    ).toBe(root);
   });
 
   it("refuses to make a path both a file and a directory", async () => {
     const store = new MemBlockStore();
-    const root = await buildTree([["a/b.txt", 1], ["f", 1]], store, 256);
-    await expect(applyChanges(root, [{ path: "f/x", cl: 2 }], store, 256)).rejects.toBeInstanceOf(TreeCollisionError);
-    await expect(applyChanges(root, [{ path: "a", cl: 2 }], store, 256)).rejects.toBeInstanceOf(TreeCollisionError);
+    const root = await buildTree(
+      [
+        ["a/b.txt", 1],
+        ["f", 1],
+      ],
+      store,
+      256,
+    );
     await expect(
-      applyChanges(null, [{ path: "n", cl: 1 }, { path: "n/m", cl: 1 }], store, 256),
+      applyChanges(root, [{ path: "f/x", cl: 2 }], store, 256),
+    ).rejects.toBeInstanceOf(TreeCollisionError);
+    await expect(
+      applyChanges(root, [{ path: "a", cl: 2 }], store, 256),
+    ).rejects.toBeInstanceOf(TreeCollisionError);
+    await expect(
+      applyChanges(
+        null,
+        [
+          { path: "n", cl: 1 },
+          { path: "n/m", cl: 1 },
+        ],
+        store,
+        256,
+      ),
     ).rejects.toBeInstanceOf(TreeCollisionError);
   });
 
   it("allows replacing a file with a directory (and back) in one batch", async () => {
     const store = new MemBlockStore();
-    const root = await buildTree([["f", 1], ["a/b.txt", 1]], store, 256);
-    const toDir = await applyChanges(root, [{ path: "f", delete: true }, { path: "f/x", cl: 2 }], store, 256);
-    expect(toDir).toBe(await rebuild(new Map([["f/x", 2], ["a/b.txt", 1]]), 256));
-    const toFile = await applyChanges(toDir, [{ path: "f/x", delete: true }, { path: "f", cl: 3 }], store, 256);
-    expect(toFile).toBe(await rebuild(new Map([["f", 3], ["a/b.txt", 1]]), 256));
+    const root = await buildTree(
+      [
+        ["f", 1],
+        ["a/b.txt", 1],
+      ],
+      store,
+      256,
+    );
+    const toDir = await applyChanges(
+      root,
+      [
+        { path: "f", delete: true },
+        { path: "f/x", cl: 2 },
+      ],
+      store,
+      256,
+    );
+    expect(toDir).toBe(
+      await rebuild(
+        new Map([
+          ["f/x", 2],
+          ["a/b.txt", 1],
+        ]),
+        256,
+      ),
+    );
+    const toFile = await applyChanges(
+      toDir,
+      [
+        { path: "f/x", delete: true },
+        { path: "f", cl: 3 },
+      ],
+      store,
+      256,
+    );
+    expect(toFile).toBe(
+      await rebuild(
+        new Map([
+          ["f", 3],
+          ["a/b.txt", 1],
+        ]),
+        256,
+      ),
+    );
   });
 
   it("reads a legacy node with a duplicated name without losing either side", async () => {
@@ -211,7 +337,12 @@ describe("applyChanges", () => {
     ]);
     const root = await store.put(payload);
     const next = await applyChanges(root, [{ path: "z", cl: 2 }], store, 256);
-    expect(await materialize(next, store)).toEqual(new Map([["a", 1], ["z", 2]]));
+    expect(await materialize(next, store)).toEqual(
+      new Map([
+        ["a", 1],
+        ["z", 2],
+      ]),
+    );
   });
 });
 
@@ -239,22 +370,39 @@ describe("applyChanges reads and writes only what the edit touches", () => {
     };
   }
 
-  it.each([10_000, 100_000])("a one-file edit in a %i-file tree reads and writes a handful of blocks", async (files) => {
-    const { map, store, root } = await bigTree(files);
-    const path = [...map.keys()][Math.floor(files / 2)]!;
-    const stats = newTreeOpStats();
-    const next = await applyChanges(root, [{ path, cl: 2 }], knowingLengths(store), 128 * 1024, stats);
-    expect(stats.blocksPut).toBeLessThanOrEqual(8);
-    expect(stats.blocksFetched).toBeLessThanOrEqual(12);
-    expect(stats.siblingFetches).toBe(0);
-    expect(next).toBe(await rebuild(new Map([...map, [path, 2]]), 128 * 1024));
-  });
+  it.each([10_000, 100_000])(
+    "a one-file edit in a %i-file tree reads and writes a handful of blocks",
+    async (files) => {
+      const { map, store, root } = await bigTree(files);
+      const path = [...map.keys()][Math.floor(files / 2)]!;
+      const stats = newTreeOpStats();
+      const next = await applyChanges(
+        root,
+        [{ path, cl: 2 }],
+        knowingLengths(store),
+        128 * 1024,
+        stats,
+      );
+      expect(stats.blocksPut).toBeLessThanOrEqual(8);
+      expect(stats.blocksFetched).toBeLessThanOrEqual(12);
+      expect(stats.siblingFetches).toBe(0);
+      expect(next).toBe(
+        await rebuild(new Map([...map, [path, 2]]), 128 * 1024),
+      );
+    },
+  );
 
   it("without known lengths, fetches siblings only to learn their size and still writes little", async () => {
     const { map, store, root } = await bigTree(20_000);
     const path = [...map.keys()][7]!;
     const stats = newTreeOpStats();
-    const next = await applyChanges(root, [{ path, cl: 3 }], store, 128 * 1024, stats);
+    const next = await applyChanges(
+      root,
+      [{ path, cl: 3 }],
+      store,
+      128 * 1024,
+      stats,
+    );
     expect(stats.blocksPut).toBeLessThanOrEqual(8);
     expect(stats.siblingFetches).toBeGreaterThan(0);
     expect(next).toBe(await rebuild(new Map([...map, [path, 3]]), 128 * 1024));
@@ -274,35 +422,63 @@ describe("lookup and listDir", () => {
       const root = await buildTree(map.entries(), store, budget);
       const all = [...map.keys()];
 
-      const asked = [...all.filter((_, i) => i % 37 === 0), "nope", "a/nope", "a", "ab/f99999"];
+      const asked = [
+        ...all.filter((_, i) => i % 37 === 0),
+        "nope",
+        "a/nope",
+        "a",
+        "ab/f99999",
+      ];
       const found = await lookup(root, asked, store);
       for (const p of asked) expect(found.get(p), p).toBe(map.get(p));
 
       // One name in a dense directory reads one chunk, not all of them.
       const one = newTreeOpStats();
       const densePath = all.find((p) => p.startsWith("dense/"))!;
-      expect((await lookup(root, [densePath], store, one)).get(densePath)).toBe(map.get(densePath));
+      expect((await lookup(root, [densePath], store, one)).get(densePath)).toBe(
+        map.get(densePath),
+      );
       const whole = newTreeOpStats();
       await materialize(root, store);
       await listDir(root, "dense", store, whole);
       expect(one.blocksFetched).toBeLessThanOrEqual(whole.blocksFetched);
-      if (budget === 256) expect(one.blocksFetched).toBeLessThan(whole.blocksFetched);
+      if (budget === 256)
+        expect(one.blocksFetched).toBeLessThan(whole.blocksFetched);
 
-      for (const dir of ["", "a", "a/b", "Content/__ExternalActors__/Map", "dense", "nope"]) {
+      for (const dir of [
+        "",
+        "a",
+        "a/b",
+        "Content/__ExternalActors__/Map",
+        "dense",
+        "nope",
+      ]) {
         const listing = await listDir(root, dir, store);
         const prefix = dir ? `${dir}/` : "";
         const files = all
-          .filter((p) => p.startsWith(prefix) && !p.slice(prefix.length).includes("/"))
+          .filter(
+            (p) =>
+              p.startsWith(prefix) && !p.slice(prefix.length).includes("/"),
+          )
           .map((p) => ({ name: p.slice(prefix.length), cl: map.get(p)! }))
           .sort((x, y) => (x.name < y.name ? -1 : 1));
-        const dirs = [...new Set(
-          all.filter((p) => p.startsWith(prefix) && p.slice(prefix.length).includes("/"))
-            .map((p) => p.slice(prefix.length).split("/")[0]!),
-        )].sort();
+        const dirs = [
+          ...new Set(
+            all
+              .filter(
+                (p) =>
+                  p.startsWith(prefix) && p.slice(prefix.length).includes("/"),
+              )
+              .map((p) => p.slice(prefix.length).split("/")[0]!),
+          ),
+        ].sort();
         if (dir && files.length === 0 && dirs.length === 0) {
           expect(listing, dir).toBeNull();
         } else {
-          expect(listing?.files.sort((x, y) => (x.name < y.name ? -1 : 1)), dir).toEqual(files);
+          expect(
+            listing?.files.sort((x, y) => (x.name < y.name ? -1 : 1)),
+            dir,
+          ).toEqual(files);
           expect(listing?.dirs.sort(), dir).toEqual(dirs);
         }
       }

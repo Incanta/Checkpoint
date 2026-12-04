@@ -9,7 +9,14 @@
  */
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -87,7 +94,9 @@ describe.skipIf(!run)("block map migration", () => {
       }
     },
     async put(key: string, body: Buffer) {
-      await mkdir(path.dirname(path.join(STORAGE_ROOT, key)), { recursive: true });
+      await mkdir(path.dirname(path.join(STORAGE_ROOT, key)), {
+        recursive: true,
+      });
       await writeFile(path.join(STORAGE_ROOT, key), body);
     },
     async putIfAbsent(key: string, body: Buffer) {
@@ -103,7 +112,10 @@ describe.skipIf(!run)("block map migration", () => {
   async function indexFromSegments() {
     const cache = indexCacheCreate();
     for (const key of await backend.listKeys(`${basePath()}/index/seg`)) {
-      indexCacheAdd(cache, (await backend.getBuffer(`${basePath()}/index/seg/${key}`))!);
+      indexCacheAdd(
+        cache,
+        (await backend.getBuffer(`${basePath()}/index/seg/${key}`))!,
+      );
     }
     return cache;
   }
@@ -128,13 +140,19 @@ describe.skipIf(!run)("block map migration", () => {
   it("rebuilds a missing block map that makes the version readable without store.lsi", async () => {
     const content = randomBytes(2 * 1024 * 1024);
     await write(ws, "old/legacy.bin", content);
-    const submitted = await nativeSubmit(ctx, ws, [{ path: "old/legacy.bin", delete: false }]);
+    const submitted = await nativeSubmit(ctx, ws, [
+      { path: "old/legacy.bin", delete: false },
+    ]);
     expect(submitted.error, submitted.step).toBe(0);
 
     const versionIndex = await versionIndexOf(ctx, submitted.changelistNumber!);
     // Only meaningful when the server stores on local disk (CI also runs s3).
     if (!existsSync(path.join(repoDir(), "versions"))) return;
-    const mapFile = path.join(repoDir(), "versions", versionIndex.replace(/\.lvi$/, ".lsi"));
+    const mapFile = path.join(
+      repoDir(),
+      "versions",
+      versionIndex.replace(/\.lvi$/, ".lsi"),
+    );
     expect(existsSync(mapFile)).toBe(true);
     // Stand-in for a version from before block maps.
     await rename(mapFile, `${mapFile}.removed`);
@@ -155,7 +173,11 @@ describe.skipIf(!run)("block map migration", () => {
     // This repo never had a store.lsi, so the read can only succeed through
     // the rebuilt map.
     expect(existsSync(path.join(repoDir(), "store.lsi"))).toBe(false);
-    const read = await readCommitted(ctx, submitted.changelistNumber!, "old/legacy.bin");
+    const read = await readCommitted(
+      ctx,
+      submitted.changelistNumber!,
+      "old/legacy.bin",
+    );
     expect(read.equals(content)).toBe(true);
 
     // A second run finds nothing to do.
@@ -171,11 +193,15 @@ describe.skipIf(!run)("block map migration", () => {
 
   it("records a version the index cannot cover as broken rather than guessing", async () => {
     await write(ws, "old/orphan.bin", randomBytes(512 * 1024));
-    const submitted = await nativeSubmit(ctx, ws, [{ path: "old/orphan.bin", delete: false }]);
+    const submitted = await nativeSubmit(ctx, ws, [
+      { path: "old/orphan.bin", delete: false },
+    ]);
     expect(submitted.error, submitted.step).toBe(0);
     const versionIndex = await versionIndexOf(ctx, submitted.changelistNumber!);
     if (!existsSync(path.join(repoDir(), "versions"))) return;
-    await rm(path.join(repoDir(), "versions", versionIndex.replace(/\.lvi$/, ".lsi")));
+    await rm(
+      path.join(repoDir(), "versions", versionIndex.replace(/\.lvi$/, ".lsi")),
+    );
 
     const result = await migrateBlockMaps({
       backend: backend as never,

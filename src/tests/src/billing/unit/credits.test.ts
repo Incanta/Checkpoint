@@ -3,14 +3,7 @@
 // `stripe.customers.balance`) and Stripe-disabled (we mutate
 // `Org.creditBalanceCents` directly).
 
-import {
-  describe,
-  it,
-  expect,
-  beforeAll,
-  afterAll,
-  beforeEach,
-} from "vitest";
+import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import {
   addCredits,
   removeCredits,
@@ -149,7 +142,11 @@ describe("credits", () => {
         deleted: false,
         balance: 750, // positive = debt; credit display should be 0
       });
-      const balance = await syncCreditBalance(org.id, "cus_sync", testDb.client);
+      const balance = await syncCreditBalance(
+        org.id,
+        "cus_sync",
+        testDb.client,
+      );
       expect(balance).toBe(0);
       const row = await testDb.client.org.findUniqueOrThrow({
         where: { id: org.id },

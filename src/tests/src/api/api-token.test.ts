@@ -1,14 +1,7 @@
 // Tests for `apiToken` router: device-code pairing flow (getCode →
 // createApiToken → getApiToken), token listing, and revocation.
 
-import {
-  describe,
-  it,
-  expect,
-  beforeAll,
-  afterAll,
-  beforeEach,
-} from "vitest";
+import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { createTestDb, type TestDb } from "../harness/db";
 import { makeUser, makeApiToken } from "../harness/fixtures";
 import { makeAppCaller } from "../harness/caller";

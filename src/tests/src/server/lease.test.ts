@@ -29,10 +29,13 @@ import {
   getStorageBackend,
   type StorageBackend,
 } from "../../../core/server/src/storage/backend.js";
-import { withLease, type LeaseOptions } from "../../../core/server/src/storage/lease.js";
+import {
+  withLease,
+  type LeaseOptions,
+} from "../../../core/server/src/storage/lease.js";
 
 /** The lease for a repo's test key, as the server's background work takes one. */
-const withRepoLease = <T,>(
+const withRepoLease = <T>(
   b: StorageBackend,
   base: string,
   fn: () => Promise<T>,
@@ -275,12 +278,10 @@ describe("lease", () => {
         await plantLock(content);
         const started = Date.now();
 
-        const value = await withRepoLease(
-          backend,
-          repo,
-          async () => "ran",
-          { pollMs: 10, staleAfterMs: 250 },
-        );
+        const value = await withRepoLease(backend, repo, async () => "ran", {
+          pollMs: 10,
+          staleAfterMs: 250,
+        });
 
         expect(value).toBe("ran");
         expect(Date.now() - started).toBeGreaterThanOrEqual(240);

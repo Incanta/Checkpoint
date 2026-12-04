@@ -8,7 +8,6 @@
 // `vi.mock("~/server/repo-path", async (io) => (await import("../harness/repo-path-switch")).repoPathModule(io))`.
 
 declare global {
-  // eslint-disable-next-line no-var
   var __checkpointSkipPathRules: boolean | undefined;
 }
 

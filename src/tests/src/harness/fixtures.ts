@@ -39,7 +39,8 @@ export async function makeUser(
       email,
       emailVerified: opts.emailVerified ?? true,
       name: opts.name ?? email.split("@")[0]!,
-      username: opts.username ?? email.split("@")[0]!.replace(/[^a-z0-9]/gi, "_"),
+      username:
+        opts.username ?? email.split("@")[0]!.replace(/[^a-z0-9]/gi, "_"),
       checkpointAdmin: opts.checkpointAdmin ?? false,
     },
   });

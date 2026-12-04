@@ -65,7 +65,9 @@ export function buildSignedWebhookRequest<T>(
 }
 
 /** Build a Request with no `stripe-signature` header (for rejection tests). */
-export function buildUnsignedWebhookRequest<T>(event: Stripe.Event | T): Request {
+export function buildUnsignedWebhookRequest<T>(
+  event: Stripe.Event | T,
+): Request {
   return new Request("https://app.local/api/webhooks/stripe", {
     method: "POST",
     headers: { "Content-Type": "application/json" },

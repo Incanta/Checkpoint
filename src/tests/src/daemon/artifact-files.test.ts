@@ -85,7 +85,10 @@ describe("collectArtifactFiles", () => {
   it("selects what the include patterns match and the exclude patterns don't, whatever .chkignore says", async () => {
     expect(
       await collectArtifactFiles(root, {
-        include: ["Engine/Binaries/Win64/", "Engine/Plugins/**/Binaries/Win64/"],
+        include: [
+          "Engine/Binaries/Win64/",
+          "Engine/Plugins/**/Binaries/Win64/",
+        ],
         exclude: ["*.pdb"],
       }),
     ).toEqual([
@@ -115,11 +118,9 @@ describe("collectArtifactFiles", () => {
 
   it("never collects .checkpoint, or anything in a nested workspace", async () => {
     expect(
-      await collectArtifactFiles(
-        root,
-        { include: ["*"], exclude: [] },
-        ["Engine/Plugins/Foo"],
-      ),
+      await collectArtifactFiles(root, { include: ["*"], exclude: [] }, [
+        "Engine/Plugins/Foo",
+      ]),
     ).not.toContain(".checkpoint/workspace.json");
     const collected = await collectArtifactFiles(
       root,
@@ -165,7 +166,10 @@ describe("expandArtifactPaths", () => {
     expect(
       await expandArtifactPaths(
         root,
-        ["Engine/Binaries/Win64/UnrealEditor.pdb", "./Engine/Binaries/Win64/Sub/"],
+        [
+          "Engine/Binaries/Win64/UnrealEditor.pdb",
+          "./Engine/Binaries/Win64/Sub/",
+        ],
         ["*.pdb"],
       ),
     ).toEqual([
@@ -179,7 +183,12 @@ describe("expandArtifactPaths", () => {
       expandArtifactPaths(root, ["Engine/Nope.dll"], []),
     ).rejects.toThrow(/does not exist/);
     await expect(
-      expandArtifactPaths(root, ["Engine/Binaries/Win64"], [], ["Engine/Binaries"]),
+      expandArtifactPaths(
+        root,
+        ["Engine/Binaries/Win64"],
+        [],
+        ["Engine/Binaries"],
+      ),
     ).rejects.toThrow(/nested here/);
   });
 });

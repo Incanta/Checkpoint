@@ -108,8 +108,14 @@ describe("teamsync.yaml linkedRepos", () => {
   it.each([
     ["a missing branch", "  - repo: UE5\n    changelist: 1"],
     ["a missing changelist", "  - repo: UE5\n    branch: main"],
-    ["a negative changelist", "  - repo: UE5\n    branch: main\n    changelist: -1"],
-    ["a fractional changelist", "  - repo: UE5\n    branch: main\n    changelist: 1.5"],
+    [
+      "a negative changelist",
+      "  - repo: UE5\n    branch: main\n    changelist: -1",
+    ],
+    [
+      "a fractional changelist",
+      "  - repo: UE5\n    branch: main\n    changelist: 1.5",
+    ],
     ["an empty repo name", "  - repo: ''\n    branch: main\n    changelist: 1"],
     [
       "an absolute path",
@@ -176,7 +182,9 @@ describe("teamsync.yaml linkedRepos", () => {
       ].join("\n"),
     );
     expect(result.config).toBeNull();
-    expect(result.errors?.join("\n")).toContain("each repo may only be linked once");
+    expect(result.errors?.join("\n")).toContain(
+      "each repo may only be linked once",
+    );
   });
 
   it("rejects an unknown preset link mode", () => {

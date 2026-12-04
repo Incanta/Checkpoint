@@ -375,7 +375,9 @@ export async function startFaultProxy(
             : String(upstream.body.length);
         res.writeHead(
           upstream.status,
-          contentLength === undefined ? {} : { "content-length": contentLength },
+          contentLength === undefined
+            ? {}
+            : { "content-length": contentLength },
         );
         res.end(method === "HEAD" ? undefined : upstream.body);
       })().catch(() => {
@@ -479,17 +481,16 @@ export async function gatewayRequest(
   });
   const token = await resolveStorageEndpoints(rawToken);
   if (!token.gatewayUrl) {
-    throw new Error("gatewayRequest needs a gateway storage mode (local or s3)");
+    throw new Error(
+      "gatewayRequest needs a gateway storage mode (local or s3)",
+    );
   }
   const base = token.gatewayUrl.replace(/\/$/, "");
-  const response = await fetch(
-    `${base}/${ctx.orgId}/${ctx.repoId}/${key}`,
-    {
-      method,
-      headers: { authorization: `Bearer ${token.token}` },
-      ...(body && { body: new Uint8Array(body) }),
-    },
-  );
+  const response = await fetch(`${base}/${ctx.orgId}/${ctx.repoId}/${key}`, {
+    method,
+    headers: { authorization: `Bearer ${token.token}` },
+    ...(body && { body: new Uint8Array(body) }),
+  });
   return {
     status: response.status,
     body: Buffer.from(await response.arrayBuffer()),

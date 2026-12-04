@@ -1,13 +1,6 @@
 // Tests for `auth` router: checkUsername / checkEmail / devLogin.
 
-import {
-  describe,
-  it,
-  expect,
-  beforeAll,
-  afterAll,
-  beforeEach,
-} from "vitest";
+import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { TRPCError } from "@trpc/server";
 import { createTestDb, type TestDb } from "../harness/db";
 import { makeUser } from "../harness/fixtures";
@@ -121,7 +114,9 @@ describe("auth router", () => {
       const caller = await makeAppCaller();
       await expect(
         caller.auth.devLogin({ email: "blocked@test.local" }),
-      ).rejects.toMatchObject({ code: "FORBIDDEN" } satisfies Partial<TRPCError>);
+      ).rejects.toMatchObject({
+        code: "FORBIDDEN",
+      } satisfies Partial<TRPCError>);
     });
 
     it("stores the deviceCode when provided", async () => {

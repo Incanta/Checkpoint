@@ -2,14 +2,7 @@
 // advisory split, the claim lifecycle across submits and merges, the freshness
 // gate, and stacked-branch reclaim.
 
-import {
-  describe,
-  it,
-  expect,
-  beforeAll,
-  afterAll,
-  beforeEach,
-} from "vitest";
+import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { createTestDb, type TestDb } from "../harness/db";
 import {
   makeUser,
@@ -175,9 +168,15 @@ describe("file claims", () => {
         parentName: "main",
       });
       const wsA = await makeWorkspace(testDb.client, repo.id, org.id, owner.id);
-      const wsB = await makeWorkspace(testDb.client, repo.id, org.id, owner.id, {
-        domainBranchName: "release/1.0",
-      });
+      const wsB = await makeWorkspace(
+        testDb.client,
+        repo.id,
+        org.id,
+        owner.id,
+        {
+          domainBranchName: "release/1.0",
+        },
+      );
       const file = await makeFile(testDb.client, repo.id, UASSET);
 
       await acquireClaim(testDb.client, {
@@ -448,9 +447,9 @@ describe("file claims", () => {
       expect(open.find((c) => c.id === theirs.claim.id)?.branchName).toBe(
         "main",
       );
-      expect(
-        open.find((c) => c.workspaceId === s.ws.id)?.branchName,
-      ).toBe("feature/a");
+      expect(open.find((c) => c.workspaceId === s.ws.id)?.branchName).toBe(
+        "feature/a",
+      );
     });
 
     it("still refuses an exclusive move when another workspace holds it", async () => {

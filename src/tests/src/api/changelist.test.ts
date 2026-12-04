@@ -2,14 +2,7 @@
 // and getChangelists' parent-chain walking. The CLI uses getChangelists for
 // `chk log`, so this is one of the more critical surfaces.
 
-import {
-  describe,
-  it,
-  expect,
-  beforeAll,
-  afterAll,
-  beforeEach,
-} from "vitest";
+import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { createTestDb, type TestDb } from "../harness/db";
 import { makeUser, makeOrg, makeRepo } from "../harness/fixtures";
 import { makeAppCaller } from "../harness/caller";

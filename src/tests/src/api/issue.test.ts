@@ -4,14 +4,7 @@
 // out in the shared vitest setup so the router doesn't need a license or
 // activity backend to run.)
 
-import {
-  describe,
-  it,
-  expect,
-  beforeAll,
-  afterAll,
-  beforeEach,
-} from "vitest";
+import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { createTestDb, type TestDb } from "../harness/db";
 import { makeUser, makeOrg, makeRepo } from "../harness/fixtures";
 import { makeAppCaller } from "../harness/caller";
@@ -99,7 +92,10 @@ describe("issue router", () => {
       });
       await caller.issue.close({ repoId: repo.id, number: closeMe.number });
 
-      const opens = await caller.issue.list({ repoId: repo.id, status: "OPEN" });
+      const opens = await caller.issue.list({
+        repoId: repo.id,
+        status: "OPEN",
+      });
       expect(opens.map((i) => i.number).sort()).toEqual([
         open1.number,
         open2.number,
@@ -241,7 +237,10 @@ describe("issue router", () => {
       });
 
       await expect(
-        aliceCaller.issue.updateComment({ commentId: c.id, body: "alice says" }),
+        aliceCaller.issue.updateComment({
+          commentId: c.id,
+          body: "alice says",
+        }),
       ).rejects.toMatchObject({ code: "FORBIDDEN" });
       await expect(
         aliceCaller.issue.deleteComment({ commentId: c.id }),
@@ -413,7 +412,10 @@ describe("issue router", () => {
     it("list filters by assigneeId", async () => {
       const { alice, bob, repo } = await bootstrap(testDb);
       const caller = await makeAppCaller({ asUser: alice });
-      const mine = await caller.issue.create({ repoId: repo.id, title: "mine" });
+      const mine = await caller.issue.create({
+        repoId: repo.id,
+        title: "mine",
+      });
       const yours = await caller.issue.create({
         repoId: repo.id,
         title: "yours",

@@ -68,7 +68,9 @@ describe("storage keys", () => {
   it("refuses over-long segments and keys", () => {
     expect(isSafeSegment("a".repeat(255))).toBe(true);
     expect(isSafeSegment("a".repeat(256))).toBe(false);
-    expect(isCanonicalKey("/" + Array(12).fill("a".repeat(100)).join("/"))).toBe(false);
+    expect(
+      isCanonicalKey("/" + Array(12).fill("a".repeat(100)).join("/")),
+    ).toBe(false);
   });
 
   it.each([
@@ -102,13 +104,14 @@ describe("storage signing key", () => {
     else process.env[SIGNING_KEY_ENV] = saved;
   });
 
-  const good = "3f9c1e7ab4d2805566f0c1e2a9b8d7f4a1c3e5b7092d4f6a8c0e1b3d5f7a9c2e";
+  const good =
+    "3f9c1e7ab4d2805566f0c1e2a9b8d7f4a1c3e5b7092d4f6a8c0e1b3d5f7a9c2e";
 
   it.each([
     ["missing", undefined],
     ["null", null],
     ["empty", ""],
-    ["not a string", 12345678901234567890123456789012],
+    ["not a string", 1234567890],
     ["the old default", "secret"],
     ["the old default in capitals", "SECRET"],
     ["a placeholder", "changeme"],
@@ -145,7 +148,8 @@ describe("storage signing key", () => {
 });
 
 describe("the core server's signing key from a secret reference", () => {
-  const good = "3f9c1e7ab4d2805566f0c1e2a9b8d7f4a1c3e5b7092d4f6a8c0e1b3d5f7a9c2e";
+  const good =
+    "3f9c1e7ab4d2805566f0c1e2a9b8d7f4a1c3e5b7092d4f6a8c0e1b3d5f7a9c2e";
   const saved = process.env[SIGNING_KEY_ENV];
 
   afterEach(() => {
@@ -207,7 +211,8 @@ describe("the core server's signing key from a secret reference", () => {
 });
 
 describe("the app's signing key", () => {
-  const good = "3f9c1e7ab4d2805566f0c1e2a9b8d7f4a1c3e5b7092d4f6a8c0e1b3d5f7a9c2e";
+  const good =
+    "3f9c1e7ab4d2805566f0c1e2a9b8d7f4a1c3e5b7092d4f6a8c0e1b3d5f7a9c2e";
   const saved = process.env[SIGNING_KEY_ENV];
 
   afterEach(() => {

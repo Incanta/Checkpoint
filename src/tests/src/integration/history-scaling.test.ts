@@ -147,7 +147,9 @@ describe.skipIf(!run)("history scaling", () => {
     for (let d = 0; d < 20; d++) {
       for (let f = 0; f < 15; f++) {
         const p = `src/dir${d}/file${f}.txt`;
-        const content = Buffer.from(`${p}\n${randomBytes(512).toString("hex")}\n`);
+        const content = Buffer.from(
+          `${p}\n${randomBytes(512).toString("hex")}\n`,
+        );
         await put(alice, p, content);
         tree.set(p, content);
         base[p] = "write";
@@ -171,7 +173,9 @@ describe.skipIf(!run)("history scaling", () => {
 
       for (let k = 0; k < 3; k++) {
         const p = textPaths[(i * 3 + k) % textPaths.length]!;
-        const content = Buffer.from(`${p} rev ${i}\n${randomBytes(256).toString("hex")}\n`);
+        const content = Buffer.from(
+          `${p} rev ${i}\n${randomBytes(256).toString("hex")}\n`,
+        );
         await put(alice, p, content);
         tree.set(p, content);
         mods[p] = "write";
@@ -268,12 +272,17 @@ describe.skipIf(!run)("history scaling", () => {
     };
     console.info(`[history-scaling] ${JSON.stringify(result)}`);
     if (process.env.HISTORY_BENCH_OUT) {
-      await writeFile(process.env.HISTORY_BENCH_OUT, JSON.stringify(result, null, 2));
+      await writeFile(
+        process.env.HISTORY_BENCH_OUT,
+        JSON.stringify(result, null, 2),
+      );
     }
 
     // The clone holds exactly alice's tree, and the read returned the bytes.
     const digest = (b: Buffer) => createHash("sha256").update(b).digest("hex");
-    expect(digest(await readFile(read.cachePath))).toBe(digest(tree.get(readPath)!));
+    expect(digest(await readFile(read.cachePath))).toBe(
+      digest(tree.get(readPath)!),
+    );
     for (const [p, content] of tree) {
       const cloned = await readFile(path.join(carol.root, p));
       expect(digest(cloned), p).toBe(digest(content));

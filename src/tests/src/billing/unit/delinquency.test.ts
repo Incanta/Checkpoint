@@ -2,14 +2,7 @@
 // transitions (PAST_DUE → SUSPENDED → DELETED), resumeSubscription, and
 // cancelSubscription.
 
-import {
-  describe,
-  it,
-  expect,
-  beforeAll,
-  afterAll,
-  beforeEach,
-} from "vitest";
+import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import {
   markDelinquent,
   checkDelinquency,

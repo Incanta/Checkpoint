@@ -7,10 +7,7 @@ export default defineConfig({
       // `import "server-only"` would throw at module-eval time; swap for a
       // local no-op stub. The real package's `./empty.js` is gated behind
       // the `react-server` export condition and can't be reached otherwise.
-      "server-only": path.resolve(
-        __dirname,
-        "src/harness/server-only-stub.ts",
-      ),
+      "server-only": path.resolve(__dirname, "src/harness/server-only-stub.ts"),
       // `~/*` in the app's source resolves to `src/app/src/*`. Mirror that
       // here so test files can use the same import paths.
       "~": path.resolve(__dirname, "../app/src"),

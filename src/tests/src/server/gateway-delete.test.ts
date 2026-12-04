@@ -20,7 +20,15 @@ import path from "node:path";
 
 import express from "express";
 import njwt from "njwt";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { setConfig } from "../harness/config";
 import { routeGateway } from "../../../core/server/src/routes/gateway.js";

@@ -109,7 +109,11 @@ describe.skipIf(!enabled)("storage gateway: repo scope", () => {
 
     // The version's block map: written only by the server, like store.lsi
     // was before storage protocol 3.
-    const map = await rawGatewayRequest(victim, "HEAD", `${victimBase()}/versions/${victimMap()}`);
+    const map = await rawGatewayRequest(
+      victim,
+      "HEAD",
+      `${victimBase()}/versions/${victimMap()}`,
+    );
     expect(map.status).toBe(200);
   });
 
@@ -122,9 +126,14 @@ describe.skipIf(!enabled)("storage gateway: repo scope", () => {
       );
       expect(res.status).toBe(403);
     }
-    const put = await rawGatewayRequest(attacker, "PUT", `${victimBase()}/store.lsi`, {
-      body: randomBytes(16),
-    });
+    const put = await rawGatewayRequest(
+      attacker,
+      "PUT",
+      `${victimBase()}/store.lsi`,
+      {
+        body: randomBytes(16),
+      },
+    );
     expect(put.status).toBe(403);
   });
 
@@ -141,10 +150,17 @@ describe.skipIf(!enabled)("storage gateway: repo scope", () => {
   });
 
   it("refuses to write or delete in another repo through an escaping path", async () => {
-    const before = await rawGatewayRequest(victim, "GET", `${victimBase()}/versions/${victimMap()}`);
+    const before = await rawGatewayRequest(
+      victim,
+      "GET",
+      `${victimBase()}/versions/${victimMap()}`,
+    );
     expect(before.status).toBe(200);
 
-    for (const path of [...escapes("store.lsi"), ...escapes(`versions/${victimMap()}`)]) {
+    for (const path of [
+      ...escapes("store.lsi"),
+      ...escapes(`versions/${victimMap()}`),
+    ]) {
       const put = await rawGatewayRequest(attacker, "PUT", path, {
         body: randomBytes(64),
       });
@@ -157,11 +173,19 @@ describe.skipIf(!enabled)("storage gateway: repo scope", () => {
       await rawGatewayRequest(attacker, "PUT", path, { body: randomBytes(64) });
     }
 
-    const after = await rawGatewayRequest(victim, "GET", `${victimBase()}/versions/${victimMap()}`);
+    const after = await rawGatewayRequest(
+      victim,
+      "GET",
+      `${victimBase()}/versions/${victimMap()}`,
+    );
     expect(after.status).toBe(200);
     expect(after.body.equals(before.body)).toBe(true);
 
-    const planted = await rawGatewayRequest(victim, "HEAD", `${victimBase()}/planted.bin`);
+    const planted = await rawGatewayRequest(
+      victim,
+      "HEAD",
+      `${victimBase()}/planted.bin`,
+    );
     expect(planted.status).toBe(404);
 
     // And the victim's data is still what it committed.
@@ -221,7 +245,9 @@ describe.skipIf(!enabled)("storage gateway: repo scope", () => {
     });
     expect(put.status).toBe(403);
 
-    const del = await rawGatewayRequest(attacker, "DELETE", key, { write: false });
+    const del = await rawGatewayRequest(attacker, "DELETE", key, {
+      write: false,
+    });
     expect(del.status).toBe(403);
 
     const head = await rawGatewayRequest(attacker, "HEAD", key);
@@ -255,18 +281,31 @@ describe.skipIf(!enabled)("storage gateway: repo scope", () => {
     it("rejects an unsigned token and a tampered one", async () => {
       const header = b64url(JSON.stringify({ typ: "JWT", alg: "none" }));
       const body = b64url(
-        JSON.stringify({ ...forgedClaims(), exp: Math.floor(Date.now() / 1000) + 3600 }),
+        JSON.stringify({
+          ...forgedClaims(),
+          exp: Math.floor(Date.now() / 1000) + 3600,
+        }),
       );
-      const unsigned = await rawGatewayRequest(victim, "GET", `${victimBase()}/store.lsi`, {
-        bearer: `${header}.${body}.`,
-      });
+      const unsigned = await rawGatewayRequest(
+        victim,
+        "GET",
+        `${victimBase()}/store.lsi`,
+        {
+          bearer: `${header}.${body}.`,
+        },
+      );
       expect(unsigned.status).toBe(401);
 
       // The attacker's real token with the scope swapped for the victim's.
       const real = (await storageToken(attacker, true)).token.split(".");
-      const tampered = await rawGatewayRequest(victim, "GET", `${victimBase()}/store.lsi`, {
-        bearer: `${real[0]}.${body}.${real[2]}`,
-      });
+      const tampered = await rawGatewayRequest(
+        victim,
+        "GET",
+        `${victimBase()}/store.lsi`,
+        {
+          bearer: `${real[0]}.${body}.${real[2]}`,
+        },
+      );
       expect(tampered.status).toBe(401);
     });
   });
@@ -324,7 +363,10 @@ describe.skipIf(!enabled)("storage gateway: repo scope", () => {
       const { serverUrl } = await storageToken(victim, true);
       const form = new FormData();
       form.set("payload", JSON.stringify({}));
-      const res = await fetch(`${serverUrl}/submit`, { method: "POST", body: form });
+      const res = await fetch(`${serverUrl}/submit`, {
+        method: "POST",
+        body: form,
+      });
       expect([400, 401, 500]).toContain(res.status);
       expect(res.status).not.toBe(200);
     });

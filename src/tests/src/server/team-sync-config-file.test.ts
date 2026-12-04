@@ -6,7 +6,16 @@
  * with only the native addon faked (src/harness/stack.ts). This is also where
  * the nested-link checks that need a real committed config are tested.
  */
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 vi.mock("~/server/repo-path", async (importOriginal) =>
   (await import("../harness/repo-path-switch")).repoPathModule(importOriginal),
@@ -164,7 +173,9 @@ describe("teamsync.yaml at the repo root", { timeout: 120_000 }, () => {
     it("accepts the mount once the files are gone", async () => {
       await put(scene.alice, "Plugins/Studio/Old.uplugin", "{}");
       await stageAndSubmit(scene.alice, ["Plugins"]);
-      await submitDirect(scene.alice, { remove: ["Plugins/Studio/Old.uplugin"] });
+      await submitDirect(scene.alice, {
+        remove: ["Plugins/Studio/Old.uplugin"],
+      });
       await commitConfig(nested("Plugins/Studio"));
       expect((await getConfig()).errors).toBeNull();
     });

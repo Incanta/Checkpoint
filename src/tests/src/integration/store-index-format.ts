@@ -22,7 +22,9 @@ export interface StoreIndex {
 export function writeStoreIndex(index: StoreIndex): Buffer {
   const blockCount = index.blocks.length;
   const chunkCount = index.blocks.reduce((n, b) => n + b.chunks.length, 0);
-  const b = Buffer.alloc(16 + 8 * blockCount + 8 * chunkCount + 12 * blockCount + 4 * chunkCount);
+  const b = Buffer.alloc(
+    16 + 8 * blockCount + 8 * chunkCount + 12 * blockCount + 4 * chunkCount,
+  );
   b.writeUInt32LE(1 << 24, 0);
   b.writeUInt32LE(blockCount > 0 ? index.hashIdentifier : 0, 4);
   b.writeUInt32LE(blockCount, 8);
@@ -67,9 +69,11 @@ export function readStoreIndex(b: Buffer): StoreIndex {
   const chunkCount = b.readUInt32LE(12);
   let p = 16;
   const blockHashes: bigint[] = [];
-  for (let i = 0; i < blockCount; i++, p += 8) blockHashes.push(b.readBigUInt64LE(p));
+  for (let i = 0; i < blockCount; i++, p += 8)
+    blockHashes.push(b.readBigUInt64LE(p));
   const chunkHashes: bigint[] = [];
-  for (let i = 0; i < chunkCount; i++, p += 8) chunkHashes.push(b.readBigUInt64LE(p));
+  for (let i = 0; i < chunkCount; i++, p += 8)
+    chunkHashes.push(b.readBigUInt64LE(p));
   const offsets: number[] = [];
   for (let i = 0; i < blockCount; i++, p += 4) offsets.push(b.readUInt32LE(p));
   const counts: number[] = [];

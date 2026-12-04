@@ -264,9 +264,7 @@ describe("folders owned by nested workspaces", { timeout: 120_000 }, () => {
     expect(await read(scene.alice, "Plugins/Studio/Studio.uplugin")).toBe(
       "keep",
     );
-    expect(await read(scene.alice, "Plugins/Studio/Source/a.cpp")).toBe(
-      "keep",
-    );
+    expect(await read(scene.alice, "Plugins/Studio/Source/a.cpp")).toBe("keep");
   });
 
   it("Team Sync's Clean Workspace never offers or cleans a nested workspace's files", async () => {

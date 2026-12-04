@@ -12,7 +12,12 @@ import {
 } from "vitest";
 import { setupWebhookEnv, getSendEmailMock } from "../harness/webhook";
 import { buildSignedWebhookRequest } from "../harness/sign";
-import { makeOrg, makeInvoice, makeStripeEvent, makeUser } from "../harness/fixtures";
+import {
+  makeOrg,
+  makeInvoice,
+  makeStripeEvent,
+  makeUser,
+} from "../harness/fixtures";
 
 describe("webhook: invoice.payment_failed", () => {
   const env = setupWebhookEnv();

@@ -32,7 +32,9 @@ const preset = (over: Partial<TeamSyncPreset>): TeamSyncPreset => ({
   ...over,
 });
 
-const facts = (over: Partial<LinkedWorkspaceFacts> = {}): LinkedWorkspaceFacts => ({
+const facts = (
+  over: Partial<LinkedWorkspaceFacts> = {},
+): LinkedWorkspaceFacts => ({
   repoName: "UE5",
   orgId: "org",
   domainBranchName: "main",
@@ -145,10 +147,16 @@ describe("resolveLinkChoice", () => {
       expect(
         resolveLinkChoice(
           required,
-          { linkedWorkspaces: { UE5: { mode: "ignore", workspaceId: "ws-1" } } },
+          {
+            linkedWorkspaces: { UE5: { mode: "ignore", workspaceId: "ws-1" } },
+          },
           [],
         ),
-      ).toEqual({ mode: "follow-pin", workspaceId: "ws-1", source: "workspace" });
+      ).toEqual({
+        mode: "follow-pin",
+        workspaceId: "ws-1",
+        source: "workspace",
+      });
     });
 
     it("cannot be ignored by a preset", () => {
@@ -163,7 +171,9 @@ describe("resolveLinkChoice", () => {
       expect(
         resolveLinkChoice(
           required,
-          { linkedWorkspaces: { UE5: { mode: "manual", workspaceId: "ws-1" } } },
+          {
+            linkedWorkspaces: { UE5: { mode: "manual", workspaceId: "ws-1" } },
+          },
           [],
         ).mode,
       ).toBe("manual");
@@ -172,7 +182,11 @@ describe("resolveLinkChoice", () => {
     it("follows the pin when nested and off by default", () => {
       expect(
         resolveLinkChoice(
-          link({ path: "Plugins/Shared", enabledByDefault: false, required: true }),
+          link({
+            path: "Plugins/Shared",
+            enabledByDefault: false,
+            required: true,
+          }),
           {},
           [],
         ).mode,
@@ -216,15 +230,23 @@ describe("decideLinkSync", () => {
     const unchosen = { workspaceId: undefined };
 
     it("creates a sibling link's workspace when none is chosen and its folder is empty", () => {
-      expect(decide({ choice: unchosen, facts: null, hasLinkRoot: true })).toEqual({
+      expect(
+        decide({ choice: unchosen, facts: null, hasLinkRoot: true }),
+      ).toEqual({
         action: "create",
       });
     });
 
     it("syncs the workspace already in its folder", () => {
-      expect(decide({ choice: unchosen, hasLinkRoot: true })).toEqual({ action: "sync" });
+      expect(decide({ choice: unchosen, hasLinkRoot: true })).toEqual({
+        action: "sync",
+      });
       expect(
-        decide({ choice: unchosen, facts: { changelistNumber: 10 }, hasLinkRoot: true }),
+        decide({
+          choice: unchosen,
+          facts: { changelistNumber: 10 },
+          hasLinkRoot: true,
+        }),
       ).toEqual({ action: "report", status: "up-to-date" });
     });
 
@@ -259,9 +281,9 @@ describe("decideLinkSync", () => {
 
   it("does nothing for a workspace already at the pin, in any mode", () => {
     for (const mode of ["follow-pin", "manual"] as const) {
-      expect(decide({ choice: { mode }, facts: { changelistNumber: 10 } })).toEqual(
-        { action: "report", status: "up-to-date" },
-      );
+      expect(
+        decide({ choice: { mode }, facts: { changelistNumber: 10 } }),
+      ).toEqual({ action: "report", status: "up-to-date" });
     }
   });
 
@@ -287,10 +309,12 @@ describe("decideLinkSync", () => {
   });
 
   it("reports a link with no workspace chosen as not set up", () => {
-    expect(decide({ choice: { workspaceId: undefined }, facts: null })).toEqual({
-      action: "report",
-      status: "not-set-up",
-    });
+    expect(decide({ choice: { workspaceId: undefined }, facts: null })).toEqual(
+      {
+        action: "report",
+        status: "not-set-up",
+      },
+    );
   });
 
   describe("nested links", () => {
@@ -299,7 +323,11 @@ describe("decideLinkSync", () => {
     it("creates the workspace when its folder has none and the link follows the pin", () => {
       // No workspace chosen is normal: a nested link's is in its folder.
       expect(
-        decide({ link: nested, choice: { workspaceId: undefined }, facts: null }),
+        decide({
+          link: nested,
+          choice: { workspaceId: undefined },
+          facts: null,
+        }),
       ).toEqual({ action: "create" });
     });
 
@@ -323,9 +351,9 @@ describe("decideLinkSync", () => {
       expect(
         decide({ link: nested, choice: { workspaceId: undefined } }),
       ).toEqual({ action: "sync" });
-      expect(
-        decide({ link: nested, facts: { changelistNumber: 10 } }),
-      ).toEqual({ action: "report", status: "up-to-date" });
+      expect(decide({ link: nested, facts: { changelistNumber: 10 } })).toEqual(
+        { action: "report", status: "up-to-date" },
+      );
       expect(decide({ link: nested, facts: { repoName: "Game" } })).toEqual({
         action: "report",
         status: "wrong-repo",
@@ -401,7 +429,11 @@ describe("decideLinkSync", () => {
   it("lists every reason at once", () => {
     expect(
       decide({
-        facts: { hasLocalChanges: true, changelistNumber: 50, otherHolder: holder },
+        facts: {
+          hasLocalChanges: true,
+          changelistNumber: 50,
+          otherHolder: holder,
+        },
       }),
     ).toEqual({
       action: "confirm",
@@ -412,7 +444,11 @@ describe("decideLinkSync", () => {
   it("syncs once confirmed", () => {
     expect(
       decide({
-        facts: { hasLocalChanges: true, changelistNumber: 50, otherHolder: holder },
+        facts: {
+          hasLocalChanges: true,
+          changelistNumber: 50,
+          otherHolder: holder,
+        },
         confirmed: true,
       }),
     ).toEqual({ action: "sync" });
@@ -421,7 +457,10 @@ describe("decideLinkSync", () => {
   it("checks configuration problems before confirmation", () => {
     // Confirming cannot make the wrong repo right.
     expect(
-      decide({ facts: { repoName: "Game", hasLocalChanges: true }, confirmed: true }),
+      decide({
+        facts: { repoName: "Game", hasLocalChanges: true },
+        confirmed: true,
+      }),
     ).toEqual({ action: "report", status: "wrong-repo" });
   });
 

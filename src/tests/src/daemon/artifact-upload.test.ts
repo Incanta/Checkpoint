@@ -12,7 +12,10 @@
  * only the native addon faked (src/harness/stack.ts). The repo config is
  * answered by the harness.
  */
-import type { TeamSyncArtifactChannel, TeamSyncConfig } from "@checkpointvcs/common";
+import type {
+  TeamSyncArtifactChannel,
+  TeamSyncConfig,
+} from "@checkpointvcs/common";
 import {
   afterAll,
   afterEach,
@@ -275,7 +278,9 @@ describe("artifact upload", { timeout: 120_000 }, () => {
         } as never),
       ).rejects.toThrow(/type/);
     }
-    expect(await apiAs(builder).artifact.listSets({ repoId, changelistNumber: cl })).toEqual([]);
+    expect(
+      await apiAs(builder).artifact.listSets({ repoId, changelistNumber: cl }),
+    ).toEqual([]);
   });
 
   it("refuses to attach a set with no type at the server", async () => {

@@ -25,7 +25,10 @@ describe("authSecretProblem", () => {
     ["an empty string", ""],
     ["a number", 12345],
     ["the old shipped default", "betterauthsecretthatsatleast32characterslong"],
-    ["the old default in capitals", "BETTERAUTHSECRETTHATSATLEAST32CHARACTERSLONG"],
+    [
+      "the old default in capitals",
+      "BETTERAUTHSECRETTHATSATLEAST32CHARACTERSLONG",
+    ],
     ["the Docker Compose template value", "changeme-betterauth-secret"],
     ["a placeholder", "changeme"],
     ["31 characters", GOOD.slice(0, 31)],

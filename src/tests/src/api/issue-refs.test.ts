@@ -29,8 +29,9 @@ describe("tokenizeIssueRefs", () => {
 
   it("finds multiple refs in one string", () => {
     const segments = tokenizeIssueRefs("Fix #1 and #2", "CHECKPOINT");
-    expect(segments.filter((s) => s.type === "ref").map((s) => s.refId))
-      .toEqual(["1", "2"]);
+    expect(
+      segments.filter((s) => s.type === "ref").map((s) => s.refId),
+    ).toEqual(["1", "2"]);
   });
 
   it("does not match ##123, mid-word refs, or markdown headings", () => {

@@ -45,7 +45,10 @@ describe.skipIf(!enabled)("native artifact upload", () => {
   });
 
   const sets = (changelistNumber: number) =>
-    ctx.client.artifact.listSets.query({ repoId: ctx.repoId, changelistNumber });
+    ctx.client.artifact.listSets.query({
+      repoId: ctx.repoId,
+      changelistNumber,
+    });
 
   it("attaches to the named type, and replaces that set when asked", async () => {
     ws = await createWorkspace(ctx, "artifacts");

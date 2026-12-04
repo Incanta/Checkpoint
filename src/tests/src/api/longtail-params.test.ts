@@ -8,7 +8,12 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { createTestDb, type TestDb } from "../harness/db";
-import { makeOrg, makeRepo, makeUser, type TestUser } from "../harness/fixtures";
+import {
+  makeOrg,
+  makeRepo,
+  makeUser,
+  type TestUser,
+} from "../harness/fixtures";
 import { makeAppCaller } from "../harness/caller";
 import { setConfig } from "../harness/config";
 import {

@@ -2,14 +2,7 @@
 // a payload signed with the configured `stripe.webhook-secret` should be
 // rejected with 401.
 
-import {
-  describe,
-  it,
-  expect,
-  beforeAll,
-  afterAll,
-  beforeEach,
-} from "vitest";
+import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { setupWebhookEnv } from "../harness/webhook";
 import {
   buildSignedWebhookRequest,

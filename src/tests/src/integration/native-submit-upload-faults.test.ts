@@ -132,7 +132,9 @@ describe.skipIf(!enabled)("native submit: uploads that fail", () => {
   it("fails the submit when the connection drops on every block upload", async () => {
     ws = await createWorkspace(ctx, "block-reset");
     await write(ws, "Data.bin", freshContent());
-    proxy = await startFaultProxy(ctx, (r) => (isBlockPut(r) ? "reset" : "pass"));
+    proxy = await startFaultProxy(ctx, (r) =>
+      isBlockPut(r) ? "reset" : "pass",
+    );
     const before = await headChangelistNumber(ctx);
 
     const outcome = await submitThroughProxy([add("Data.bin")]);
@@ -179,7 +181,10 @@ describe.skipIf(!enabled)("native submit: uploads that fail", () => {
     const blockPaths = new Set(
       proxy.requests.filter(isBlockPut).map((r) => r.path),
     );
-    expect(blockPaths.size, "the file should span several blocks").toBeGreaterThan(1);
+    expect(
+      blockPaths.size,
+      "the file should span several blocks",
+    ).toBeGreaterThan(1);
     expect(outcome.error).not.toBe(0);
     expect(await headChangelistNumber(ctx)).toBe(before);
   });

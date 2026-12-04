@@ -46,11 +46,17 @@ describe.skipIf(!enabled)("existing content", () => {
 
   async function ask(body: Buffer, write = true) {
     const { serverUrl, token } = await storageToken(ctx, write);
-    const response = await fetch(`${serverUrl.replace(/\/$/, "")}/existing-content`, {
-      method: "POST",
-      headers: { authorization: `Bearer ${token}`, "content-type": "application/octet-stream" },
-      body: new Uint8Array(body),
-    });
+    const response = await fetch(
+      `${serverUrl.replace(/\/$/, "")}/existing-content`,
+      {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${token}`,
+          "content-type": "application/octet-stream",
+        },
+        body: new Uint8Array(body),
+      },
+    );
     return {
       status: response.status,
       complete: response.headers.get("x-checkpoint-index"),
@@ -60,19 +66,31 @@ describe.skipIf(!enabled)("existing content", () => {
 
   it("knows the chunks of what was submitted, and nothing else", async () => {
     await write(ws, "data/a.bin", randomBytes(3 * 1024 * 1024));
-    const outcome = await nativeSubmit(ctx, ws, [{ path: "data/a.bin", delete: false }]);
+    const outcome = await nativeSubmit(ctx, ws, [
+      { path: "data/a.bin", delete: false },
+    ]);
     expect(outcome.error, outcome.step).toBe(0);
 
     // The version's own block map names its chunks.
     const versionIndex = await versionIndexOf(ctx, outcome.changelistNumber!);
-    const map = await gatewayRequest(ctx, "GET", `versions/${versionIndex.replace(/\.lvi$/, ".lsi")}`);
-    const chunks = readStoreIndex(map.body).blocks.flatMap((b) => b.chunks.map((c) => c.hash));
+    const map = await gatewayRequest(
+      ctx,
+      "GET",
+      `versions/${versionIndex.replace(/\.lvi$/, ".lsi")}`,
+    );
+    const chunks = readStoreIndex(map.body).blocks.flatMap((b) =>
+      b.chunks.map((c) => c.hash),
+    );
     expect(chunks.length).toBeGreaterThan(0);
 
     const known = await ask(request(chunks, 0));
     expect(known.status).toBe(200);
     expect(known.complete).toBe("complete");
-    const answered = new Set(readStoreIndex(known.body).blocks.flatMap((b) => b.chunks.map((c) => c.hash)));
+    const answered = new Set(
+      readStoreIndex(known.body).blocks.flatMap((b) =>
+        b.chunks.map((c) => c.hash),
+      ),
+    );
     for (const c of chunks) expect(answered.has(c)).toBe(true);
 
     const unknown = await ask(request([123n, 456n], 0));
@@ -88,8 +106,15 @@ describe.skipIf(!enabled)("existing content", () => {
   });
 
   it("does not let clients write or delete the server's index objects", async () => {
-    for (const key of ["index/base.json", "index/seg/20260101/x.lsi", "INDEX/base.json"]) {
-      expect((await gatewayRequest(ctx, "PUT", key, Buffer.from("forged"))).status, key).toBe(403);
+    for (const key of [
+      "index/base.json",
+      "index/seg/20260101/x.lsi",
+      "INDEX/base.json",
+    ]) {
+      expect(
+        (await gatewayRequest(ctx, "PUT", key, Buffer.from("forged"))).status,
+        key,
+      ).toBe(403);
       expect((await gatewayRequest(ctx, "DELETE", key)).status, key).toBe(403);
     }
   });

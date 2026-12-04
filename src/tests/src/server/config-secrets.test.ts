@@ -93,7 +93,8 @@ describe("Stripe secrets", () => {
 });
 
 describe("the core server's segment index key", () => {
-  const key = "9d2f4b6a8c0e1f3a5b7c9d1e3f5a7b9c0d2e4f6a8b0c1d3e5f7a9b1c3d5e7f9a";
+  const key =
+    "9d2f4b6a8c0e1f3a5b7c9d1e3f5a7b9c0d2e4f6a8b0c1d3e5f7a9b1c3d5e7f9a";
   const saved = process.env[INDEX_KEY_ENV];
 
   /** The name an index object with this content has under `macKey`. */

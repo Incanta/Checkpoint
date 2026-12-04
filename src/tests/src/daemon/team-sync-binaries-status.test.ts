@@ -75,7 +75,10 @@ import {
 
 describe("computeBinariesStatus", () => {
   const chain = (...entries: [number, "code" | "content"][]) =>
-    entries.map(([number, kind]) => ({ number, hasCodeChanges: kind === "code" }));
+    entries.map(([number, kind]) => ({
+      number,
+      hasCodeChanges: kind === "code",
+    }));
 
   it("is exact on a changelist with its own usable set", () => {
     const status = computeBinariesStatus(chain([1, "code"]), new Set([1]));
@@ -87,8 +90,14 @@ describe("computeBinariesStatus", () => {
       chain([1, "code"], [2, "content"], [3, "content"]),
       new Set([1]),
     );
-    expect(status.get(2)).toEqual({ status: "compatible", changelistNumber: 1 });
-    expect(status.get(3)).toEqual({ status: "compatible", changelistNumber: 1 });
+    expect(status.get(2)).toEqual({
+      status: "compatible",
+      changelistNumber: 1,
+    });
+    expect(status.get(3)).toEqual({
+      status: "compatible",
+      changelistNumber: 1,
+    });
   });
 
   it("is outdated on an unbuilt code changelist and on every one after it", () => {
@@ -108,7 +117,10 @@ describe("computeBinariesStatus", () => {
     );
     expect(status.get(2)?.status).toBe("outdated");
     expect(status.get(3)).toEqual({ status: "exact", changelistNumber: 3 });
-    expect(status.get(4)).toEqual({ status: "compatible", changelistNumber: 3 });
+    expect(status.get(4)).toEqual({
+      status: "compatible",
+      changelistNumber: 3,
+    });
   });
 
   it("is none before the first usable set, code or content", () => {
@@ -174,8 +186,18 @@ describe("binaries freshness end to end", { timeout: 120_000 }, () => {
     const game = await makeRepo(db, org.id, alice.id, { name: "Game" });
     repoId = game.id;
 
-    builder = await makeSeat(db, { name: "builder", user: alice, repoId, orgId: org.id });
-    artist = await makeSeat(db, { name: "artist", user: bob, repoId, orgId: org.id });
+    builder = await makeSeat(db, {
+      name: "builder",
+      user: alice,
+      repoId,
+      orgId: org.id,
+    });
+    artist = await makeSeat(db, {
+      name: "artist",
+      user: bob,
+      repoId,
+      orgId: org.id,
+    });
     await setTeamSync(artist, { artifactTypes: [TYPE] });
 
     // A committed config, so the app server (which grades the rows) and the
@@ -296,7 +318,10 @@ describe("binaries freshness end to end", { timeout: 120_000 }, () => {
 
   it("is none until the first good build", async () => {
     const cl = await submit("code", 1);
-    expect((await statusOf(cl))[cl]).toEqual({ status: "none", changelistNumber: null });
+    expect((await statusOf(cl))[cl]).toEqual({
+      status: "none",
+      changelistNumber: null,
+    });
   });
 
   it("never grades a type that isn't a build output, like screenshots", async () => {
@@ -335,7 +360,10 @@ describe("binaries freshness end to end", { timeout: 120_000 }, () => {
 
     const result = (await syncLatest(artist)) as {
       syncedChangelistNumber?: number;
-      artifacts?: { applied: { type: string; changelistNumber: number }[]; missing: string[] };
+      artifacts?: {
+        applied: { type: string; changelistNumber: number }[];
+        missing: string[];
+      };
     };
     expect(result.syncedChangelistNumber).toBe(unbuilt);
     expect(result.artifacts?.applied).toEqual([
@@ -359,7 +387,9 @@ describe("binaries freshness end to end", { timeout: 120_000 }, () => {
     /** A Team Sync build of the artist's workspace; resolves when it ends. */
     const localBuild = async () => {
       const daemon = await daemonApi();
-      const { jobId } = await daemon.workspaces.teamSync.build({ ...seatIds(artist) });
+      const { jobId } = await daemon.workspaces.teamSync.build({
+        ...seatIds(artist),
+      });
       for (const deadline = Date.now() + 60_000; ; ) {
         const job = await daemon.jobs.getStatus({ jobId });
         if (job.status === "completed" || job.status === "failed") return job;
@@ -379,8 +409,8 @@ describe("binaries freshness end to end", { timeout: 120_000 }, () => {
     };
 
     const invalidated = async () =>
-      (await getWorkspaceState(artist.root, "sqlite")).teamSync?.appliedArtifacts?.[TYPE]
-        ?.invalidatedByLocalBuild ?? false;
+      (await getWorkspaceState(artist.root, "sqlite")).teamSync
+        ?.appliedArtifacts?.[TYPE]?.invalidatedByLocalBuild ?? false;
 
     it("keeps the local build until the next sync, which puts the downloaded set back", async () => {
       await commitBuildStep("Binaries/Game.exe");

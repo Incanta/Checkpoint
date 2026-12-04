@@ -28,6 +28,7 @@ export default tseslint.config(
       "src/app/.next/**",
       "src/seaweedfs/**",
       "src/longtail/**",
+      "src/core/daemon/daemon-bundle.cjs",
       "logs/**",
       "**/*.log",
       "**/*.pid",
@@ -42,13 +43,14 @@ export default tseslint.config(
   },
 
   // ===========================================================
-  // Core & Desktop — TypeScript + Prettier
+  // Core, Desktop, VS Code, and Tests: TypeScript + Prettier
   // ===========================================================
   {
     files: [
       "src/core/**/*.{ts,tsx}",
       "src/clients/desktop/**/*.{ts,tsx}",
       "src/clients/vscode/**/*.{ts,tsx}",
+      "src/tests/**/*.{ts,tsx}",
     ],
     extends: [
       js.configs.recommended,
@@ -83,7 +85,7 @@ export default tseslint.config(
   },
 
   // ===========================================================
-  // App — Next.js + TypeScript (type-checked)
+  // App: Next.js + TypeScript (type-checked)
   // ===========================================================
   ...compat.extends("next/core-web-vitals").map((config) => ({
     ...config,

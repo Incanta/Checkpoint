@@ -101,7 +101,11 @@ describe("require MFA", () => {
 
   async function giveIdp(user: TestUser, providerId = "okta") {
     await db.account.create({
-      data: { userId: user.id, accountId: `${providerId}-${user.id}`, providerId },
+      data: {
+        userId: user.id,
+        accountId: `${providerId}-${user.id}`,
+        providerId,
+      },
     });
   }
 
@@ -234,8 +238,7 @@ describe("require MFA", () => {
         data: { orgId, userId: blocked.id, role: "MEMBER" },
       });
       privateRepoId = (await makeRepo(db, orgId, owner.id)).id;
-      publicRepoId = (await makeRepo(db, orgId, owner.id, { public: true }))
-        .id;
+      publicRepoId = (await makeRepo(db, orgId, owner.id, { public: true })).id;
     });
 
     it("control: with the setting off, a password-only member keeps access", async () => {
@@ -282,7 +285,11 @@ describe("require MFA", () => {
     it("blocks a non-member holding only a repo grant", async () => {
       const collaborator = await passwordOnlyUser();
       await db.repoRole.create({
-        data: { repoId: privateRepoId, userId: collaborator.id, access: "WRITE" },
+        data: {
+          repoId: privateRepoId,
+          userId: collaborator.id,
+          access: "WRITE",
+        },
       });
       await requireMfa(orgId);
       const caller = await makeAppCaller({ asUser: collaborator });
@@ -361,9 +368,9 @@ describe("require MFA", () => {
       await requireMfa(orgId);
       const caller = await makeAppCaller({ asUser: blocked });
       expect(await codeOf(caller.repo.list({ orgId }))).toBe("FORBIDDEN");
-      expect(
-        await codeOf(caller.repo.createRepo({ orgId, name: "new" })),
-      ).toBe("FORBIDDEN");
+      expect(await codeOf(caller.repo.createRepo({ orgId, name: "new" }))).toBe(
+        "FORBIDDEN",
+      );
       expect(await codeOf(caller.org.getOrgActivity({ orgId }))).toBe(
         "FORBIDDEN",
       );
@@ -450,7 +457,9 @@ describe("require MFA", () => {
       });
       const caller = await makeAppCaller({ asUser: member });
       expect(
-        await codeOf(caller.org.setRequireMfa({ orgId: org.id, enabled: true })),
+        await codeOf(
+          caller.org.setRequireMfa({ orgId: org.id, enabled: true }),
+        ),
       ).toBe("FORBIDDEN");
       expect(await codeOf(caller.org.getMfaReport({ orgId: org.id }))).toBe(
         "FORBIDDEN",
@@ -462,7 +471,9 @@ describe("require MFA", () => {
       const org = await makeOrg(db, { ownerId: owner.id });
       const caller = await makeAppCaller({ asUser: owner });
       expect(
-        await codeOf(caller.org.setRequireMfa({ orgId: org.id, enabled: true })),
+        await codeOf(
+          caller.org.setRequireMfa({ orgId: org.id, enabled: true }),
+        ),
       ).toBe("PRECONDITION_FAILED");
       const row = await db.org.findUniqueOrThrow({ where: { id: org.id } });
       expect(row.requireMfa).toBe(false);
@@ -497,9 +508,9 @@ describe("require MFA", () => {
       expect(
         preview.nonCompliant.find((e) => e.userId === collaborator.id)?.role,
       ).toBeNull();
-      expect(
-        preview.entries.find((e) => e.userId === idpUser.id)?.method,
-      ).toBe("identity-provider");
+      expect(preview.entries.find((e) => e.userId === idpUser.id)?.method).toBe(
+        "identity-provider",
+      );
 
       const after = await caller.org.setRequireMfa({
         orgId: org.id,

@@ -6,14 +6,7 @@
 //
 // If this fails, every other router test will too — fix this first.
 
-import {
-  describe,
-  it,
-  expect,
-  beforeAll,
-  afterAll,
-  beforeEach,
-} from "vitest";
+import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { createTestDb, type TestDb } from "../harness/db";
 import { makeUser } from "../harness/fixtures";
 import { makeAppCaller } from "../harness/caller";

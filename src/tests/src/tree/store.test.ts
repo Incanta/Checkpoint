@@ -29,7 +29,10 @@ describe("Prisma-backed tree block store (R2)", () => {
 
   async function repoId(): Promise<string> {
     const owner = await makeUser(testDb.client);
-    const org = await makeOrg(testDb.client, { ownerId: owner.id, ownerRole: "ADMIN" });
+    const org = await makeOrg(testDb.client, {
+      ownerId: owner.id,
+      ownerRole: "ADMIN",
+    });
     const repo = await makeRepo(testDb.client, org.id, owner.id);
     return repo.id;
   }
@@ -84,7 +87,13 @@ describe("Prisma-backed tree block store (R2)", () => {
       ]).entries(),
     );
     await db.changelist.create({
-      data: { repoId: id, number: 1, message: "", versionIndex: "", stateRootHash: r1 },
+      data: {
+        repoId: id,
+        number: 1,
+        message: "",
+        versionIndex: "",
+        stateRootHash: r1,
+      },
     });
 
     // CL 2: modify a (now from CL 2), keep b, add c (CL 2), remove old.
@@ -98,7 +107,13 @@ describe("Prisma-backed tree block store (R2)", () => {
       ]).entries(),
     );
     await db.changelist.create({
-      data: { repoId: id, number: 2, message: "", versionIndex: "", stateRootHash: r2 },
+      data: {
+        repoId: id,
+        number: 2,
+        message: "",
+        versionIndex: "",
+        stateRootHash: r2,
+      },
     });
 
     const d = await diffStateTrees(db, id, 1, 2);
@@ -128,7 +143,13 @@ describe("Prisma-backed tree block store (R2)", () => {
       new Map([["dir/a.txt", 1]]).entries(),
     );
     await db.changelist.create({
-      data: { repoId: id, number: 1, message: "", versionIndex: "", stateRootHash: r1 },
+      data: {
+        repoId: id,
+        number: 1,
+        message: "",
+        versionIndex: "",
+        stateRootHash: r1,
+      },
     });
 
     // CL 2: modify a, add c.
@@ -141,7 +162,13 @@ describe("Prisma-backed tree block store (R2)", () => {
       ]).entries(),
     );
     await db.changelist.create({
-      data: { repoId: id, number: 2, message: "", versionIndex: "", stateRootHash: r2 },
+      data: {
+        repoId: id,
+        number: 2,
+        message: "",
+        versionIndex: "",
+        stateRootHash: r2,
+      },
     });
 
     // Default: both added and modified fileIds resolved.

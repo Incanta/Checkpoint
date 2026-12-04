@@ -89,7 +89,10 @@ interface Scene {
 }
 
 /** The nested link each game repo's config declares (by repo id). */
-const links = new Map<string, Partial<TeamSyncLinkedRepo> & { changelist: number }>();
+const links = new Map<
+  string,
+  Partial<TeamSyncLinkedRepo> & { changelist: number }
+>();
 
 function configFor(repoId: string): TeamSyncConfig | null {
   const link = links.get(repoId);
@@ -223,8 +226,7 @@ describe("Team Sync nested linked repos", { timeout: 120_000 }, () => {
   });
 
   const childFolder = () => `${s.bobGame.root}/${MOUNT}`;
-  const childFile = (name = "Studio.uplugin") =>
-    path.join(childFolder(), name);
+  const childFile = (name = "Studio.uplugin") => path.join(childFolder(), name);
   const child = () =>
     DaemonManager.Get().linkedSyncDeps().findWorkspaceAt(childFolder());
   const workspacesOfPlugins = () =>
@@ -361,7 +363,9 @@ describe("Team Sync nested linked repos", { timeout: 120_000 }, () => {
       await expect(syncLatest(s.bobGame)).rejects.toThrow(
         /required linked repos are not ready[\s\S]*NoSuchRepo: required at changelist \d+, but its workspace could not be created \(No repo named NoSuchRepo/,
       );
-      expect(existsSync(path.join(s.bobGame.root, "Source/game.cpp"))).toBe(false);
+      expect(existsSync(path.join(s.bobGame.root, "Source/game.cpp"))).toBe(
+        false,
+      );
     });
 
     it("is created even when off by default", async () => {
@@ -548,7 +552,12 @@ describe("Team Sync nested linked repos", { timeout: 120_000 }, () => {
     expect(
       await daemon.workspaces.pending.nestedWorkspaces(seatIds(s.bobGame)),
     ).toEqual([
-      { path: MOUNT, workspaceId: null, workspaceName: null, pendingCount: null },
+      {
+        path: MOUNT,
+        workspaceId: null,
+        workspaceName: null,
+        pendingCount: null,
+      },
     ]);
   });
 });

@@ -190,7 +190,10 @@ function clientFor(identity: Identity): unknown {
           if (typeof name !== "string" || name === "then") return undefined;
           const real: AnyFn = (input) =>
             (
-              identity.caller as unknown as Record<string, Record<string, AnyFn>>
+              identity.caller as unknown as Record<
+                string,
+                Record<string, AnyFn>
+              >
             )[router]![name]!(input);
           const harness = procedureOverrides[router]?.[name];
           const fn: AnyFn =
@@ -426,16 +429,14 @@ export const fakeAddon = {
                 "An artifact upload must name its artifact type. Update Checkpoint.",
               );
             }
-            const attached = await identity.caller.artifact.attachToChangelist(
-              {
-                repoId: options.remoteBasePath.split("/")[2]!,
-                changelistNumber: options.artifactForChangelistNum,
-                versionIndex,
-                modifications: options.modifications,
-                type: options.artifactType,
-                ...(options.artifactReplace && { replace: true }),
-              },
-            );
+            const attached = await identity.caller.artifact.attachToChangelist({
+              repoId: options.remoteBasePath.split("/")[2]!,
+              changelistNumber: options.artifactForChangelistNum,
+              versionIndex,
+              modifications: options.modifications,
+              type: options.artifactType,
+              ...(options.artifactReplace && { replace: true }),
+            });
             return ok({ changelistNumber: attached.changelistNumber });
           }
           const created = await identity.caller.changelist.createChangelist({

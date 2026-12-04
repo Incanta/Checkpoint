@@ -10,8 +10,14 @@ import path from "node:path";
 import { createHighlighter, type HighlighterGeneric } from "shiki";
 
 const repoRoot = path.resolve(__dirname, "../../../..");
-const APP_COPY = path.join(repoRoot, "src/app/src/lib/syntax/angelscript.tmLanguage.json");
-const DESKTOP_COPY = path.join(repoRoot, "src/clients/desktop/src/renderer/syntax/angelscript.tmLanguage.json");
+const APP_COPY = path.join(
+  repoRoot,
+  "src/app/src/lib/syntax/angelscript.tmLanguage.json",
+);
+const DESKTOP_COPY = path.join(
+  repoRoot,
+  "src/clients/desktop/src/renderer/syntax/angelscript.tmLanguage.json",
+);
 
 // Typed with string ids: "angelscript" is a custom grammar, not a bundled one.
 let highlighter: HighlighterGeneric<string, string>;
@@ -50,7 +56,9 @@ function scopeOf(code: string, word: string): string | undefined {
 
 describe("angelscript grammar copies", () => {
   it("keeps the app and desktop copies identical", () => {
-    expect(fs.readFileSync(DESKTOP_COPY, "utf-8")).toBe(fs.readFileSync(APP_COPY, "utf-8"));
+    expect(fs.readFileSync(DESKTOP_COPY, "utf-8")).toBe(
+      fs.readFileSync(APP_COPY, "utf-8"),
+    );
   });
 
   it("registers under the angelscript language id", () => {
@@ -81,12 +89,20 @@ describe("angelscript keywords and literals", () => {
 
   it("colors the n prefix of name literals and keeps the body a string", () => {
     const scopes = scopesOf('FName N = n"Enemy";');
-    expect(scopes).toContainEqual(["n", "storage.type.string.name.angelscript"]);
-    expect(scopes).toContainEqual(["Enemy", "string.quoted.double.name.angelscript"]);
+    expect(scopes).toContainEqual([
+      "n",
+      "storage.type.string.name.angelscript",
+    ]);
+    expect(scopes).toContainEqual([
+      "Enemy",
+      "string.quoted.double.name.angelscript",
+    ]);
   });
 
   it("highlights format string expressions", () => {
-    expect(scopeOf('Print(f"Dist {Dist}");', "{")).toBe("keyword.formatexpression.angelscript");
+    expect(scopeOf('Print(f"Dist {Dist}");', "{")).toBe(
+      "keyword.formatexpression.angelscript",
+    );
   });
 
   it("colors &in / &out / &inout parameter modifiers", () => {
@@ -97,12 +113,20 @@ describe("angelscript keywords and literals", () => {
   });
 
   it("does not treat in/out as keywords outside a reference parameter", () => {
-    expect(scopeOf("int out = in;", "out")).not.toBe("keyword.type.angelscript");
+    expect(scopeOf("int out = in;", "out")).not.toBe(
+      "keyword.type.angelscript",
+    );
   });
 
   it("leaves keywords inside comments as comments", () => {
     expect(scopeOf("// if (x) UFUNCTION()", "if")).toBeUndefined();
-    expect(scopesOf("// if (x)").every(([, s]) => s.startsWith("comment") || s.startsWith("punctuation.definition.comment"))).toBe(true);
+    expect(
+      scopesOf("// if (x)").every(
+        ([, s]) =>
+          s.startsWith("comment") ||
+          s.startsWith("punctuation.definition.comment"),
+      ),
+    ).toBe(true);
   });
 });
 
@@ -115,34 +139,55 @@ describe("angelscript Unreal macros", () => {
   });
 
   it("does not color a macro as a function call", () => {
-    expect(scopeOf("UFUNCTION(BlueprintOverride)", "UFUNCTION")).not.toBe("entity.name.function.angelscript");
+    expect(scopeOf("UFUNCTION(BlueprintOverride)", "UFUNCTION")).not.toBe(
+      "entity.name.function.angelscript",
+    );
   });
 });
 
 describe("angelscript type-name heuristics", () => {
   it.each([
-    ["UStaticMeshComponent Mesh;", "UStaticMeshComponent", "support.type.component.angelscript"],
+    [
+      "UStaticMeshComponent Mesh;",
+      "UStaticMeshComponent",
+      "support.type.component.angelscript",
+    ],
     ["AMyActor Actor;", "AMyActor", "support.type.actor.angelscript"],
     ["FVector V;", "FVector", "support.type.struct.angelscript"],
-    ["ECollisionChannel C;", "ECollisionChannel", "support.type.enum.angelscript"],
+    [
+      "ECollisionChannel C;",
+      "ECollisionChannel",
+      "support.type.enum.angelscript",
+    ],
     ["UObject O;", "UObject", "support.type.angelscript"],
     ["TArray<int> A;", "TArray", "support.type.angelscript"],
     ["auto P = Cast<APawn>(O);", "APawn", "support.type.actor.angelscript"],
-    ["FVector V = FVector(1, 2, 3);", "FVector", "support.type.struct.angelscript"],
+    [
+      "FVector V = FVector(1, 2, 3);",
+      "FVector",
+      "support.type.struct.angelscript",
+    ],
   ])("%s: %s is %s", (code, word, scope) => {
     expect(scopeOf(code, word)).toBe(scope);
   });
 
-  it.each(["MAX_COUNT", "EXIT_CODE", "UNUSED", "Actor", "Foo"])("does not treat %s as a type", (word) => {
-    expect(scopeOf(`int ${word} = 1;`, word)).toBe("source.angelscript");
-  });
+  it.each(["MAX_COUNT", "EXIT_CODE", "UNUSED", "Actor", "Foo"])(
+    "does not treat %s as a type",
+    (word) => {
+      expect(scopeOf(`int ${word} = 1;`, word)).toBe("source.angelscript");
+    },
+  );
 
   it("colors the enum scope before :: as a type, not a namespace", () => {
-    expect(scopeOf("X = ECollisionChannel::ECC_Visibility;", "ECollisionChannel")).toBe("support.type.enum.angelscript");
+    expect(
+      scopeOf("X = ECollisionChannel::ECC_Visibility;", "ECollisionChannel"),
+    ).toBe("support.type.enum.angelscript");
   });
 
   it("colors a plain namespace before ::", () => {
-    expect(scopeOf("float D = Math::Abs(X);", "Math")).toBe("entity.name.namespace.angelscript");
+    expect(scopeOf("float D = Math::Abs(X);", "Math")).toBe(
+      "entity.name.namespace.angelscript",
+    );
   });
 });
 
@@ -157,7 +202,10 @@ describe("angelscript function names", () => {
     expect(scopeOf(code, word)).toBe("entity.name.function.angelscript");
   });
 
-  it.each(["if", "while", "for", "switch", "return"])("keeps %s ( as a keyword", (kw) => {
-    expect(scopeOf(`${kw} (x)`, kw)).toMatch(/^keyword\./);
-  });
+  it.each(["if", "while", "for", "switch", "return"])(
+    "keeps %s ( as a keyword",
+    (kw) => {
+      expect(scopeOf(`${kw} (x)`, kw)).toMatch(/^keyword\./);
+    },
+  );
 });

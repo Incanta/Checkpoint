@@ -5,7 +5,12 @@
 // intend such a change, bump FORMAT_VERSION and regenerate these deliberately.
 
 import { describe, it, expect } from "vitest";
-import { buildTree, BLOCK_BUDGET, MemBlockStore, type StateMap } from "~/server/tree/tree";
+import {
+  buildTree,
+  BLOCK_BUDGET,
+  MemBlockStore,
+  type StateMap,
+} from "~/server/tree/tree";
 
 const SAMPLE: Record<string, number> = {
   "__ExternalActors__/Maps/MyMap/A/0/actor_aaa.uasset": 1201,
@@ -31,7 +36,10 @@ function chain(): StateMap {
   return new Map([["a/b/c/d/e/f/g/only.uasset", 1]]);
 }
 
-async function root(entries: Iterable<[string, number]>, budget: number): Promise<string> {
+async function root(
+  entries: Iterable<[string, number]>,
+  budget: number,
+): Promise<string> {
   return buildTree(entries, new MemBlockStore(), budget);
 }
 
@@ -55,7 +63,9 @@ describe("tree golden vectors (frozen format)", () => {
   });
 
   it("sample at production budget (single leaf block)", async () => {
-    expect(await root(Object.entries(SAMPLE), BLOCK_BUDGET)).toBe(GOLDEN.sample128);
+    expect(await root(Object.entries(SAMPLE), BLOCK_BUDGET)).toBe(
+      GOLDEN.sample128,
+    );
   });
 
   it("sample at tiny budget (inline/ref/demote/split)", async () => {

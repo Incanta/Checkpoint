@@ -150,7 +150,10 @@ describe("nested directory tree (R1)", () => {
     // One directory with many children, forced to chunk with a small budget.
     const dense: StateMap = new Map();
     for (let i = 0; i < 5000; i++) {
-      dense.set(`Content/Materials/Glints/mat_${String(i).padStart(5, "0")}.uasset`, i);
+      dense.set(
+        `Content/Materials/Glints/mat_${String(i).padStart(5, "0")}.uasset`,
+        i,
+      );
     }
     const s1 = new MemBlockStore();
     const r1 = await buildTree(dense.entries(), s1, 4096);
