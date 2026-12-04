@@ -1,6 +1,6 @@
 {
-  "server_version": "0.4.15",
-  "client_version": "0.4.15",
+  "server_version": "0.5.0",
+  "client_version": "0.5.0",
   "server_api": 2,
   "min_server_api": 2,
   "daemon_api": 2,

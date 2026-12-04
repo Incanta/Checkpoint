@@ -1,6 +1,6 @@
 {
   "name": "@checkpointvcs/daemon",
-  "version": "0.4.15",
+  "version": "0.5.0",
   "description": "",
   "main": "lib/index.js",
   "types": "lib/index.d.ts",
@@ -31,7 +31,7 @@
   },
   "dependencies": {
     "@checkpointvcs/common": "workspace:*",
-    "@checkpointvcs/longtail-addon": "3.1.0",
+    "@checkpointvcs/longtail-addon": "3.2.0",
     "@modelcontextprotocol/sdk": "^1.32.0",
     "better-sqlite3": "^13.0.3",
     "commander": "^14.0.3",

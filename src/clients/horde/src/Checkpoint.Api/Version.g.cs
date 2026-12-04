@@ -7,7 +7,7 @@ namespace Checkpoint.Api;
 public static class CheckpointVersion
 {
 	/// <summary>Version of this client library.</summary>
-	public const string ClientVersion = "0.4.15";
+	public const string ClientVersion = "0.5.0";
 
 	/// <summary>Server API level this client was built against.</summary>
 	public const int ServerApi = 2;
