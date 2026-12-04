@@ -1,0 +1,70 @@
+name: Feature request
+description: Suggest a new feature or an improvement to an existing one.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the suggestion. Describing the problem you are trying to solve helps more than a specific solution, since there may be a better fit for how Checkpoint works.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem are you trying to solve?
+      description: Describe the workflow and where it gets in your way today.
+      placeholder: Our artists have to ask a programmer every time they need to know which changelist broke the build.
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: What would you like to happen?
+      description: Describe the behavior you have in mind. Mockups, example commands, or config snippets are welcome.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives and workarounds
+      description: What do you do today instead? Have you seen this solved well in another tool (Perforce, Git, Plastic, etc.)?
+    validations:
+      required: false
+
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      multiple: true
+      options:
+        - Desktop app
+        - CLI (chk)
+        - Daemon / background service
+        - Web app (server UI)
+        - Server / storage
+        - Self-hosting (Docker Compose, install, upgrade)
+        - Team Sync
+        - Unreal Engine plugin
+        - VS Code extension
+        - Horde integration
+        - Documentation
+        - Not sure
+    validations:
+      required: false
+
+  - type: input
+    id: team
+    attributes:
+      label: Team size and project type
+      description: Optional, but it helps us prioritize. For example "12 people, Unreal Engine 5 game, ~400 GB repo".
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched existing issues and this has not been requested already.
+          required: true

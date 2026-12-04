@@ -1,0 +1,163 @@
+name: Bug report
+description: Something in Checkpoint does not work the way it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. The fastest bugs to fix are the ones we can reproduce ourselves, so the reproduction section matters most.
+
+        Before you file, please check [Troubleshooting](https://checkpointvcs.com/docs/troubleshooting) and search [existing issues](https://github.com/Incanta/Checkpoint/issues?q=is%3Aissue).
+
+        **Do not include passwords, tokens, API keys, or `~/.checkpoint/auth.json`** in this issue.
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: A short description of the bug. Include the exact error message if there is one.
+      placeholder: Pulling a branch with a renamed folder fails with "file not found" and leaves the workspace half-updated.
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect to happen?
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: |
+        Numbered steps, starting from a known state (a fresh workspace, a specific changelist, etc.). Include the exact commands you ran or the buttons you clicked.
+      placeholder: |
+        1. Create a new repo and workspace: `chk init ...`
+        2. Add `Content/Maps/Level.umap` and submit
+        3. Rename `Content/Maps` to `Content/Levels` and submit
+        4. On a second workspace, run `chk pull`
+        5. See error: ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro-project
+    attributes:
+      label: Minimal reproduction project or script
+      description: |
+        If the bug depends on specific files or project structure, a minimal reproduction saves a lot of back and forth. Any of these is great:
+        - A link to a public Git repo or zip containing a small project that triggers the bug (strip it down to only what is needed)
+        - A shell or PowerShell script that creates the files and runs the `chk` commands that reproduce it
+        - A description of the file layout and sizes if you cannot share the files (for example "3 files of 4 GB each in nested folders")
+
+        Leave it empty if the steps above are enough on their own.
+      placeholder: https://github.com/you/checkpoint-repro-renamed-folder
+    validations:
+      required: false
+
+  - type: dropdown
+    id: reproducibility
+    attributes:
+      label: How often does it happen?
+      options:
+        - Every time
+        - Sometimes
+        - Only happened once
+    validations:
+      required: true
+
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      description: Where did you see the problem? Pick all that apply.
+      multiple: true
+      options:
+        - Desktop app
+        - CLI (chk)
+        - Daemon / background service
+        - Web app (server UI)
+        - Server / storage
+        - Self-hosting (Docker Compose, install, upgrade)
+        - Team Sync
+        - Unreal Engine plugin
+        - VS Code extension
+        - Horde integration
+        - Installer / updater
+        - Not sure
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Checkpoint version
+      description: Run `chk --version`, or check the About section of the desktop app. Include the server version too if you know it.
+      placeholder: "client 0.9.2, server 0.9.2"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Client operating system
+      multiple: true
+      options:
+        - Windows
+        - macOS
+        - Linux
+    validations:
+      required: true
+
+  - type: dropdown
+    id: hosting
+    attributes:
+      label: Server setup
+      options:
+        - Self-hosted (Docker Compose)
+        - Self-hosted (other)
+        - Local development (`yarn dev`)
+        - Not sure
+    validations:
+      required: false
+
+  - type: input
+    id: storage
+    attributes:
+      label: Storage backend
+      description: Optional. For example local disk, S3, R2, SeaweedFS, MinIO.
+    validations:
+      required: false
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log bundle and relevant logs
+      description: |
+        Please attach a log bundle. In the desktop app open **Settings**, **Troubleshooting**, **Collect logs**, or run `chk bug-report` in a terminal. Drag the zip from `~/.checkpoint/bug-reports/` into this box. Tokens, passwords, emails, and your username are redacted, but please look it over before sharing.
+
+        For server-side problems, see [collecting server logs](https://checkpointvcs.com/docs/troubleshooting) and redact them with `chk redact`.
+
+        You can also paste short log excerpts here. Wrap them in triple backticks so they stay readable.
+    validations:
+      required: false
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else?
+      description: Screenshots, workarounds you found, when it started (for example after an upgrade), or anything else that might help.
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched existing issues and this is not a duplicate.
+          required: true
+        - label: I removed any passwords, tokens, or other secrets from this report.
+          required: true
