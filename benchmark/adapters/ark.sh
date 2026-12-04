@@ -30,7 +30,7 @@
 ADAPTER_SUPPORTS_COMMIT="false"
 
 ARK="/usr/local/bin/ark"
-ARK_ZIP_URL="https://ark-vcs.com/static/versions/Ark-Vcs_1_1_2_linux.zip"
+ARK_ZIP_URL="https://ark-vcs.com/static/versions/Ark-Vcs_1_1_3_linux.zip"
 
 # First user to connect auto-registers as admin.
 ARK_EMAIL="admin@bench.dev"
