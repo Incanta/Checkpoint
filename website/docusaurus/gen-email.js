@@ -91,10 +91,13 @@ const unsubscribeFooter = `
 
   headerSpan.innerHTML = `${headerSpan.innerHTML} · <a href="https://checkpointvcs.com/blog/${blogPostName}?ref=newsletter" target="_blank">View in browser</a>`;
 
-  wrapper.querySelector("div>.row>aside").remove();
-  wrapper.querySelector("div>.row>div").remove();
-  wrapper.querySelector("article").querySelector("footer").remove();
-  wrapper.querySelector("main").querySelector("nav").remove();
+  // Strip the blog sidebar, TOC column, post footer, and prev/next pagination.
+  // Some of these are absent depending on the post (e.g. no pagination when
+  // there is only one post), so skip whatever isn't there.
+  wrapper.querySelector("div>.row>aside")?.remove();
+  wrapper.querySelector("div>.row>div")?.remove();
+  wrapper.querySelector("article footer")?.remove();
+  wrapper.querySelector("main nav")?.remove();
 
   const htmlBody = `${wrapper.outerHTML
     .replace(/src="\//g, `src="https://checkpointvcs.com/`)
