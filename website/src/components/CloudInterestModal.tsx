@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 
 const USER_COUNT_OPTIONS = [
   "1",
@@ -93,9 +94,11 @@ export default function CloudInterestModal({
     }
   };
 
-  return (
+  // Portal to <body> so the overlay isn't trapped in the stacking context of
+  // whichever section opened it (the hero's content sits under the navbar).
+  return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      className="fixed inset-0 z-[100] flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"
       aria-label="Register your interest in Checkpoint Cloud"
@@ -157,9 +160,21 @@ export default function CloudInterestModal({
             <h2 className="text-2xl font-bold tracking-tight mb-2">
               Register your interest
             </h2>
+            {/*
+              NOTE: This copy partially duplicates the "Will there be a
+              managed cloud service for Checkpoint?" answer in Faq.tsx. If
+              you change the status of the cloud offering here, update the
+              FAQ too (and its "What's the catch?" answer).
+            */}
+            <p className="text-muted text-sm mb-3">
+              A managed cloud service is something we&apos;re actively
+              exploring. We&apos;ve paused its development to focus on the
+              self-hosted experience and see if there&apos;s enough demand
+              for it.
+            </p>
             <p className="text-muted text-sm mb-6">
-              Tell us a bit about your team to let us know you&apos;re
-              interested in a cloud offering of Checkpoint!
+              Tell us a bit about your team to help us gauge demand.
+              Self-hosting is free and fully featured today.
             </p>
 
             <form onSubmit={handleSubmit} className="flex flex-col gap-4">
@@ -268,6 +283,7 @@ export default function CloudInterestModal({
           </>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

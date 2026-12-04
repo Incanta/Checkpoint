@@ -56,6 +56,9 @@ const faqs: {
       </span>
     ),
   },
+  // NOTE: This answer is partially duplicated in the intro copy of
+  // CloudInterestModal.tsx. If you change the status of the cloud offering
+  // here, update the modal too.
   {
     question: "Will there be a managed cloud service for Checkpoint?",
     answer: ({ onSubmitInterest }) => (

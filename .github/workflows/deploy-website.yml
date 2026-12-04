@@ -19,8 +19,13 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
+      # Full history (without blobs) so the site can date the benchmark
+      # results from the last commit that touched them.
       - name: Checkout
         uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          filter: blob:none
 
       - name: Setup Node
         uses: actions/setup-node@v4

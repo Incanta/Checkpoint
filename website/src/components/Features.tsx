@@ -1,3 +1,13 @@
+import type { ReactNode } from "react";
+
+function DocLink({ href, children }: { href: string; children: ReactNode }) {
+  return (
+    <a href={href} className="text-primary-light hover:underline">
+      {children}
+    </a>
+  );
+}
+
 function Icon({ d }: { d: string }) {
   return (
     <svg
@@ -12,11 +22,11 @@ function Icon({ d }: { d: string }) {
   );
 }
 
-const features = [
+const features: { title: string; description: ReactNode; icon: ReactNode }[] = [
   {
-    title: "Checkouts & Locking",
+    title: "Branch-Aware Locking",
     description:
-      "Check out a file to claim it, so nobody else edits the same mesh or texture. Binary files get exclusive locks; text files auto-merge. No merge headaches on art files.",
+      "Check out a binary file to lock it, and the lock follows your branch hierarchy: a file locked on main stays locked on every feature branch made from it. Checkouts of stale files are refused, so nobody starts work on an old version.",
     icon: (
       <Icon d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
     ),
@@ -31,16 +41,31 @@ const features = [
   },
   {
     title: "Pending Changelists",
-    description:
-      "Stage work into separate pending changelists and submit each on its own, Perforce-style. Revert files you never changed in one click.",
+    description: (
+      <>
+        Stage work into separate pending changelists and submit each on its
+        own, Perforce-style. A background daemon watches your workspace, so
+        no change goes untracked and you never need to reconcile. Build
+        machines can use the{" "}
+        <DocLink href="/docs/clients/cli">headless CLI</DocLink>.
+      </>
+    ),
     icon: (
       <Icon d="M3.75 12h16.5m-16.5 3.75h16.5M3.75 19.5h16.5M5.625 4.5h12.75a1.875 1.875 0 010 3.75H5.625a1.875 1.875 0 010-3.75z" />
     ),
   },
   {
     title: "Branches & Merge Requests",
-    description:
-      "Branch-based workflows with merge requests, changelist reviews, labels, and built-in issues. Text files merge three ways; a merge that would lose a change is refused.",
+    description: (
+      <>
+        Branch-based workflows with merge requests, changelist reviews, labels,
+        and built-in issues, plus experimental support for{" "}
+        <DocLink href="/docs/guides/issue-trackers">
+          external issue trackers
+        </DocLink>{" "}
+        like Jira, HacknPlan, and Codecks.
+      </>
+    ),
     icon: (
       <Icon d="M7.5 21L3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0L16.5 12M21 7.5H7.5" />
     ),
@@ -54,11 +79,25 @@ const features = [
     ),
   },
   {
-    title: "Every Client You Need",
+    title: "One Client for Everyone",
     description:
-      "Desktop app, CLI, web UI, VS Code extension, Unreal Engine plugin, and an Unreal Horde integration for CI. Artists and programmers both get first-class tools.",
+      "One desktop app that works for artists and programmers alike, backed by a CLI, web UI, VS Code extension, and Unreal Engine plugin that all share the same workspace.",
     icon: (
       <Icon d="M9 17.25v1.007a3 3 0 01-.879 2.122L7.5 21h9l-.621-.621A3 3 0 0115 18.257V17.25m6-12V15a2.25 2.25 0 01-2.25 2.25H5.25A2.25 2.25 0 013 15V5.25m18 0A2.25 2.25 0 0018.75 3H5.25A2.25 2.25 0 003 5.25m18 0V12a2.25 2.25 0 01-2.25 2.25H5.25A2.25 2.25 0 013 12V5.25" />
+    ),
+  },
+  {
+    title: "Unreal Horde Support",
+    description: (
+      <>
+        Point{" "}
+        <DocLink href="/docs/horde">Horde</DocLink> streams at a Checkpoint
+        branch: new changelists trigger builds, agents sync to the exact
+        changelist, and build results show up as badges in Team Sync.
+      </>
+    ),
+    icon: (
+      <Icon d="M11.42 15.17L17.25 21A2.652 2.652 0 0021 17.25l-5.877-5.877M11.42 15.17l2.496-3.03c.317-.384.74-.626 1.208-.766M11.42 15.17l-4.655 5.653a2.548 2.548 0 11-3.586-3.586l6.837-5.63m5.108-.233c.55-.164 1.163-.188 1.743-.14a4.5 4.5 0 004.486-6.336l-3.276 3.277a3.004 3.004 0 01-2.25-2.25l3.276-3.276a4.5 4.5 0 00-6.336 4.486c.091 1.076-.071 2.264-.904 2.95l-.102.085m-1.745 1.437L5.909 7.5H4.5L2.25 3.75l1.5-1.5L7.5 4.5v1.409l4.26 4.26m-1.745 1.437l1.745-1.437m6.615 8.206L15.75 15.75M4.867 19.125h.008v.008h-.008v-.008z" />
     ),
   },
   {
@@ -113,7 +152,7 @@ export default function Features() {
           {features.map((feature) => (
             <div
               key={feature.title}
-              className="group glass rounded-2xl p-8 transition-all duration-300 hover:bg-surface-hover hover:border-border-light hover:scale-[1.02]"
+              className="group glass rounded-2xl p-8 lg:[&:nth-child(3n+1):last-child]:col-start-2 transition-all duration-300 hover:bg-surface-hover hover:border-border-light hover:scale-[1.02]"
             >
               <div className="mb-4 inline-flex items-center justify-center w-12 h-12 rounded-xl bg-primary/10 text-primary group-hover:bg-primary/20 transition-colors">
                 {feature.icon}

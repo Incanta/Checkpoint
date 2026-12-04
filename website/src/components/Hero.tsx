@@ -1,5 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
+import CloudInterestButton from "./CloudInterestButton";
 
 export default function Hero() {
   return (
@@ -101,13 +102,14 @@ export default function Hero() {
         </p>
 
         {/* CTA Buttons */}
-        <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
+        <div className="flex flex-col items-center justify-center gap-4">
           <Link
             href="/download"
-            className="group relative rounded-full bg-primary px-8 py-3.5 text-base font-semibold text-white transition-all hover:bg-primary-light hover:shadow-xl hover:shadow-primary/30 hover:scale-[1.02]"
+            className="group relative rounded-full bg-primary px-12 py-3.5 text-base font-semibold text-white transition-all hover:bg-primary-light hover:shadow-xl hover:shadow-primary/30 hover:scale-[1.02]"
           >
             <span className="relative z-10">Download</span>
           </Link>
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
           <a
             href="/docs/quickstart"
             className="group flex items-center gap-2 rounded-full glass px-8 py-3.5 text-base font-semibold text-foreground transition-all hover:bg-surface-hover hover:scale-[1.02]"
@@ -127,6 +129,8 @@ export default function Hero() {
             </svg>
             Host a Server
           </a>
+          <CloudInterestButton />
+          </div>
         </div>
 
         {/* Supported workflows */}
