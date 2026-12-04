@@ -43,6 +43,14 @@ export default function Footer() {
             >
               Contact
             </a>
+            <a
+              href="https://incanta.dev/ai-use"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hover:text-foreground transition-colors"
+            >
+              AI Use
+            </a>
             {/* <a
               href="https://app.checkpointvcs.com"
               className="hover:text-foreground transition-colors"

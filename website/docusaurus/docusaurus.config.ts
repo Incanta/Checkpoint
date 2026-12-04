@@ -143,6 +143,10 @@ const config: Config = {
               label: "Home",
               href: "https://checkpointvcs.com",
             },
+            {
+              label: "AI Use",
+              href: "https://incanta.dev/ai-use",
+            },
           ],
         },
       ],
