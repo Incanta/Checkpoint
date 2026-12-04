@@ -1,5 +1,3 @@
-"use client";
-
 import blogArchive from "@/blog-archive.json";
 
 interface BlogPost {

@@ -14,10 +14,10 @@ export default function Home() {
       <main className="flex-1">
         <Hero />
         <Features />
+        <RecentPosts />
         <PerformanceMetrics />
         <Faq />
         <Newsletter />
-        {/* <RecentPosts /> */}
       </main>
       <Footer />
     </>
