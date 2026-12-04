@@ -146,7 +146,7 @@ const config: Config = {
           ],
         },
       ],
-      copyright: `Copyright © ${new Date().getFullYear()} Incanta. All rights reserved.`,
+      copyright: `<a href="https://incanta.dev" target="_blank" rel="noopener noreferrer">Built by Incanta</a><br/>Copyright © ${new Date().getFullYear()} Incanta. All rights reserved.`,
     },
     prism: {
       theme: themes.github,
