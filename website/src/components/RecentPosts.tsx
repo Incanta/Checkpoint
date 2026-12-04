@@ -36,7 +36,7 @@ export default function RecentPosts() {
         </div>
 
         {/* Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="flex flex-wrap justify-center gap-6">
           {posts.map((post) => {
             const blogDate = new Date(post.metadata.date.split("T")[0]);
             const dateTokens = blogDate.toDateString().split(" ");
@@ -46,7 +46,7 @@ export default function RecentPosts() {
               <a
                 key={post.id}
                 href={post.metadata.permalink}
-                className="group glass rounded-2xl p-6 flex flex-col justify-between gap-4 transition-all hover:bg-surface-hover hover:scale-[1.02]"
+                className="group glass rounded-2xl p-6 w-full sm:w-[calc((100%-1.5rem)/2)] lg:w-[calc((100%-3rem)/3)] flex flex-col justify-between gap-4 transition-all hover:bg-surface-hover hover:scale-[1.02]"
               >
                 <div>
                   <h3 className="text-base font-semibold leading-snug line-clamp-2 group-hover:text-primary-light transition-colors">
