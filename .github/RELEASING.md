@@ -7,12 +7,12 @@ There are two delivery streams. Clients and servers subscribe to one of them.
 |                   | `nightly`                                         | `release`                                      |
 | ----------------- | ------------------------------------------------- | ---------------------------------------------- |
 | Trigger           | Schedule (08:00 UTC) or manual                    | Manual only                                    |
-| Version           | `<next patch>-nightly.<YYYYMMDDHHmm>.g<sha>`      | Whatever `versions.json` says                  |
+| Version           | `<next patch>-nightly.<YYYYMMDDHHmm>.g<sha>`      | The dispatch inputs, else what is committed    |
 | Server bundles    | Signed assets on the rolling `nightly` prerelease | Signed assets on `v<version>`                  |
 | Installers        | Rolling `nightly` GitHub prerelease               | Draft release `v<version>`, published by hand  |
 | npm addon         | `nightly` dist-tag                                | `latest` dist-tag                              |
 | VS Code extension | `.vsix` on the prerelease, no marketplace publish | Marketplace + Open VSX, `.vsix` on the release |
-| Commits to `main` | None                                              | Addon version bump only                        |
+| Commits to `main` | None                                              | The version bumps for the run                  |
 
 Server builds ship as **signed deployment bundles**, not container images. See [Server deployment](#server-deployment) below.
 
@@ -57,19 +57,26 @@ git push --delete origin cd-marker/client
 
 ## Cutting a release
 
-1. Bump the versions and commit:
+Do **not** bump versions by hand first. CD does it, in the right order.
 
-   ```bash
-   node scripts/set-version.js 0.5.0
-   git commit -am "chore: 0.5.0"
-   git push
-   ```
+1. Run **CD** from the Actions tab, from `main`, with:
+   - `stream: release`
+   - `version`: the server + client version to release, e.g. `0.5.1`. Blank keeps `versions.json`.
+   - `addon_version`: the longtail addon version to ship, e.g. `3.2.1`. Blank keeps the committed one. GitHub cannot pre-fill these fields, so check the current values in `versions.json` and `src/longtail/addon/package.json`.
+   - `dry_run: true` the first time. The plan job's summary shows the resolved versions and which components build, and why.
 
-   Use `--client` / `--server` to move them independently, and the `--*-api` flags when the wire format actually breaks.
+2. Run it again without `dry_run`. In order, the run:
+   - publishes the addon **only if `addon_version` is not on npm yet**, then commits the new pins and refreshed `yarn.lock` (`chore: release @checkpointvcs/longtail-addon vX`). An `addon_version` that is already published is reused, never rebuilt.
+   - commits the server/client version (`scripts/set-version.js`) and, for a reused addon, its pin (`chore: release vX`).
+   - builds server, client and vscode from that commit. With `components: auto` a release always builds all three (their marker tags are shared with nightly, so change detection says nothing about what has not been released). An explicit `components` list narrows that, but a new `version` still forces all three and a new addon still forces server and client.
 
-2. Run **CD** from the Actions tab with `stream: release`. Leave `components: auto` unless you want to force something.
+3. The run publishes the signed server bundles and leaves a **draft** GitHub release. Review it, then publish.
 
-3. The run publishes the signed server bundles and the npm addon, and leaves a **draft** GitHub release. Review it, then publish.
+Why CD bumps rather than you: every workspace pins the addon exactly and installs with `--immutable`, so a commit pinning an addon version that is not on npm yet breaks every install (and every push-triggered workflow) until it is published. CD commits the pin only after publishing.
+
+If the plan stops with "predates the addon sources in this tree", the addon sources changed since the `addon_version` you asked for was published. Pick a new `addon_version`.
+
+Separate server/client versions, and the integer `--*-api` versions for a wire-format break, are still `scripts/set-version.js` flags: commit those by hand before dispatching (they do not touch the addon, so they are safe to push), and leave `version` blank.
 
 Publishing the draft is what makes the release real: `releases/latest` moves, the website download page follows it, and clients on the `release` channel start seeing it.
 
@@ -240,7 +247,7 @@ Both publishes pass `--skip-duplicate`, so re-running a release that already wen
 
 All the publish workflows still accept `workflow_dispatch`, so a single component can be rebuilt without the orchestrator:
 
-- `Publish Longtail Addon` needs an explicit `version`, and defaults to committing the bump.
+- `Publish Longtail Addon` needs an explicit `version`, and defaults to committing the bump. It refuses a version already on npm before building anything. If you publish this way, a later release reuses that version when you pass it as `addon_version` (or it is already committed).
 - `Publish Server Bundles` defaults to `versions.json` and the `release` stream.
 - `Build Installers` defaults to `versions.json` and the `release` stream.
 - `Publish VS Code Extension` defaults to `versions.json` and the `release` stream. Untick `publish` to build and attach the `.vsix` without touching either marketplace.

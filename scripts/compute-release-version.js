@@ -1,9 +1,13 @@
 #!/usr/bin/env node
 // Compute the versions a CD run should stamp, for either delivery stream.
 //
-//   release  Uses versions.json / the addon package.json verbatim. Bumping
-//            those is a deliberate, committed act (scripts/set-version.js), so
-//            the release stream never invents a version.
+//   release  Uses the --version / --addon-version the run was dispatched with,
+//            falling back to versions.json / the addon package.json for any
+//            left blank. The release stream never invents a version: either a
+//            person typed it or it is already committed. When a requested
+//            version differs from the committed one, app_bump / addon_bump
+//            tell release.yaml to write it back (scripts/set-version.js,
+//            scripts/set-addon-version.js) as part of the run.
 //
 //   nightly  Bumps the patch of each released version and appends a semver
 //            prerelease: <next>-nightly.<YYYYMMDDHHmm>.g<shortsha>
@@ -20,10 +24,16 @@
 //
 // Usage:
 //   node scripts/compute-release-version.js --stream nightly|release
+//                                           [--version <semver>]
+//                                           [--addon-version <semver>]
 //                                           [--sha <sha>] [--now <iso>] [--json]
 //
-// Writes server_version / client_version / addon_version to GITHUB_OUTPUT when
-// it is set, and prints them either way.
+//   --version        Release only: server + client version. Blank = committed.
+//   --addon-version  Release only: longtail addon version. Blank = committed.
+//
+// Writes server_version / client_version / addon_version / channel /
+// app_bump / addon_bump to GITHUB_OUTPUT when it is set, and prints them
+// either way.
 
 const fs = require("fs");
 const path = require("path");
@@ -38,6 +48,8 @@ let stream = null;
 let sha = null;
 let nowIso = null;
 let asJson = false;
+let requestedVersion = "";
+let requestedAddonVersion = "";
 
 for (let i = 0; i < args.length; i++) {
   const a = args[i];
@@ -45,6 +57,9 @@ for (let i = 0; i < args.length; i++) {
   const flag = eq === -1 ? a : a.slice(0, eq);
   const inline = eq === -1 ? null : a.slice(eq + 1);
   if (flag === "--stream") stream = inline ?? args[++i];
+  else if (flag === "--version") requestedVersion = (inline ?? args[++i] ?? "").trim();
+  else if (flag === "--addon-version")
+    requestedAddonVersion = (inline ?? args[++i] ?? "").trim();
   else if (flag === "--sha") sha = inline ?? args[++i];
   else if (flag === "--now") nowIso = inline ?? args[++i];
   else if (flag === "--json") asJson = true;
@@ -58,6 +73,33 @@ if (stream !== "nightly" && stream !== "release") {
   console.error("usage: compute-release-version.js --stream nightly|release");
   process.exit(1);
 }
+
+// Nightlies derive their versions; accepting an override there would only
+// invite the belief that it did something.
+if (stream === "nightly" && (requestedVersion || requestedAddonVersion)) {
+  console.error(
+    "--version / --addon-version apply to the release stream only; leave them blank for nightly",
+  );
+  process.exit(1);
+}
+
+// Strict x.y.z with an optional prerelease. A leading "v" is a common slip
+// when typing into the dispatch form, so it is accepted and dropped.
+const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z.-]+)?$/;
+function normalizeRequested(value, label) {
+  if (!value) return "";
+  const v = value.replace(/^v/, "");
+  if (!SEMVER.test(v)) {
+    console.error(`${label} must be semver like 1.2.3, got "${value}"`);
+    process.exit(1);
+  }
+  return v;
+}
+requestedVersion = normalizeRequested(requestedVersion, "--version");
+requestedAddonVersion = normalizeRequested(
+  requestedAddonVersion,
+  "--addon-version",
+);
 
 // ─── Inputs ─────────────────────────────────────────────────────────
 
@@ -115,13 +157,24 @@ function forStream(released) {
   return stream === "release" ? released : `${nextPatch(released)}-${suffix}`;
 }
 
+const serverVersion = requestedVersion || versions.server_version;
+const clientVersion = requestedVersion || versions.client_version;
+const addonVersion = requestedAddonVersion || addonPkg.version;
+
 const result = {
   stream,
-  server_version: forStream(versions.server_version),
-  client_version: forStream(versions.client_version),
-  addon_version: forStream(addonPkg.version),
+  server_version: forStream(serverVersion),
+  client_version: forStream(clientVersion),
+  addon_version: forStream(addonVersion),
   // npm dist-tag and container/GitHub-release channel name.
   channel: stream === "release" ? "latest" : "nightly",
+  // Whether the run has to write a version back to the branch. Always false
+  // for nightly, which never commits.
+  app_bump:
+    stream === "release" &&
+    (serverVersion !== versions.server_version ||
+      clientVersion !== versions.client_version),
+  addon_bump: stream === "release" && addonVersion !== addonPkg.version,
 };
 
 // ─── Report ─────────────────────────────────────────────────────────

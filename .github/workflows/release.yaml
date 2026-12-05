@@ -8,10 +8,18 @@ run-name: CD ${{ inputs.stream || 'nightly' }}${{ inputs.dry_run && ' (dry run)'
 #            Publishes prerelease versions onto a rolling `nightly` GitHub
 #            prerelease, under an npm `nightly` dist-tag.
 #
-#   release  Manual. Builds from the versions already committed in versions.json
-#            and src/longtail/addon/package.json, publishes the npm `latest`
-#            dist-tag, and leaves the GitHub release as a draft to be published
-#            by hand.
+#   release  Manual. Takes the server/client `version` and `addon_version` to
+#            release as dispatch inputs (blank keeps what is committed in
+#            versions.json and src/longtail/addon/package.json). Publishes the
+#            addon only if that version is not on npm yet, then commits any
+#            version change back to the branch (the `bump` job) before the
+#            server, client and vscode jobs build from that commit. Publishes
+#            the npm `latest` dist-tag and leaves the GitHub release as a draft
+#            to be published by hand.
+#
+#            Versions are bumped HERE rather than by hand beforehand so that the
+#            branch never carries a pin to an addon that is not published yet;
+#            every `yarn install --immutable` on it would fail until it was.
 #
 # Component definitions, path filters and the cascade rules live in
 # .github/release-config.json.
@@ -28,10 +36,29 @@ on:
         type: choice
         options: [nightly, release]
         default: nightly
+      # GitHub cannot pre-fill a dispatch input from the repo, so blank stands
+      # for "what is committed". The plan job's summary shows what it resolved.
+      version:
+        description: >-
+          Release only. Server + client version to release, e.g. 0.5.1. Blank
+          keeps the version in versions.json.
+        required: false
+        type: string
+        default: ""
+      addon_version:
+        description: >-
+          Release only. longtail-addon version to ship, e.g. 3.2.1. Built and
+          published if not on npm yet, reused if it is. Blank keeps the
+          committed version.
+        required: false
+        type: string
+        default: ""
       components:
         description: >-
-          Which components to build: "auto" for change detection, "all", or a
-          comma-separated subset of longtail-addon,server,client
+          Which components to build: "auto", "all", or a comma-separated subset
+          of longtail-addon,server,client,vscode. "auto" is change detection on
+          nightly; on release it builds server, client and vscode, and the addon
+          only if addon_version is not on npm yet.
         required: false
         type: string
         default: auto
@@ -59,16 +86,18 @@ jobs:
   plan:
     runs-on: ubuntu-latest
     outputs:
-      longtail_addon: ${{ steps.detect.outputs.longtail_addon }}
-      server: ${{ steps.detect.outputs.server }}
-      vscode: ${{ steps.detect.outputs.vscode }}
-      client: ${{ steps.detect.outputs.client }}
+      longtail_addon: ${{ steps.components.outputs.longtail_addon }}
+      server: ${{ steps.components.outputs.server }}
+      vscode: ${{ steps.components.outputs.vscode }}
+      client: ${{ steps.components.outputs.client }}
       head: ${{ steps.detect.outputs.head }}
       stream: ${{ steps.stream.outputs.stream }}
       channel: ${{ steps.version.outputs.channel }}
       server_version: ${{ steps.version.outputs.server_version }}
       client_version: ${{ steps.version.outputs.client_version }}
       addon_version: ${{ steps.version.outputs.addon_version }}
+      app_bump: ${{ steps.version.outputs.app_bump }}
+      addon_bump: ${{ steps.version.outputs.addon_bump }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -96,10 +125,61 @@ jobs:
 
       - name: Compute versions
         id: version
+        env:
+          # Via the environment for the same reason as COMPONENTS above.
+          VERSION: ${{ inputs.version }}
+          ADDON_VERSION: ${{ inputs.addon_version }}
         run: |
           node scripts/compute-release-version.js \
             --stream "${{ steps.stream.outputs.stream }}" \
-            --sha "${{ steps.detect.outputs.head }}"
+            --sha "${{ steps.detect.outputs.head }}" \
+            --version "$VERSION" \
+            --addon-version "$ADDON_VERSION"
+
+      - name: Decide what builds
+        id: components
+        run: |
+          node scripts/resolve-release-components.js \
+            --stream "${{ steps.stream.outputs.stream }}" \
+            --addon-version "${{ steps.version.outputs.addon_version }}" \
+            --app-bump "${{ steps.version.outputs.app_bump }}" \
+            --addon-bump "${{ steps.version.outputs.addon_bump }}" \
+            --components-auto "${{ (inputs.components || 'auto') == 'auto' }}" \
+            --detected-longtail-addon "${{ steps.detect.outputs.longtail_addon }}" \
+            --detected-server "${{ steps.detect.outputs.server }}" \
+            --detected-client "${{ steps.detect.outputs.client }}" \
+            --detected-vscode "${{ steps.detect.outputs.vscode }}"
+
+      # The bump job pushes to the branch the run was dispatched from, which a
+      # tag ref cannot take. Fail here, before anything is built or published.
+      - name: Require a branch for version bumps
+        if: >-
+          (steps.version.outputs.app_bump == 'true'
+           || steps.version.outputs.addon_bump == 'true')
+          && github.ref_type != 'branch'
+        run: |
+          echo "::error::This run changes a version and has to commit it, but it was dispatched from ${{ github.ref_type }} ${{ github.ref_name }}. Dispatch it from a branch."
+          exit 1
+
+      # The checks below judge the tree this release will actually ship, so
+      # apply the requested versions to this throwaway checkout first. The real
+      # bump is committed later by the `addon` and `bump` jobs.
+      - name: Apply the requested versions locally
+        if: >-
+          steps.version.outputs.app_bump == 'true'
+          || steps.version.outputs.addon_bump == 'true'
+        env:
+          APP_BUMP: ${{ steps.version.outputs.app_bump }}
+          ADDON_BUMP: ${{ steps.version.outputs.addon_bump }}
+          CLIENT_VERSION: ${{ steps.version.outputs.client_version }}
+          ADDON_VERSION: ${{ steps.version.outputs.addon_version }}
+        run: |
+          if [ "$APP_BUMP" = "true" ]; then
+            node scripts/set-version.js "$CLIENT_VERSION" --no-build
+          fi
+          if [ "$ADDON_BUMP" = "true" ]; then
+            node scripts/set-addon-version.js "$ADDON_VERSION"
+          fi
 
       # Every consumer pins the addon exactly, so a consumer left behind would
       # bundle a second copy of the native module. Cheap, offline, and always
@@ -117,16 +197,21 @@ jobs:
       # run unattended on a schedule, and a hard stop there would park CD on a
       # condition that predates the run and that nobody is watching for. The
       # `addon-publish-status` job on test.yaml is what keeps that visible.
+      #
+      # On the release stream this is also what catches an addon_version that
+      # is already published but older than the addon sources: the run stops
+      # here and asks for a new addon_version instead of shipping stale native
+      # code.
       - name: Verify the bundled addon matches the addon sources
         if: >-
           steps.stream.outputs.stream == 'release'
-          && steps.detect.outputs.longtail_addon != 'true'
+          && steps.components.outputs.longtail_addon != 'true'
         run: node scripts/check-addon-version.js --sources --registry --strict
 
       - name: Report addon publish status (advisory)
         if: >-
           steps.stream.outputs.stream != 'release'
-          && steps.detect.outputs.longtail_addon != 'true'
+          && steps.components.outputs.longtail_addon != 'true'
         run: node scripts/check-addon-version.js --sources --registry
 
       - name: Summarize
@@ -136,8 +221,8 @@ jobs:
             echo
             echo "- stream: \`${{ steps.stream.outputs.stream }}\`"
             echo "- commit: \`${{ steps.detect.outputs.head }}\`"
-            echo "- client/server version: \`${{ steps.version.outputs.client_version }}\`"
-            echo "- addon version: \`${{ steps.version.outputs.addon_version }}\`"
+            echo "- client/server version: \`${{ steps.version.outputs.client_version }}\` (bump: ${{ steps.version.outputs.app_bump }})"
+            echo "- addon version: \`${{ steps.version.outputs.addon_version }}\` (bump: ${{ steps.version.outputs.addon_bump }}, already on npm: ${{ steps.components.outputs.addon_published }})"
           } >> "$GITHUB_STEP_SUMMARY"
 
   # ============================================================
@@ -160,6 +245,109 @@ jobs:
     secrets: inherit
 
   # ============================================================
+  # Version bump: release stream only
+  #
+  # Writes the requested server/client version, and an addon pin that this run
+  # did NOT publish (the addon job commits its own pin after publishing), back
+  # to the branch. Runs after the addon job so the bump lands on top of the
+  # addon's commit, and everything downstream builds the bumped commit.
+  # ============================================================
+  bump:
+    needs: [plan, addon]
+    if: >-
+      !cancelled()
+      && inputs.dry_run != true
+      && needs.plan.outputs.stream == 'release'
+      && (needs.plan.outputs.app_bump == 'true'
+          || (needs.plan.outputs.addon_bump == 'true'
+              && needs.plan.outputs.longtail_addon != 'true'))
+      && (needs.addon.result == 'success' || needs.addon.result == 'skipped')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      head_sha: ${{ steps.head.outputs.sha }}
+    env:
+      APP_BUMP: ${{ needs.plan.outputs.app_bump }}
+      # Only re-pin here when the addon job did not already do it.
+      ADDON_PIN: ${{ needs.plan.outputs.addon_bump == 'true' && needs.plan.outputs.longtail_addon != 'true' }}
+      CLIENT_VERSION: ${{ needs.plan.outputs.client_version }}
+      ADDON_VERSION: ${{ needs.plan.outputs.addon_version }}
+      TARGET_BRANCH: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.addon.outputs.head_sha || needs.plan.outputs.head }}
+          # The push below rebases onto the branch, which needs a merge base.
+          fetch-depth: 0
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      - name: Set the server/client version
+        if: env.APP_BUMP == 'true'
+        run: node scripts/set-version.js "$CLIENT_VERSION" --no-build
+
+      - name: Pin the already-published addon
+        if: env.ADDON_PIN == 'true'
+        run: |
+          node scripts/set-addon-version.js "$ADDON_VERSION"
+          # The pin is useless (and breaks every --immutable install) until the
+          # lockfile agrees with it. The version is on npm, so this resolves.
+          yarn install --mode=update-lockfile
+
+      - name: Check addon version pins
+        run: node scripts/check-addon-version.js
+
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+          # set-version.js and set-addon-version.js only rewrite tracked files.
+          git add -u
+          if git diff --cached --quiet; then
+            echo "Nothing to commit"
+            exit 0
+          fi
+
+          parts=()
+          [ "$APP_BUMP" = "true" ] && parts+=("v$CLIENT_VERSION")
+          [ "$ADDON_PIN" = "true" ] && parts+=("longtail-addon $ADDON_VERSION")
+          # Deliberately not the addon job's "chore: release
+          # @checkpointvcs/longtail-addon vX" message: check-addon-version.js
+          # treats that one as "built from here", and this commit built nothing.
+          git commit -m "chore: release $(IFS=', '; echo "${parts[*]}")"
+
+          # Same race as the addon job's push: the branch can move while the
+          # plan runs. Nothing is published yet, so a lost race can fail
+          # cleanly, but retry first.
+          pushed=false
+          for attempt in 1 2 3; do
+            git fetch origin "$TARGET_BRANCH"
+            if git rebase "origin/$TARGET_BRANCH" \
+              && git push origin "HEAD:refs/heads/$TARGET_BRANCH"; then
+              pushed=true
+              break
+            fi
+            git rebase --abort || true
+            echo "Push attempt ${attempt} to $TARGET_BRANCH failed; retrying in 5s"
+            sleep 5
+          done
+          if [ "$pushed" != "true" ]; then
+            echo "::error::Could not push the version bump to $TARGET_BRANCH."
+            exit 1
+          fi
+
+      - name: Record head commit
+        id: head
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  # ============================================================
   # Server bundles
   #
   # Server builds ship as signed bundles, not container images: the runtime
@@ -167,17 +355,18 @@ jobs:
   # docker/runtime/bootstrap.js.
   # ============================================================
   server:
-    needs: [plan, addon]
+    needs: [plan, addon, bump]
     if: >-
       !cancelled()
       && needs.plan.outputs.server == 'true'
       && inputs.dry_run != true
       && (needs.addon.result == 'success' || needs.addon.result == 'skipped')
+      && (needs.bump.result == 'success' || needs.bump.result == 'skipped')
     uses: ./.github/workflows/publish-server-bundles.yaml
     with:
       version: ${{ needs.plan.outputs.server_version }}
       stream: ${{ needs.plan.outputs.stream }}
-      ref: ${{ needs.addon.outputs.head_sha || needs.plan.outputs.head }}
+      ref: ${{ needs.bump.outputs.head_sha || needs.addon.outputs.head_sha || needs.plan.outputs.head }}
       addon_pin: ${{ needs.addon.result == 'success' && needs.plan.outputs.stream != 'release' }}
     secrets: inherit
 
@@ -185,17 +374,18 @@ jobs:
   # Client installers
   # ============================================================
   client:
-    needs: [plan, addon]
+    needs: [plan, addon, bump]
     if: >-
       !cancelled()
       && needs.plan.outputs.client == 'true'
       && inputs.dry_run != true
       && (needs.addon.result == 'success' || needs.addon.result == 'skipped')
+      && (needs.bump.result == 'success' || needs.bump.result == 'skipped')
     uses: ./.github/workflows/build-installers.yaml
     with:
       version: ${{ needs.plan.outputs.client_version }}
       stream: ${{ needs.plan.outputs.stream }}
-      ref: ${{ needs.addon.outputs.head_sha || needs.plan.outputs.head }}
+      ref: ${{ needs.bump.outputs.head_sha || needs.addon.outputs.head_sha || needs.plan.outputs.head }}
       addon_pin: ${{ needs.addon.result == 'success' && needs.plan.outputs.stream != 'release' }}
     secrets: inherit
 
@@ -207,17 +397,18 @@ jobs:
   # the extension and every extension change rebuilt four OS installer legs.
   # ============================================================
   vscode:
-    needs: [plan, addon]
+    needs: [plan, addon, bump]
     if: >-
       !cancelled()
       && needs.plan.outputs.vscode == 'true'
       && inputs.dry_run != true
       && (needs.addon.result == 'success' || needs.addon.result == 'skipped')
+      && (needs.bump.result == 'success' || needs.bump.result == 'skipped')
     uses: ./.github/workflows/publish-vscode-extension.yaml
     with:
       version: ${{ needs.plan.outputs.client_version }}
       stream: ${{ needs.plan.outputs.stream }}
-      ref: ${{ needs.addon.outputs.head_sha || needs.plan.outputs.head }}
+      ref: ${{ needs.bump.outputs.head_sha || needs.addon.outputs.head_sha || needs.plan.outputs.head }}
       addon_pin: ${{ needs.addon.result == 'success' && needs.plan.outputs.stream != 'release' }}
     secrets: inherit
 
@@ -225,7 +416,7 @@ jobs:
   # Channel manifest: the pointer everything downstream polls
   # ============================================================
   manifest:
-    needs: [plan, addon, server, client, vscode]
+    needs: [plan, addon, bump, server, client, vscode]
     if: >-
       !cancelled()
       && inputs.dry_run != true
@@ -236,11 +427,11 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       CHANNEL: ${{ needs.plan.outputs.stream == 'release' && 'release' || 'nightly' }}
-      BUILT_SHA: ${{ needs.addon.outputs.head_sha || needs.plan.outputs.head }}
+      BUILT_SHA: ${{ needs.bump.outputs.head_sha || needs.addon.outputs.head_sha || needs.plan.outputs.head }}
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.addon.outputs.head_sha || needs.plan.outputs.head }}
+          ref: ${{ needs.bump.outputs.head_sha || needs.addon.outputs.head_sha || needs.plan.outputs.head }}
 
       - name: Resolve release tag
         id: tag
@@ -321,7 +512,7 @@ jobs:
   # Record what shipped, so the next run diffs from here
   # ============================================================
   finalize:
-    needs: [plan, addon, server, client, vscode, manifest]
+    needs: [plan, addon, bump, server, client, vscode, manifest]
     if: >-
       !cancelled()
       && inputs.dry_run != true
@@ -333,7 +524,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.addon.outputs.head_sha || needs.plan.outputs.head }}
+          ref: ${{ needs.bump.outputs.head_sha || needs.addon.outputs.head_sha || needs.plan.outputs.head }}
 
       - name: Move marker tags for the components that shipped
         # Only successful components move. A failed client leaves its marker

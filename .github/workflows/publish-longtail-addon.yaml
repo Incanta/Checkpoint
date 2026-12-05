@@ -52,7 +52,43 @@ on:
         value: ${{ jobs.publish.outputs.head_sha }}
 
 jobs:
+  # npm refuses to republish a version, so find that out before the four-OS
+  # native build rather than at the publish step half an hour later. (CD's
+  # release stream already skips this workflow for a published version; this
+  # guards direct dispatches and anything that slips past.)
+  preflight:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+          sparse-checkout: scripts
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      - name: Refuse a version that is already published
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set +e
+          node scripts/addon-registry.js published "$VERSION"
+          status=$?
+          set -e
+          case "$status" in
+            0)
+              echo "::error::@checkpointvcs/longtail-addon@$VERSION is already on npm, and npm never accepts the same version twice. Pick a new version."
+              exit 1
+              ;;
+            1) exit 0 ;;
+            *)
+              echo "::warning::Could not check the registry; continuing, and the publish step will refuse a duplicate."
+              ;;
+          esac
+
   build-native:
+    needs: preflight
     strategy:
       fail-fast: true
       matrix:
