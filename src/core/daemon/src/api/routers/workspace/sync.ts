@@ -468,14 +468,15 @@ export const syncRouter = router({
       }
 
       // Return cached status unless force refresh
-      if (!input.forceRefresh) {
-        const cached = manager.getSyncStatus(workspace.id);
-        if (cached) {
-          return cached;
-        }
-      }
+      let status = input.forceRefresh
+        ? undefined
+        : manager.getSyncStatus(workspace.id);
+      status ??= await manager.refreshSyncStatus(workspace);
 
-      return await manager.refreshSyncStatus(workspace);
+      // The watcher's state changes on its own schedule (a raised limit is
+      // picked up by the next retry), so it is read fresh, never cached.
+      const watcherIssue = manager.getWatcherIssue(workspace.id);
+      return watcherIssue ? { ...status, watcherIssue } : status;
     }),
 
   getSyncPreview: publicProcedure

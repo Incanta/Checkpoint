@@ -151,6 +151,19 @@ export interface SyncStatusState {
   newOnRemote: string[];
   checkedAt: Date;
   missingBranch?: MissingBranchState;
+  watcherIssue?: WatcherIssueState;
+}
+
+/**
+ * The daemon cannot watch this workspace until the user raises a system limit
+ * (Linux's inotify watch limit). `message` and the `fix` commands come from
+ * the daemon and are shown as is.
+ */
+export interface WatcherIssueState {
+  reason: "inotify-limit";
+  limit: number | null;
+  message: string;
+  fix: string[];
 }
 
 export const workspaceSyncStatusAtom = atom<SyncStatusState | null>(null);

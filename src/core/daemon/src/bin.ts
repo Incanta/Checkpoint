@@ -63,6 +63,17 @@ function parseArgs(argv: string[]): CliArgs {
   const args = parseArgs(process.argv.slice(2));
   const manager = DaemonManager.Get();
 
+  // On Linux, Node's recursive fs.watch throws from its own event handler when
+  // it cannot watch a new folder (ENOSPC past the inotify watch limit), where
+  // no try/catch or "error" listener can see it. The manager restarts the
+  // watcher instead of losing the daemon. Anything else still ends the process
+  // the way an unhandled exception would.
+  process.on("uncaughtException", (err) => {
+    if (manager.handleUncaughtWatchError(err)) return;
+    console.error(err);
+    process.exit(1);
+  });
+
   // A pull or submit still running gets a moment to finish. One cut off
   // anyway is recovered on the next start (see interrupted-pull.ts).
   const SHUTDOWN_GRACE_MS = 20_000;

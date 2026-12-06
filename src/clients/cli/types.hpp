@@ -350,6 +350,11 @@ struct SyncStatus {
   std::string missingBranch;
   std::string missingSwitchTo;
   std::string missingMessage;
+  // Set while the daemon cannot watch the workspace until the user raises a
+  // system limit (Linux's inotify watch limit). watcherFix holds the commands
+  // that raise it; both are the daemon's text, printed as is.
+  std::string watcherMessage;
+  std::vector<std::string> watcherFix;
 };
 
 inline void from_json(const nlohmann::json& j, SyncStatus& ss) {
@@ -366,6 +371,15 @@ inline void from_json(const nlohmann::json& j, SyncStatus& ss) {
     ss.missingBranch = m.value("name", "");
     ss.missingSwitchTo = m.value("switchTo", "");
     ss.missingMessage = m.value("message", "");
+  }
+  if (j.contains("watcherIssue") && j["watcherIssue"].is_object()) {
+    const auto& w = j["watcherIssue"];
+    ss.watcherMessage = w.value("message", "");
+    if (w.contains("fix") && w["fix"].is_array()) {
+      for (const auto& line : w["fix"]) {
+        if (line.is_string()) ss.watcherFix.push_back(line.get<std::string>());
+      }
+    }
   }
 }
 

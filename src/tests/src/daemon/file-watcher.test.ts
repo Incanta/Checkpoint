@@ -64,8 +64,10 @@ import { DaemonManager } from "../../../core/daemon/src/daemon-manager.js";
 import { FileStatus } from "../../../core/daemon/src/types/index.js";
 import { closeAllStateStores } from "../../../core/daemon/src/util/state-store.js";
 import {
+  daemonApi,
   daemonLog,
   detachSeat,
+  seatIds,
   fileIn,
   makeScene,
   pendingChanges,
@@ -576,6 +578,225 @@ describe("the file watcher", { timeout: 120_000 }, () => {
         manager().isWatching(alice.workspace.id),
       );
       expect(internals().watchers.get(alice.workspace.id)).not.toBe(first);
+    });
+  });
+
+  // On Linux, Node's recursive fs.watch adds a watch from its own event
+  // handler for each new folder; when that fails (ENOSPC past the inotify
+  // limit) it throws an uncaught exception, which killed the daemon during a
+  // pull that created ~180k folders. bin.ts hands those to
+  // handleUncaughtWatchError, which must claim exactly the errors it should.
+  describe("a watch error that escaped Node's recursive watcher", () => {
+    /** The error Node throws, as the benchmark's daemon log showed it. */
+    const watchError = (failedPath: string, syscall = "watch") =>
+      Object.assign(
+        new Error(
+          `ENOSPC: System limit for number of file watchers reached, watch '${failedPath}'`,
+        ),
+        { errno: -28, code: "ENOSPC", syscall, path: failedPath },
+      );
+
+    it("is claimed for a folder deep in a watched workspace, and the watcher comes back", async () => {
+      const alice = await tracked();
+      DaemonManager.watcherRetryMs = 20;
+      internals().watchers.delete(alice.workspace.id);
+      expect(manager().watchWorkspace(ws(alice))).toBe(true);
+      const broken = internals().watchers.get(alice.workspace.id);
+      await put(alice, "a.txt", "edited while the watcher was broken\n");
+
+      const err = watchError(fileIn(alice, "Content/Deep/Folder/2N"));
+      expect(manager().handleUncaughtWatchError(err)).toBe(true);
+      expect(manager().isWatching(alice.workspace.id)).toBe(false);
+      expect(daemonLog.some((l) => l.includes("Watcher error"))).toBe(true);
+      // The broken watcher missed events, so the cache must not hide them.
+      expect(await pendingChanges(alice)).toEqual({
+        "a.txt": "ChangedNotCheckedOut",
+      });
+
+      await waitFor("the watcher to restart", () =>
+        manager().isWatching(alice.workspace.id),
+      );
+      expect(internals().watchers.get(alice.workspace.id)).not.toBe(broken);
+    });
+
+    it("is claimed for the workspace root itself", async () => {
+      const alice = await tracked();
+      DaemonManager.watcherRetryMs = 60_000;
+      const err = watchError(alice.workspace.localPath);
+      expect(manager().handleUncaughtWatchError(err)).toBe(true);
+      expect(manager().isWatching(alice.workspace.id)).toBe(false);
+    });
+
+    it("restarts only the workspace that holds the folder", async () => {
+      const alice = await tracked();
+      const bob = scene!.bob;
+      DaemonManager.watcherRetryMs = 60_000;
+      const bobWatcher = installSilentWatcher(bob);
+      expect(
+        manager().handleUncaughtWatchError(watchError(fileIn(alice, "x/y"))),
+      ).toBe(true);
+      expect(manager().isWatching(alice.workspace.id)).toBe(false);
+      expect(internals().watchers.get(bob.workspace.id)).toBe(bobWatcher);
+      expect(bobWatcher.close).not.toHaveBeenCalled();
+    });
+
+    it("is not claimed for a folder outside every watched workspace", async () => {
+      const alice = await tracked();
+      const watcher = internals().watchers.get(alice.workspace.id);
+      // A sibling whose name starts with the workspace's must not match.
+      const sibling = `${alice.workspace.localPath}-other/Content/x`;
+      expect(manager().handleUncaughtWatchError(watchError(sibling))).toBe(
+        false,
+      );
+      expect(manager().handleUncaughtWatchError(watchError("/elsewhere"))).toBe(
+        false,
+      );
+      expect(internals().watchers.get(alice.workspace.id)).toBe(watcher);
+    });
+
+    it("is not claimed for a workspace whose watcher is not running", async () => {
+      const alice = await tracked();
+      internals().watchers.delete(alice.workspace.id);
+      expect(
+        manager().handleUncaughtWatchError(watchError(fileIn(alice, "x"))),
+      ).toBe(false);
+    });
+
+    it("is not claimed for other errors, so they still end the process", async () => {
+      const alice = await tracked();
+      const watcher = internals().watchers.get(alice.workspace.id);
+      const inside = fileIn(alice, "a.txt");
+      // Same code and path, but from another syscall: a real disk-full error.
+      expect(
+        manager().handleUncaughtWatchError(watchError(inside, "write")),
+      ).toBe(false);
+      // A watch error that names no path cannot be attributed.
+      const noPath = Object.assign(new Error("ENOSPC"), { syscall: "watch" });
+      expect(manager().handleUncaughtWatchError(noPath)).toBe(false);
+      expect(manager().handleUncaughtWatchError(new Error("boom"))).toBe(false);
+      expect(manager().handleUncaughtWatchError("ENOSPC")).toBe(false);
+      expect(manager().handleUncaughtWatchError(undefined)).toBe(false);
+      expect(internals().watchers.get(alice.workspace.id)).toBe(watcher);
+    });
+  });
+
+  // Out of inotify watches, a retry cannot succeed until the user raises the
+  // limit, so the daemon reports the fix on the sync status every client
+  // polls, and clears it once a watcher starts again.
+  describe("the inotify watch limit notice", () => {
+    const limitError = () =>
+      Object.assign(
+        new Error("ENOSPC: System limit for number of file watchers reached"),
+        { code: "ENOSPC", syscall: "watch" },
+      );
+
+    async function asPlatform(
+      platform: NodeJS.Platform,
+      run: () => Promise<void>,
+    ): Promise<void> {
+      const real = Object.getOwnPropertyDescriptor(process, "platform")!;
+      Object.defineProperty(process, "platform", { value: platform });
+      try {
+        await run();
+      } finally {
+        Object.defineProperty(process, "platform", real);
+      }
+    }
+    /** Runs as Linux, the only platform where ENOSPC means the limit. */
+    const asLinux = (run: () => Promise<void>) => asPlatform("linux", run);
+
+    const syncStatus = async (seat: Seat, forceRefresh = false) =>
+      (await daemonApi()).workspaces.sync.getSyncStatus({
+        ...seatIds(seat),
+        forceRefresh,
+      });
+
+    it("is reported on the sync status, cached or not, and logged once", async () => {
+      const alice = await tracked();
+      DaemonManager.watcherRetryMs = 60_000;
+      await asLinux(async () => {
+        manager().handleWatchError(ws(alice), limitError());
+        manager().handleWatchError(ws(alice), limitError());
+      });
+
+      for (const forceRefresh of [true, false]) {
+        const status = await syncStatus(alice, forceRefresh);
+        expect(status.watcherIssue).toMatchObject({ reason: "inotify-limit" });
+        expect(status.watcherIssue!.fix.join("\n")).toContain(
+          "fs.inotify.max_user_watches=",
+        );
+      }
+      const notices = daemonLog.filter(
+        (l) => l.startsWith("[error]") && l.includes("inotify"),
+      );
+      expect(notices).toHaveLength(1);
+      expect(notices[0]).toContain("sudo sysctl --system");
+    });
+
+    it("goes away once the watcher starts again (the limit was raised)", async () => {
+      const alice = await tracked();
+      DaemonManager.watcherRetryMs = 20;
+      await asLinux(async () => {
+        manager().handleWatchError(ws(alice), limitError());
+      });
+      expect(manager().getWatcherIssue(alice.workspace.id)).toBeDefined();
+      await waitFor("the watcher to restart", () =>
+        manager().isWatching(alice.workspace.id),
+      );
+      expect(manager().getWatcherIssue(alice.workspace.id)).toBeUndefined();
+      expect((await syncStatus(alice)).watcherIssue).toBeUndefined();
+    });
+
+    it("is reported again if the limit is hit after it cleared", async () => {
+      const alice = await tracked();
+      DaemonManager.watcherRetryMs = 60_000;
+      await asLinux(async () => {
+        manager().handleWatchError(ws(alice), limitError());
+      });
+      expect(manager().watchWorkspace(ws(alice))).toBe(true);
+      expect(manager().getWatcherIssue(alice.workspace.id)).toBeUndefined();
+      await asLinux(async () => {
+        manager().handleWatchError(ws(alice), limitError());
+      });
+      expect(manager().getWatcherIssue(alice.workspace.id)).toBeDefined();
+    });
+
+    it("is not reported for other watcher errors, or for ENOSPC off Linux", async () => {
+      const alice = await tracked();
+      DaemonManager.watcherRetryMs = 60_000;
+      await asLinux(async () => {
+        manager().handleWatchError(
+          ws(alice),
+          Object.assign(new Error("EMFILE"), { code: "EMFILE" }),
+        );
+      });
+      await asPlatform("win32", async () => {
+        manager().handleWatchError(ws(alice), limitError());
+      });
+      expect(manager().getWatcherIssue(alice.workspace.id)).toBeUndefined();
+      expect((await syncStatus(alice)).watcherIssue).toBeUndefined();
+    });
+
+    it("is reported only for the workspace that hit the limit", async () => {
+      const alice = await tracked();
+      const bob = scene!.bob;
+      DaemonManager.watcherRetryMs = 60_000;
+      installSilentWatcher(bob);
+      await asLinux(async () => {
+        manager().handleWatchError(ws(alice), limitError());
+      });
+      expect(manager().getWatcherIssue(alice.workspace.id)).toBeDefined();
+      expect(manager().getWatcherIssue(bob.workspace.id)).toBeUndefined();
+    });
+
+    it("is forgotten when the workspace is unlinked", async () => {
+      const alice = await tracked();
+      DaemonManager.watcherRetryMs = 60_000;
+      await asLinux(async () => {
+        manager().handleWatchError(ws(alice), limitError());
+      });
+      await detachSeat(alice);
+      expect(manager().getWatcherIssue(alice.workspace.id)).toBeUndefined();
     });
   });
 

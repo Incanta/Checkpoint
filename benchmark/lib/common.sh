@@ -324,6 +324,19 @@ swapon --show; free -h
 EOF
 }
 
+# raise_client_watch_limit: Linux inotify has no recursive watch, so a client
+# that watches a workspace (the Checkpoint daemon, through Node's recursive
+# fs.watch) holds one watch per directory. The benchmark tree has ~180k
+# directories and a run holds two copies of it (the submitted tree and the
+# fresh pull), more than the distro default allows. A desktop user with a tree
+# this size raises the same limit, so this matches a realistic setup. Clients
+# that do not watch are unaffected.
+raise_client_watch_limit() {
+  log "raising client inotify watch limit"
+  on_client "sysctl -w fs.inotify.max_user_watches=1048576 fs.inotify.max_user_instances=1024 >/dev/null \
+    && sysctl fs.inotify.max_user_watches"
+}
+
 # ----------------------------------------------------------------------------
 # Small-update storage measurement
 # ----------------------------------------------------------------------------

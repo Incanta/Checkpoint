@@ -456,6 +456,14 @@ inline int cmdStatus() {
               << color::reset() << std::endl;
   }
 
+  if (!syncStatus.watcherMessage.empty()) {
+    std::cout << color::yellow() << syncStatus.watcherMessage << color::reset()
+              << std::endl;
+    for (const auto& line : syncStatus.watcherFix) {
+      std::cout << "  " << line << std::endl;
+    }
+  }
+
   // Workspaces nested in this one (Team Sync nested linked repos) never show
   // their files here; say where their pending work is instead.
   try {

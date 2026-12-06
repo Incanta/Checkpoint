@@ -56,6 +56,12 @@ import {
 import { groupByKey, workspacePathKey } from "./util/volume.js";
 import type { StateDelta } from "./util/state-delta.js";
 import { PathIndex, pathsUnderAny } from "./util/path-index.js";
+import {
+  isWatchLimitError,
+  readWatchLimit,
+  watchLimitIssue,
+  type WatcherIssue,
+} from "./util/watch-limit.js";
 import { isDirectoryLink, readLinkInfo } from "./util/links.js";
 import {
   scanWorkspaceIgnoreFiles,
@@ -150,6 +156,13 @@ export class DaemonManager {
   /** Pending restarts of watchers that failed, keyed by workspace.id */
   private watcherRetries: Map<string, ReturnType<typeof setTimeout>> =
     new Map();
+
+  /**
+   * Workspaces that cannot be watched until the user raises a system limit
+   * (Linux inotify), keyed by workspace.id. Reported on the sync status;
+   * cleared once a watcher starts again.
+   */
+  private watcherIssues: Map<string, WatcherIssue> = new Map();
 
   /**
    * Delay (ms) before restarting a failed watcher. It doubles on each failed
@@ -490,6 +503,7 @@ export class DaemonManager {
     this.watcherRetries.clear();
     this.watchers.forEach((watcher) => watcher.close());
     this.watchers.clear();
+    this.watcherIssues.clear();
     closeAllStateStores();
   }
 
@@ -501,6 +515,7 @@ export class DaemonManager {
     // Close file watcher, and cancel any pending restart of a failed one (it
     // would otherwise start watching the unlinked workspace again).
     this.cancelWatcherRetry(workspaceId);
+    this.watcherIssues.delete(workspaceId);
     const watcher = this.watchers.get(workspaceId);
     if (watcher) {
       watcher.close();
@@ -2186,6 +2201,11 @@ export class DaemonManager {
     });
 
     this.watchers.set(workspace.id, watcher);
+    if (this.watcherIssues.delete(workspace.id)) {
+      Logger.info(
+        `[DaemonManager] Watching workspace ${workspace.name} again after the inotify watch limit was raised`,
+      );
+    }
     // Nothing reported the changes made while no watcher ran (before this
     // one started, or between a failed watcher and this restart), so a
     // pending list cached before now cannot be trusted.
@@ -2323,6 +2343,18 @@ export class DaemonManager {
     );
     this.workspacePendingChanges.delete(workspace.id);
 
+    // Out of inotify watches: retrying cannot help until the user raises the
+    // limit, so tell them how (once, not on every retry), and report it on
+    // the sync status for clients to show. Retries go on, so raising the
+    // limit is picked up without a restart.
+    if (isWatchLimitError(err) && !this.watcherIssues.has(workspace.id)) {
+      const issue = watchLimitIssue(readWatchLimit());
+      this.watcherIssues.set(workspace.id, issue);
+      Logger.error(
+        `[DaemonManager] ${issue.message} Workspace: ${workspace.name}. To raise it:\n  ${issue.fix.join("\n  ")}`,
+      );
+    }
+
     // Remove the broken watcher and try to re-establish after a short delay.
     // The directory may have been temporarily removed (e.g. test cleanup).
     const broken = this.watchers.get(workspace.id);
@@ -2333,6 +2365,55 @@ export class DaemonManager {
       // Already closed by the failure
     }
     this.scheduleWatcherRetry(workspace, 0);
+  }
+
+  /**
+   * Claims an uncaught exception that a workspace watcher threw from inside
+   * Node, and handles it as a watcher error. Returns false for anything else.
+   *
+   * Linux inotify cannot watch a tree, so Node emulates `recursive: true` in
+   * JavaScript with one watch per directory, adding one from its own event
+   * handler whenever a folder appears. When that add fails (ENOSPC once the
+   * inotify watch limit is reached, say while a pull creates thousands of
+   * folders) Node throws from the handler: the error reaches neither the
+   * `watch()` call nor the watcher's "error" event, so it surfaced as an
+   * uncaught exception and killed the daemon. The process hook in bin.ts
+   * routes it here instead.
+   *
+   * Which watcher threw is not reported, only the folder it failed on. Every
+   * watcher whose workspace holds that folder (a parent's watches cover its
+   * nested workspaces too) is restarted, so a half-broken one is not left
+   * running and silently missing events.
+   */
+  public handleUncaughtWatchError(err: unknown): boolean {
+    if (!(err instanceof Error)) return false;
+    const { syscall, path: failedPath } = err as NodeJS.ErrnoException;
+    if (syscall !== "watch" || typeof failedPath !== "string") return false;
+
+    const failed = path.resolve(failedPath);
+    const owners: Workspace[] = [];
+    for (const workspaceId of this.watchers.keys()) {
+      const workspace = this.findWorkspaceById(workspaceId);
+      if (!workspace) continue;
+      const relative = path.relative(path.resolve(workspace.localPath), failed);
+      if (!relative.startsWith("..") && !path.isAbsolute(relative)) {
+        owners.push(workspace);
+      }
+    }
+    if (owners.length === 0) return false;
+
+    for (const workspace of owners) {
+      this.handleWatchError(workspace, err);
+    }
+    return true;
+  }
+
+  /**
+   * Why the workspace cannot be watched, when the user has to act on it (a
+   * system limit to raise); undefined otherwise.
+   */
+  public getWatcherIssue(workspaceId: string): WatcherIssue | undefined {
+    return this.watcherIssues.get(workspaceId);
   }
 
   /** Whether a filesystem watcher is currently running for the workspace. */

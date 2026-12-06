@@ -8,7 +8,10 @@ import {
   type MissingBranch,
 } from "./missing-branch.js";
 
+import type { WatcherIssue } from "./watch-limit.js";
+
 export type { MissingBranch } from "./missing-branch.js";
+export type { WatcherIssue } from "./watch-limit.js";
 
 /**
  * Represents a file that is outdated (remote has a newer version).
@@ -68,6 +71,13 @@ export interface SyncStatus {
    * `missingBranch.switchTo`; clients show `missingBranch.message`.
    */
   missingBranch?: MissingBranch;
+  /**
+   * Set while the daemon cannot watch the workspace for a reason the user has
+   * to fix (Linux's inotify watch limit). Clients show `watcherIssue.message`
+   * and the `fix` commands. Not part of the remote check: the getSyncStatus
+   * endpoint adds the current value to every answer, cached or not.
+   */
+  watcherIssue?: WatcherIssue;
 }
 
 /**
