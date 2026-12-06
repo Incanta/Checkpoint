@@ -124,7 +124,7 @@ mkdir -p config
 cat > config/.secrets <<SECRETS
 betterauth_secret=$(openssl rand -hex 32)
 storage_signing_key=$(openssl rand -hex 32)
-database_url=file:///app/data/db.sqlite
+database_url=postgresql://checkpoint:checkpoint@postgres:5432/checkpoint
 SECRETS
 
 # Enable the headless dev-login endpoint on the app.
@@ -184,14 +184,15 @@ corepack enable
 
 yarn install --immutable
 
-# --- app bundle (sqlite, matching the compose default and the file:// db url)
+# --- app bundle (postgresql, matching CHECKPOINT_DB_PROVIDER in the compose
+# file and the database_url written to config/.secrets above)
 cd src/app
-DB_PROVIDER=sqlite node scripts/set-db-provider.mjs
+DB_PROVIDER=postgresql node scripts/set-db-provider.mjs
 npx prisma generate
 SKIP_ENV_VALIDATION=1 yarn build
 cd /src
 node scripts/bundle/build-bundle.js \
-  --component app --version "$BUNDLE_VERSION" --provider sqlite --out /out
+  --component app --version "$BUNDLE_VERSION" --provider postgresql --out /out
 
 # --- server bundle
 yarn build
@@ -211,7 +212,7 @@ cat > docker-compose.override.yaml <<OVERRIDE
 services:
   app:
     environment:
-      CHECKPOINT_BUNDLE_PATH: "/bundles/checkpoint-bundle-app-${VERSION}-sqlite.tar.zst"
+      CHECKPOINT_BUNDLE_PATH: "/bundles/checkpoint-bundle-app-${VERSION}-postgres.tar.zst"
       CHECKPOINT_BUNDLE_ALLOW_UNSIGNED: "1"
     volumes:
       - ${BUNDLES}:/bundles:ro
