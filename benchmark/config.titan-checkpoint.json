@@ -3,11 +3,11 @@
   "small_change_file_large": "Content/Environment/Arctic/Meshes/Iktu_Temple/Temple/SM_Iktu_Temple_ColumnBLOCKOUT.uasset",
   "small_change_file_small": "Titan.png",
   "region": "sfo3",
-  "droplet_size": "m-8vcpu-64gb",
+  "droplet_size": "g-4vcpu-16gb",
   "data_volume_gb": 400,
   "server_volume_gb": 200,
-  "client_swap_gb": 0,
-  "resource_interval_s": 10,
+  "client_swap_gb": 64,
+  "resource_interval_s": 30,
   "chart_label_every": "minute",
   "vcs": [
     "checkpoint"
