@@ -154,8 +154,7 @@ FText FCheckpointSourceControlProvider::GetStatusText() const {
       NSLOCTEXT(
         "CheckpointSC",
         "StatusMissingBranch",
-        "Connected to Checkpoint - {0} ({1})
-Cannot sync: {2}"
+        "Connected to Checkpoint - {0} ({1})\nCannot sync: {2}"
       ),
       FText::FromString(WorkspaceName),
       FText::FromString(UserEmail),
