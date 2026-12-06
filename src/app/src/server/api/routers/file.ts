@@ -10,7 +10,12 @@ import {
 
 import { resolveFileSource } from "~/server/read-file-at-changelist";
 import { createTRPCRouter, protectedProcedure } from "~/server/api/trpc";
-import { ClaimEventType, ClaimStrength, RepoAccess } from "@prisma/client";
+import {
+  ClaimEventType,
+  ClaimStrength,
+  RepoAccess,
+  type File,
+} from "@prisma/client";
 import {
   assertWorkspaceOwnership,
   getUserAndRepoWithAccess,
@@ -49,15 +54,17 @@ export const fileRouter = createTRPCRouter({
       await getUserAndRepoWithAccess(ctx, input.repoId, RepoAccess.READ);
 
       // Scoped to the repo the access check was for: ids alone would return
-      // any repo's files to anyone who can read some repo.
-      return ctx.db.file.findMany({
-        where: {
-          repoId: input.repoId,
-          id: {
-            in: input.ids,
-          },
-        },
-      });
+      // any repo's files to anyone who can read some repo. Batched because ids
+      // is unbounded.
+      const files: File[] = [];
+      for (const batch of inBatches(input.ids)) {
+        files.push(
+          ...(await ctx.db.file.findMany({
+            where: { repoId: input.repoId, id: { in: batch } },
+          })),
+        );
+      }
+      return files;
     }),
 
   getFileIds: protectedProcedure
@@ -70,14 +77,18 @@ export const fileRouter = createTRPCRouter({
     .mutation(async ({ ctx, input }) => {
       await getUserAndRepoWithAccess(ctx, input.repoId, RepoAccess.READ);
 
-      const files = await ctx.db.file.findMany({
-        where: {
-          repoId: input.repoId,
-          path: {
-            in: input.paths.map((p) => p.replaceAll("\\", "/")),
-          },
-        },
-      });
+      // The daemon sends every path of a submit here afterwards to record the
+      // new file IDs, so a full-tree submit passes tens of thousands of paths.
+      const files: File[] = [];
+      for (const batch of inBatches(
+        input.paths.map((p) => p.replaceAll("\\", "/")),
+      )) {
+        files.push(
+          ...(await ctx.db.file.findMany({
+            where: { repoId: input.repoId, path: { in: batch } },
+          })),
+        );
+      }
 
       return files.map((file) => ({
         id: file.id,

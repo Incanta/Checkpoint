@@ -2,14 +2,18 @@ import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 
 import { createTRPCRouter, protectedProcedure } from "~/server/api/trpc";
-import { Prisma, RepoAccess } from "@prisma/client";
+import { Prisma, RepoAccess, type File } from "@prisma/client";
 import { getUserAndRepoWithAccess } from "../auth-utils";
+import { IN_LIST_BATCH_SIZE, inBatches } from "~/server/db-batch";
 import { recordActivity } from "../activity";
 import { assertFeature } from "~/server/license-client";
 import { walkChangelistAncestry } from "~/server/changelist-walk";
 import { compareTreePaths } from "~/lib/file-tree-sort";
 import { canonicalProblems, describePathProblems } from "~/server/repo-path";
 import { versionIndexProblem } from "~/server/version-index";
+
+/** Rows per ArtifactFile upsert statement: 7 bound values per row. */
+const ARTIFACT_UPSERT_ROWS = Math.floor(IN_LIST_BATCH_SIZE / 7);
 
 const artifactTypeSchema = z
   .string()
@@ -98,12 +102,16 @@ export const artifactRouter = createTRPCRouter({
         path: mod.path.replaceAll("\\", "/"),
       }));
 
-      const existingFiles = await ctx.db.file.findMany({
-        where: {
-          repoId: input.repoId,
-          path: { in: normalizedMods.map((m) => m.path) },
-        },
-      });
+      // Every list below is sized by the upload, so each statement is batched
+      // to stay under the database's bind-variable limit.
+      const existingFiles: File[] = [];
+      for (const batch of inBatches(normalizedMods.map((m) => m.path))) {
+        existingFiles.push(
+          ...(await ctx.db.file.findMany({
+            where: { repoId: input.repoId, path: { in: batch } },
+          })),
+        );
+      }
 
       const existingPathSet = new Set(existingFiles.map((f) => f.path));
       const newFilePaths = normalizedMods
@@ -119,13 +127,13 @@ export const artifactRouter = createTRPCRouter({
           })),
         });
 
-        const newFiles = await ctx.db.file.findMany({
-          where: {
-            repoId: input.repoId,
-            path: { in: newFilePaths },
-          },
-        });
-        existingFiles.push(...newFiles);
+        for (const batch of inBatches(newFilePaths)) {
+          existingFiles.push(
+            ...(await ctx.db.file.findMany({
+              where: { repoId: input.repoId, path: { in: batch } },
+            })),
+          );
+        }
       }
 
       const fileIdsForPaths: Record<string, string | undefined> = {};
@@ -198,13 +206,13 @@ export const artifactRouter = createTRPCRouter({
         .filter((mod) => mod.delete && fileIdsForPaths[mod.path])
         .map((mod) => fileIdsForPaths[mod.path]!);
 
-      if (deleteFileIds.length > 0) {
+      for (const batch of inBatches(deleteFileIds)) {
         await ctx.db.artifactFile.deleteMany({
           where: {
             repoId: input.repoId,
             changelistNumber: input.changelistNumber,
             type: input.type,
-            fileId: { in: deleteFileIds },
+            fileId: { in: batch },
           },
         });
       }
@@ -221,11 +229,15 @@ export const artifactRouter = createTRPCRouter({
           return Prisma.sql`(${id}, ${now}, ${input.repoId}, ${input.changelistNumber}, ${input.type}, ${fileId}, ${BigInt(0)})`;
         });
 
-        await ctx.db.$executeRaw`
-          INSERT INTO "ArtifactFile" ("id", "createdAt", "repoId", "changelistNumber", "type", "fileId", "size")
-          VALUES ${Prisma.join(values)}
-          ON CONFLICT ("repoId", "changelistNumber", "type", "fileId") DO UPDATE SET "size" = ${BigInt(0)}
-        `;
+        // Each row binds 7 values, so a single statement would hit the limit
+        // at under 5,000 files. Batch by rows, not by values.
+        for (const batch of inBatches(values, ARTIFACT_UPSERT_ROWS)) {
+          await ctx.db.$executeRaw`
+            INSERT INTO "ArtifactFile" ("id", "createdAt", "repoId", "changelistNumber", "type", "fileId", "size")
+            VALUES ${Prisma.join(batch)}
+            ON CONFLICT ("repoId", "changelistNumber", "type", "fileId") DO UPDATE SET "size" = ${BigInt(0)}
+          `;
+        }
       }
 
       void recordActivity(ctx.db, {

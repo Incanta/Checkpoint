@@ -36,6 +36,7 @@ import { walkChangelistAncestry } from "~/server/changelist-walk";
 import { releaseClaimsForBranch } from "~/server/claims/claims";
 import { restackChildren } from "~/server/claims/domain";
 import { settleClaimsForMerge } from "~/server/claims/landing";
+import { inBatches } from "~/server/db-batch";
 import {
   diffStateTreeRoots,
   getStateTreePaths,
@@ -979,10 +980,15 @@ export async function updateBranchFromParent(
       continue;
     }
 
-    const files = await db.file.findMany({
-      where: { repoId, path: { in: applied.map((c) => c.path) } },
-      select: { id: true, path: true },
-    });
+    const files: { id: string; path: string }[] = [];
+    for (const batch of inBatches(applied.map((c) => c.path))) {
+      files.push(
+        ...(await db.file.findMany({
+          where: { repoId, path: { in: batch } },
+          select: { id: true, path: true },
+        })),
+      );
+    }
     const fileIdByPath = new Map(files.map((f) => [f.path, f.id]));
 
     try {
