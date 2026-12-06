@@ -485,3 +485,27 @@ for repo in "$VOL"/*/*; do
 done
 EOF
 }
+
+# Called by run-benchmark.sh when a run fails. The daemon and the app run as
+# plain processes / containers whose crashes (an uncaught exception, a V8 heap
+# limit, a native abort) leave nothing in dmesg, so their own logs are the only
+# record of why. Lines are clipped: the daemon logs whole JSON payloads.
+adapter_diagnostics() {
+  echo "== client: daemon process =="
+  # [b] keeps pgrep from matching the remote shell running this very command.
+  on_client "pgrep -af 'node lib/[b]in.js' || echo 'daemon is not running'" || true
+
+  echo "== client: daemon log errors (last 40) =="
+  on_client "grep -naiE 'fatal|heap|uncaught|unhandled|abort|error' /var/log/checkpoint-daemon.log 2>/dev/null \
+    | tail -40 | cut -c1-500" || true
+
+  echo "== client: daemon log tail =="
+  on_client "tail -n 120 /var/log/checkpoint-daemon.log 2>/dev/null | cut -c1-500" || true
+
+  echo "== server: compose services =="
+  on_server "cd /opt/checkpoint-compose && docker compose ps -a" || true
+
+  echo "== server: app + server container logs (last 150 each) =="
+  on_server "cd /opt/checkpoint-compose && docker compose logs --no-color --timestamps --tail 150 app server \
+    | cut -c1-500" || true
+}

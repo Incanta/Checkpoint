@@ -70,6 +70,13 @@ echo "== OOM / kill events (dmesg) =="; dmesg 2>/dev/null | grep -iE 'out of mem
 echo "== tail dmesg =="; dmesg 2>/dev/null | tail -20
 DIAG
   done
+  # The generic checks above cannot see a process that died on its own (an
+  # uncaught exception, a V8 heap limit): the kernel logs nothing for those.
+  # An adapter that keeps its own logs on the droplets can dump them here.
+  if declare -F adapter_diagnostics >/dev/null; then
+    log "----- diagnostics: ${VCS} -----"
+    adapter_diagnostics 2>&1 || true
+  fi
 }
 trap dump_diagnostics EXIT
 
