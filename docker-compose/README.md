@@ -2,6 +2,8 @@
 
 A self-hosted Checkpoint instance: the **app** (UI + API), the **server** (core storage), and **Postgres**. Self-hosted instances are fully featured with no license required. The full self-hosting guide (HTTPS, sign-in and identity providers, members, storage, configuration reference) is at [checkpointvcs.com/docs](https://checkpointvcs.com/docs/self-hosting/deploy-docker-compose).
 
+**Want it done for you?** On a Linux host, `curl -fsSL https://checkpointvcs.com/install.sh | sudo bash` does the steps below (address, secrets, database password, start) after one question. Either way, HTTPS is up to you: see the HTTPS section of the full guide.
+
 ## Services
 
 | Service    | Purpose              | Host port  |
