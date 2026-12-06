@@ -349,7 +349,7 @@ adapter_prepare_payload() {
   on_client "mkdir -p ${TREE_DIR}"
 
   payload_phase payload_download -- on_client \
-    "curl -fsS --aws-sigv4 'aws:amz:${SPACES_REGION}:s3' \
+    "curl -fsS --retry 5 --retry-all-errors --retry-delay 10 --aws-sigv4 'aws:amz:${SPACES_REGION}:s3' \
        --user '${SPACES_ACCESS_KEY_ID}:${SPACES_SECRET_ACCESS_KEY}' \
        -o '${WORK_DIR}/payload.tar.gz' '${TARBALL_URL}'"
 

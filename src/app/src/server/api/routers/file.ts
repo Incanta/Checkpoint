@@ -28,6 +28,7 @@ import {
   releaseClaim as releaseClaimRecord,
 } from "~/server/claims/claims";
 import { reconcileClaims } from "~/server/claims/landing";
+import { inBatches } from "~/server/db-batch";
 import {
   resolveDomainBranchName,
   resolveWorkspaceBranch,
@@ -171,28 +172,35 @@ export const fileRouter = createTRPCRouter({
         }
       }
 
-      const claims = await ctx.db.fileClaim.findMany({
-        where: {
-          repoId: input.repoId,
-          releasedAt: null,
-          file: { path: { in: normalizedPaths } },
-        },
-        include: {
-          file: true,
-          workspace: {
-            include: {
-              user: {
-                select: {
-                  id: true,
-                  email: true,
-                  name: true,
-                  username: true,
+      // filePaths is unbounded, so the lookup is batched to stay under the
+      // bind-variable limit of a single statement.
+      const findBatch = (paths: string[]) =>
+        ctx.db.fileClaim.findMany({
+          where: {
+            repoId: input.repoId,
+            releasedAt: null,
+            file: { path: { in: paths } },
+          },
+          include: {
+            file: true,
+            workspace: {
+              include: {
+                user: {
+                  select: {
+                    id: true,
+                    email: true,
+                    name: true,
+                    username: true,
+                  },
                 },
               },
             },
           },
-        },
-      });
+        });
+      const claims: Awaited<ReturnType<typeof findBatch>> = [];
+      for (const batch of inBatches(normalizedPaths)) {
+        claims.push(...(await findBatch(batch)));
+      }
 
       // Lazy reconcile: drop anything whose content already reached its domain
       // root by a route other than a merge of the holding branch.

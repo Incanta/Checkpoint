@@ -7,6 +7,7 @@ import {
   type PrismaClient,
 } from "@prisma/client";
 
+import { inBatches } from "~/server/db-batch";
 import { getBranchWithDomain, isBranchAtOrBelow } from "./domain";
 import { resolveClaimStrength } from "./strength";
 
@@ -56,11 +57,9 @@ export async function findActiveExclusiveClaimsForFiles(
     return [];
   }
 
-  const BATCH_SIZE = 20000;
   const claims: FileClaim[] = [];
 
-  for (let i = 0; i < fileIds.length; i += BATCH_SIZE) {
-    const batch = fileIds.slice(i, i + BATCH_SIZE);
+  for (const batch of inBatches(fileIds)) {
     const found = await db.fileClaim.findMany({
       where: {
         repoId,
@@ -472,14 +471,20 @@ export async function settleClaimsForSubmit(
 
   const fileIds = entries.map(([, fileId]) => fileId);
 
-  const existing = await db.fileClaim.findMany({
-    where: {
-      repoId: params.repoId,
-      domainBranchName: params.domainBranchName,
-      fileId: { in: fileIds },
-      releasedAt: null,
-    },
-  });
+  // A full-tree submit carries one file ID per path, well past the bind limit.
+  const existing: FileClaim[] = [];
+  for (const batch of inBatches(fileIds)) {
+    existing.push(
+      ...(await db.fileClaim.findMany({
+        where: {
+          repoId: params.repoId,
+          domainBranchName: params.domainBranchName,
+          fileId: { in: batch },
+          releasedAt: null,
+        },
+      })),
+    );
+  }
 
   const existingByFileId = new Map<string, FileClaim[]>();
   for (const claim of existing) {
@@ -583,10 +588,12 @@ export async function releaseClaimsForBranch(
   }
 
   const now = new Date();
-  await db.fileClaim.updateMany({
-    where: { id: { in: claims.map((c) => c.id) } },
-    data: { releasedAt: now },
-  });
+  for (const batch of inBatches(claims.map((c) => c.id))) {
+    await db.fileClaim.updateMany({
+      where: { id: { in: batch } },
+      data: { releasedAt: now },
+    });
+  }
 
   await db.fileClaimEvent.createMany({
     data: claims.map((c) => ({

@@ -5,6 +5,7 @@ import {
   type PrismaClient,
 } from "@prisma/client";
 
+import { inBatches } from "~/server/db-batch";
 import { lookupStateTreePaths, stateRootOf } from "~/server/state-tree";
 import { resolveDomainBranchName } from "./domain";
 import type { ClaimActor } from "./claims";
@@ -57,15 +58,21 @@ export async function settleClaimsForMerge(
   const targetIsDomainRoot = targetDomain === targetBranch.name;
 
   // Claims held on the incoming branch, or on anything that was stacked below
-  // it and has already been advanced onto it.
-  const claims = await db.fileClaim.findMany({
-    where: {
-      repoId: params.repoId,
-      branchName: params.incomingBranchName,
-      releasedAt: null,
-      file: { path: { in: params.paths } },
-    },
-  });
+  // it and has already been advanced onto it. A large merge carries more paths
+  // than one statement can bind, so the lookup is batched.
+  const claims: FileClaim[] = [];
+  for (const batch of inBatches(params.paths)) {
+    claims.push(
+      ...(await db.fileClaim.findMany({
+        where: {
+          repoId: params.repoId,
+          branchName: params.incomingBranchName,
+          releasedAt: null,
+          file: { path: { in: batch } },
+        },
+      })),
+    );
+  }
 
   if (claims.length === 0) {
     return { released: 0, advanced: 0 };
@@ -74,14 +81,17 @@ export async function settleClaimsForMerge(
   const ids = claims.map((c) => c.id);
 
   if (targetIsDomainRoot) {
-    await db.fileClaim.updateMany({
-      where: { id: { in: ids } },
-      data: {
-        releasedAt: new Date(),
-        releasedByChangelistNumber: params.mergeChangelistNumber,
-        headChangelistNumber: params.mergeChangelistNumber,
-      },
-    });
+    const releasedAt = new Date();
+    for (const batch of inBatches(ids)) {
+      await db.fileClaim.updateMany({
+        where: { id: { in: batch } },
+        data: {
+          releasedAt,
+          releasedByChangelistNumber: params.mergeChangelistNumber,
+          headChangelistNumber: params.mergeChangelistNumber,
+        },
+      });
+    }
 
     await db.fileClaimEvent.createMany({
       data: claims.map((c) => ({
@@ -97,14 +107,16 @@ export async function settleClaimsForMerge(
     return { released: claims.length, advanced: 0 };
   }
 
-  await db.fileClaim.updateMany({
-    where: { id: { in: ids } },
-    data: {
-      branchName: params.targetBranchName,
-      headChangelistNumber: params.mergeChangelistNumber,
-      state: ClaimState.SUBMITTED,
-    },
-  });
+  for (const batch of inBatches(ids)) {
+    await db.fileClaim.updateMany({
+      where: { id: { in: batch } },
+      data: {
+        branchName: params.targetBranchName,
+        headChangelistNumber: params.mergeChangelistNumber,
+        state: ClaimState.SUBMITTED,
+      },
+    });
+  }
 
   await db.fileClaimEvent.createMany({
     data: claims.map((c) => ({
@@ -191,10 +203,12 @@ export async function reconcileClaims(
     }
 
     const now = new Date();
-    await db.fileClaim.updateMany({
-      where: { id: { in: landed.map((c) => c.id) } },
-      data: { releasedAt: now },
-    });
+    for (const batch of inBatches(landed.map((c) => c.id))) {
+      await db.fileClaim.updateMany({
+        where: { id: { in: batch } },
+        data: { releasedAt: now },
+      });
+    }
 
     await db.fileClaimEvent.createMany({
       data: landed.map((c) => ({
