@@ -73,7 +73,7 @@ export default function Hero() {
               up to
             </span>
             <span className="text-2xl sm:text-3xl font-extrabold bg-gradient-to-r from-primary-light to-accent bg-clip-text text-transparent">
-              50-70%
+              34%
             </span>
             <span className="text-sm sm:text-base font-medium text-foreground">
               faster than Perforce
@@ -110,26 +110,26 @@ export default function Hero() {
             <span className="relative z-10">Download</span>
           </Link>
           <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
-          <a
-            href="/docs/quickstart"
-            className="group flex items-center gap-2 rounded-full glass px-8 py-3.5 text-base font-semibold text-foreground transition-all hover:bg-surface-hover hover:scale-[1.02]"
-          >
-            <svg
-              className="w-5 h-5"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              strokeWidth={2}
+            <a
+              href="/docs/quickstart"
+              className="group flex items-center gap-2 rounded-full glass px-8 py-3.5 text-base font-semibold text-foreground transition-all hover:bg-surface-hover hover:scale-[1.02]"
             >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M5 12V7a2 2 0 012-2h10a2 2 0 012 2v5M5 12h14a2 2 0 012 2v3a2 2 0 01-2 2H5a2 2 0 01-2-2v-3a2 2 0 012-2zM8 16h.01M12 16h.01"
-              />
-            </svg>
-            Host a Server
-          </a>
-          <CloudInterestButton />
+              <svg
+                className="w-5 h-5"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+                strokeWidth={2}
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M5 12V7a2 2 0 012-2h10a2 2 0 012 2v5M5 12h14a2 2 0 012 2v3a2 2 0 01-2 2H5a2 2 0 01-2-2v-3a2 2 0 012-2zM8 16h.01M12 16h.01"
+                />
+              </svg>
+              Host a Server
+            </a>
+            <CloudInterestButton />
           </div>
         </div>
 
