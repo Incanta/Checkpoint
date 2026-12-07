@@ -20,10 +20,26 @@ All downloads come from the **[latest GitHub Release](https://github.com/Incanta
 
 ## Prerequisites
 
-- A host (server, VM, or workstation) with [Docker](https://docs.docker.com/get-docker/) and the Docker Compose v2 plugin installed.
-- The host's LAN IP or hostname that clients will connect to (for a purely local trial, `localhost` works).
+- An x86-64 Linux host (server, VM, or workstation) your team can reach.
+- The host's hostname or IP address that clients will connect to.
 
-## Step 1: Deploy the server with Docker Compose
+## Step 1: Deploy the server
+
+### Option A: Install script
+
+On the server, run:
+
+```bash
+curl -fsSL https://checkpointvcs.com/install.sh | sudo bash
+```
+
+The script installs Docker if it's missing, asks for the address your team will use to reach the server, generates the secrets and database password, and starts Checkpoint in `/opt/checkpoint`. When it reports that Checkpoint is running, continue at [Create your account](#create-your-account). See [Install script](../self-hosting/deploy-docker-compose.md#install-script) for unattended installs and re-running it.
+
+The script serves Checkpoint over plain HTTP. Before your team relies on it, put the server behind HTTPS with a reverse proxy you run: see [HTTPS and reverse proxies](../self-hosting/deploy-docker-compose.md#https-and-reverse-proxies).
+
+### Option B: Docker Compose by hand
+
+Use this if you'd rather configure everything yourself. You need [Docker](https://docs.docker.com/get-docker/) with the Docker Compose v2 plugin (for a purely local trial, `localhost` works as the host address).
 
 The release includes a ready-to-run Docker Compose bundle. Download and extract it:
 
@@ -35,7 +51,7 @@ cd docker-compose
 
 This bundle runs the **app** (port `13000`), the **storage server** (port `13001`), and **Postgres** (internal only).
 
-### Set your host address
+#### Set your host address
 
 Clients and browsers connect from outside the Docker network, so replace every `IP_ADDRESS` placeholder with your host's hostname or IP in:
 
@@ -44,7 +60,7 @@ Clients and browsers connect from outside the Docker network, so replace every `
 
 For a purely local trial, use `localhost`.
 
-### Set your secrets
+#### Set your secrets
 
 Secrets live in `config/.secrets` (one `key=value` per line). Lines with an empty value are ignored, so referenced secrets must be non-empty or startup fails. At minimum, set:
 
@@ -56,9 +72,9 @@ database_url=postgresql://checkpoint:checkpoint@postgres:5432/checkpoint
 
 Generate strong random values with `openssl rand -hex 32`. Change the Postgres password before real use, and change it in **both** `database_url` and `POSTGRES_PASSWORD` in `docker-compose.yaml`.
 
-### Choose a storage mode
+#### Choose a storage mode
 
-Checkpoint can store file content in one of three ways. Pick one, and make sure `mode` matches in both `config/app/storage.yaml` and `config/server/storage.yaml`:
+Checkpoint can store file content in one of three ways. Pick one, and make sure `mode` matches in both `config/app/storage.yaml` and `config/server/storage.yaml` (the install script uses `local`; you can change it the same way afterward):
 
 - **`local` (default)**: content lives on the storage server's own disk (the `storage-data` volume). No extra services. Best for trying Checkpoint out and for most small teams.
 - **`s3`**: content lives in one bucket on any S3-compatible store (MinIO, SeaweedFS's S3 gateway, AWS S3, DigitalOcean Spaces). Clients still talk only to your Checkpoint server, which proxies to the bucket.
@@ -66,7 +82,7 @@ Checkpoint can store file content in one of three ways. Pick one, and make sure 
 
 The `local` mode needs no changes. For the others, see [Storage](../self-hosting/storage.md).
 
-### Start it
+#### Start it
 
 ```bash
 docker compose up -d
@@ -75,9 +91,11 @@ docker compose logs -f app
 
 The first boot downloads and verifies the server bundle, so it takes noticeably longer than later ones. The app applies its database migrations automatically.
 
-Once it's healthy, open `http://YOUR_HOST:13000` in a browser and create your account. **The first account on a new server becomes its administrator**, and the web app then walks you through a short initial setup. After that, new accounts need an invitation (see [Organizations and Access](../self-hosting/organizations-and-access.md)).
-
 For HTTPS, other databases, email, and production hardening, see [Deploying with Docker Compose](../self-hosting/deploy-docker-compose.md).
+
+### Create your account
+
+Once the server is up, open its address in a browser (the one the install script printed, or `http://YOUR_HOST:13000` for a manual setup) and create your account. **The first account on a new server becomes its administrator**, and the web app then walks you through a short initial setup. After that, new accounts need an invitation (see [Organizations and Access](../self-hosting/organizations-and-access.md)).
 
 ## Step 2: Install the desktop client
 
@@ -98,7 +116,7 @@ On Linux, install the package with your package manager, e.g. `sudo apt install 
 ## Step 3: Connect the client to your server
 
 1. Launch the Checkpoint desktop app.
-2. Point it at your server's web URL (`http://YOUR_HOST:13000`).
+2. Point it at your server's web URL (the address you opened in the browser).
 3. Sign in with your account.
 
 ## Step 4: Create a repository and invite your team

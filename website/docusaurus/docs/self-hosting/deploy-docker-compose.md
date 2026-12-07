@@ -4,7 +4,7 @@ sidebar_position: 1
 
 # Deploy with Docker Compose
 
-This page walks through a production-minded Checkpoint server on a single host with Docker Compose: choosing a database, setting addresses and secrets, the first boot, creating the first admin, and putting the server behind HTTPS. If you only want to try Checkpoint on one machine, the [Quickstart](../getting-started/quickstart.md) is shorter.
+This page covers running a Checkpoint server on a single host with Docker Compose. The [install script](#install-script) does the setup in one question. The [manual setup](#manual-setup) walks through each piece yourself: choosing a database, setting addresses and secrets, the first boot, and creating the first admin. Either way, putting the server [behind HTTPS](#https-and-reverse-proxies) is up to you.
 
 ## What you are deploying
 
@@ -24,6 +24,68 @@ Both `app` and `server` run the same image, `ghcr.io/incanta/checkpoint-runtime:
 - The runtime image is published for `linux/amd64` only, so use an x86-64 host.
 - Outbound HTTPS to `github.com` (bundles and the release manifest are downloaded from GitHub Releases) and DNS lookups of `key.checkpointvcs.com` (the TXT record that holds the bundle signing key). For hosts without internet access, see [air-gapped installs](./updates.md#air-gapped-installs).
 - Enough disk for your file history if you use the `local` storage mode. See [Storage](./storage.md).
+
+## Install script
+
+The install script does the [manual setup](#manual-setup) below for you. On a Linux x86-64 host, run:
+
+```bash
+curl -fsSL https://checkpointvcs.com/install.sh | sudo bash
+```
+
+You can read the script first at the same address. It:
+
+1. Installs Docker if it's missing (after asking).
+2. Asks for the hostname or IP address your team will use to reach the server.
+3. Downloads the Compose bundle from the latest release into `/opt/checkpoint`, sets the addresses, and generates `config/.secrets` and a random database password. It uses PostgreSQL and the `local` storage mode.
+4. Starts everything, waits for the app, and prints the address to open.
+
+Then [create the first admin](#7-create-the-first-admin).
+
+The script serves Checkpoint over plain HTTP on ports 13000 and 13001. It does not set up HTTPS: that's up to you, with a reverse proxy you run and keep up to date. See [HTTPS and reverse proxies](#https-and-reverse-proxies).
+
+### Unattended installs
+
+Every question can be answered with an environment variable, for example from cloud-init. Set `ASSUME_YES=1` so the script fails instead of waiting for input when something is missing:
+
+```bash
+curl -fsSL https://checkpointvcs.com/install.sh | sudo env ASSUME_YES=1 CHECKPOINT_HOST=checkpoint.mystudio.lan bash
+```
+
+| Variable | Meaning |
+| --- | --- |
+| `CHECKPOINT_HOST` | The hostname or IP address clients use to reach the server |
+| `CHECKPOINT_URL` | The web app's public URL, when it isn't `http://CHECKPOINT_HOST:13000` (for example, behind your reverse proxy) |
+| `CHECKPOINT_STORAGE_URL` | The storage server's public URL, when it isn't `http://CHECKPOINT_HOST:13001` |
+| `CHECKPOINT_DIR` | Install location (default `/opt/checkpoint`) |
+| `CHECKPOINT_REF` | Take the Compose files from this git ref instead of the latest release (for testing) |
+
+### What it writes
+
+Everything lives in `/opt/checkpoint`:
+
+| Path | Holds |
+| --- | --- |
+| `docker-compose.yaml`, `config/` | The release's Compose bundle, with your addresses set |
+| `config/.secrets` | Generated secrets and the database connection string |
+| `.env` | The server address and the database password |
+| `docker-compose.override.yaml` | Sets the database password. The script rewrites this file on every run. |
+
+The rest of this page applies to a script install too: run `docker compose` commands from `/opt/checkpoint`, and change [storage](./storage.md), [email](./configuration.md), and other settings in `config/` as described. Back up `.env` along with `config/.secrets`.
+
+### Re-running the script
+
+Run the script again at any time to repair the install or pick up a newer Compose file. It keeps your secrets, the database password, and config files you edited, including addresses you changed by hand after adding a reverse proxy.
+
+To change the server address, run it with `RECONFIGURE=1`. It asks again and keeps your secrets and data:
+
+```bash
+curl -fsSL https://checkpointvcs.com/install.sh | sudo RECONFIGURE=1 bash
+```
+
+## Manual setup
+
+The steps below set up the same deployment by hand.
 
 ## 1. Download the Compose bundle
 
@@ -168,6 +230,8 @@ Open these ports from your users' machines (and from CI agents) to the Checkpoin
 | 13000 | `app`    | Browsers, the desktop app, the daemon, the CLI, and integrations              |
 | 13001 | `server` | The daemon and CLI, to upload and download content and to submit changelists |
 
+If you put a reverse proxy in front, open its ports instead (see [HTTPS and reverse proxies](#https-and-reverse-proxies)).
+
 Clients need port 13001 in every storage mode. In `r2` mode they also download and upload file content directly from Cloudflare R2 (`<account-id>.r2.cloudflarestorage.com`), so they need outbound HTTPS to it.
 
 The database port is not published. The Checkpoint host itself needs outbound HTTPS to GitHub for bundles and update checks, DNS for `key.checkpointvcs.com`, your SMTP server if email is enabled, and `api.cloudflare.com` in `r2` mode.
@@ -178,20 +242,35 @@ If some users are on the same LAN as the server and others connect from outside,
 
 ## HTTPS and reverse proxies
 
-Checkpoint does not terminate TLS itself. To serve it over HTTPS, put a reverse proxy (nginx, Caddy, Traefik, or similar) in front of both services. Use two hostnames, one per service:
+Checkpoint serves plain HTTP and does not terminate TLS itself, and neither does the install script. To serve it over HTTPS, run a reverse proxy of your choice (nginx, Caddy, Traefik, a load balancer, a tunnel, or similar) in front of both services. Choosing, configuring, and updating the proxy and its certificates is part of running your server. Without HTTPS, passwords and access tokens cross the network unencrypted, and passkeys don't work.
 
-| Hostname (example)                  | Proxies to         | Config key                                     |
-| ----------------------------------- | ------------------ | ---------------------------------------------- |
-| `https://checkpoint.example.com`    | `app` on 13000     | `external-url` in `config/app/server.yaml`     |
-| `https://checkpoint-backend.example.com` | `server` on 13001 | `backend-url.external` in `config/app/storage.yaml` |
+### Proxy requirements
 
-Then:
+Whatever proxy you use, it needs to:
 
-1. Set both config values to the HTTPS addresses and restart: `docker compose restart app server`.
-2. Allow large request bodies on the storage hostname. Clients upload content in blocks of up to `target-block-size` (8 MiB by default).
-3. Optionally stop publishing the ports to the network. For example, change `"13000:13000"` to `"127.0.0.1:13000:13000"` when the proxy runs on the same host.
+1. **Proxy both services.** Browsers and clients use the web app (`app`, port 13000), and the daemon and CLI also talk to the storage server (`server`, port 13001) directly. Serve them on two hostnames (for example `https://checkpoint.example.com` and `https://checkpoint-storage.example.com`) or on one hostname at two ports (for example `https://checkpoint.example.com` and `https://checkpoint.example.com:13001`).
+2. **Not limit request body size on the storage server.** Content is uploaded in blocks of up to `target-block-size` (8 MiB by default), and a submit sends the repository's index in a single request, which grows with the repository and can reach hundreds of MiB. Turn the body size limit off for the storage server, or set it well above your largest expected submit.
+3. **Allow long requests.** Large uploads, downloads, and submits can take minutes. Set the proxy's read and send timeouts to several minutes or more, and turn off request and response buffering if your proxy supports it, so content streams through instead of being held in the proxy.
+4. **Pass the original `Host` header and the standard `X-Forwarded-Host` and `X-Forwarded-Proto` headers.** Most proxies do this by default.
+5. **Use a certificate clients trust without extra setup**, such as one from Let's Encrypt or another public certificate authority. The daemon and CLI may not accept certificates issued by a private or self-signed certificate authority.
 
-Passkeys only work when `external-url` is the HTTPS origin users browse to, or `http://localhost`. If you register an identity provider, its callback URL is built from `external-url` too, so set it before configuring SSO.
+### Point Checkpoint at the HTTPS addresses
+
+Checkpoint builds sign-in callbacks, passkey origins, invitation links, and the storage address it hands to clients from its configured addresses, not from incoming requests. After the proxy is working:
+
+1. Set both addresses to the HTTPS URLs:
+
+   | Config key | File | Example |
+   | --- | --- | --- |
+   | `external-url` | `config/app/server.yaml` | `https://checkpoint.example.com` |
+   | `backend-url.external` | `config/app/storage.yaml` | `https://checkpoint-storage.example.com` |
+
+2. Restart: `docker compose restart app server`.
+3. Optionally stop publishing ports 13000 and 13001 to the network, so all traffic goes through the proxy. For example, change `"13000:13000"` to `"127.0.0.1:13000:13000"` in `docker-compose.yaml` when the proxy runs on the same host.
+
+Re-running the [install script](#re-running-the-script) keeps addresses you set this way. For an unattended install behind a proxy you've already set up, pass `CHECKPOINT_URL` and `CHECKPOINT_STORAGE_URL` instead.
+
+`external-url` must be the exact origin users browse to. Passkeys only work when it is an HTTPS origin or `http://localhost`. If you register an identity provider, its callback URL is built from `external-url` too, so set it before configuring SSO.
 
 ## Where data lives
 

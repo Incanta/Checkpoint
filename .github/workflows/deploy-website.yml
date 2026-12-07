@@ -3,7 +3,7 @@ name: Deploy to GitHub Pages
 on:
   push:
     branches: [main]
-    paths: ["website/**", ".github/workflows/deploy-website.yml"]
+    paths: ["website/**", "docker-compose/install.sh", ".github/workflows/deploy-website.yml"]
   workflow_dispatch:
 
 permissions:
@@ -57,6 +57,11 @@ jobs:
       - name: Merge Docusaurus into output
         working-directory: website/docusaurus
         run: node move-build.js
+
+      # Serve the self-hosted installer at https://checkpointvcs.com/install.sh
+      # for `curl -fsSL https://checkpointvcs.com/install.sh | sudo bash`.
+      - name: Publish install script
+        run: cp docker-compose/install.sh website/out/install.sh
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
