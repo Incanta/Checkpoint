@@ -78,13 +78,16 @@ const arch = os.arch();
 console.log(`Building longtail addon for ${platform}-${arch} into ${outDir}`);
 
 run("yarn install --immutable", addonDir);
-run("npx cmake-js install", addonDir);
+// cmake-js runs through yarn, which starts its bin script with node. npx on
+// Windows goes through the node_modules/.bin .cmd shim, and some npm versions
+// launch that shim so it resolves the script against the wrong directory.
+run("yarn cmake-js install", addonDir);
 if (platform === "win32") {
   // Named with .\ because cmd does not search the current directory when
   // NoDefaultCurrentDirectoryInExePath is set (some shells and agents set it).
   run("cmd /c .\\build-msvc.bat", addonDir);
 } else {
-  run("npx cmake-js build --config Release", addonDir, {
+  run("yarn cmake-js build --config Release", addonDir, {
     CMAKE_BUILD_PARALLEL_LEVEL: String(os.cpus().length),
   });
 }

@@ -152,7 +152,7 @@ jobs:
 
       - name: Download Node.js headers
         working-directory: src/longtail/addon
-        run: npx cmake-js install
+        run: yarn cmake-js install
 
       - name: Build addon (Windows)
         if: matrix.platform == 'win32'
@@ -164,7 +164,7 @@ jobs:
         if: matrix.platform != 'win32'
         shell: bash
         working-directory: src/longtail/addon
-        run: npx cmake-js build --config Release
+        run: yarn cmake-js build --config Release
 
       # ----------------------------------------------------------------
       # Upload the built .node binary

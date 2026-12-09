@@ -60,12 +60,12 @@ set "NODE_LIB=!CMAKE_JS_DIR!\win-x64\node.lib"
 
 if not exist "!NODE_INC!\node_api.h" (
     echo ERROR: Node.js headers not found at !NODE_INC!
-    echo Run: npx cmake-js install
+    echo Run: yarn cmake-js install
     exit /b 1
 )
 if not exist "!NODE_LIB!" (
     echo ERROR: node.lib not found at !NODE_LIB!
-    echo Run: npx cmake-js install
+    echo Run: yarn cmake-js install
     exit /b 1
 )
 
