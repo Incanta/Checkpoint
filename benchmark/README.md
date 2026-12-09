@@ -98,7 +98,7 @@ needed.
    excluded). The same payload yields the same hash across all VCS, so a
    mismatch or a smaller file count flags a VCS that did not materialize the
    full content. Metadata only (no byte reads), so it is cheap; it catches
-   missing/truncated/extra files but not same-size byte corruption.
+   missing/truncated/extra files. Step 8 checks the bytes.
 7. **Small updates** (each variant only if its target is set): run up to two
    independent small-update measurements, one against `small_change_file_large`
    (label `large`) and one against `small_change_file_small` (label `small`). For
@@ -121,8 +121,9 @@ needed.
    the local-FS stub). This attributes a small change's storage cost to content vs
    metadata instead of one opaque number, and comparing the `large` vs `small`
    variants shows whether a VCS's overhead scales with the edited file's size.
-8. **Report**: Markdown tables in the job summary (including the pull-verification
-   table, which should show identical hashes across VCS), plus Mermaid `xychart`
+8. **Content verification** (after every timed phase, untimed): every payload file in the source tree and in the pulled tree is hashed with sha256 (in parallel, both trees at once), and the sorted `path\tsha256` lists are compared. Both sides skip VCS metadata, the per-VCS ignore/config files, the directories every adapter's ignore file excludes (`Binaries`, `Intermediate`, `DerivedDataCache`, `Saved`), and the two small-update targets (those steps edited them in the source after the pull). It runs last so its reads never warm the page cache for a timed phase. It costs one full read of each tree, a few minutes on the 50 GB payload. A mismatch, or a check that could not run, fails the run after the results are written, and the log lists the first differing entries (`<` source only, `>` pull only).
+9. **Report**: Markdown tables in the job summary (including the pull-verification
+   table, which should show identical hashes across VCS and a content match for each), plus Mermaid `xychart`
    resource graphs. Per VCS: CPU% and RAM, two line series each (blue = client,
    green = server; x-axis in minutes). In the **combined** summary (more than one
    VCS): four cross-VCS comparison charts (client CPU, client RAM, server CPU,
@@ -131,7 +132,7 @@ needed.
    up; a color/emoji legend maps each line to its VCS. Artifacts:
    `timings.<vcs>.json` (timings + embedded resource samples + verification) and
    `resources.<vcs>.json` (raw CPU/RAM samples).
-9. **Teardown** (`lib/teardown.sh`): destroys everything by ID with a tag sweep
+10. **Teardown** (`lib/teardown.sh`): destroys everything by ID with a tag sweep
    backstop. Runs even on failure unless `keep_droplets` is true.
 
 ## Output schema (`timings.<vcs>.json`)
@@ -179,7 +180,12 @@ needed.
   "verify": {
     "pull_manifest_sha256": "…",
     "pull_file_count": 193925,
-    "pull_bytes": 52821000000
+    "pull_bytes": 52821000000,
+    "content_status": "MATCH",
+    "content_source_sha256": "…",
+    "content_pull_sha256": "…",
+    "content_file_count": 193923,
+    "content_differing_entries": 0
   },
   "meta": {
     "run_tag": "...",

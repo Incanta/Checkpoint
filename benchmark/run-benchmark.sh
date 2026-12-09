@@ -275,9 +275,31 @@ run_small_update large "${SMALL_CHANGE_FILE_LARGE}"
 run_small_update small "${SMALL_CHANGE_FILE_SMALL}"
 
 # ----------------------------------------------------------------------------
+# Content verification (untimed)
+#
+# Hash every byte of the source tree and the pulled tree and compare them. It
+# runs after every timed phase, so its reads never warm the page cache for one.
+# The small-update targets are skipped: those steps edited them in the source
+# after the pull. A mismatch, or a check that could not run, fails the run
+# after the results are written (see the end of this script).
+# ----------------------------------------------------------------------------
+log "--- verifying pulled contents (sha256 of every file vs the source) ---"
+CONTENT_EXCLUDES=()
+[ -n "${SMALL_CHANGE_FILE_LARGE}" ] && CONTENT_EXCLUDES+=("${SMALL_CHANGE_FILE_LARGE}")
+[ -n "${SMALL_CHANGE_FILE_SMALL}" ] && CONTENT_EXCLUDES+=("${SMALL_CHANGE_FILE_SMALL}")
+CONTENT_VERIFY="$(compute_content_check "$TREE_DIR" "$PULL_DIR" "${CONTENT_EXCLUDES[@]}" || echo "ERROR - - 0 0")"
+read -r CONTENT_STATUS CONTENT_SRC_FP CONTENT_PULL_FP CONTENT_FILES CONTENT_NDIFF <<< "$CONTENT_VERIFY"
+log "content check: ${CONTENT_STATUS} files=${CONTENT_FILES} differing=${CONTENT_NDIFF} source=${CONTENT_SRC_FP} pull=${CONTENT_PULL_FP}"
+
+# ----------------------------------------------------------------------------
 # Emit results
 # ----------------------------------------------------------------------------
 write_timings_json "$OUT" "$VCS"
 finalize_resources "$OUT" "$VCS" "${RES_INTERVAL:-30}" "${CHART_LABEL_EVERY:-minute}"
-finalize_verify "$OUT" "${PULL_HASH:-}" "${PULL_COUNT:-0}" "${PULL_BYTES:-0}"
+finalize_verify "$OUT" "${PULL_HASH:-}" "${PULL_COUNT:-0}" "${PULL_BYTES:-0}" \
+  "${CONTENT_STATUS}" "${CONTENT_SRC_FP}" "${CONTENT_PULL_FP}" "${CONTENT_FILES}" "${CONTENT_NDIFF}"
+
+if [ "$CONTENT_STATUS" != "MATCH" ]; then
+  die "content check ${CONTENT_STATUS}: the pulled tree does not hold the submitted bytes (results were still written)"
+fi
 log "=== benchmark complete: ${VCS} ==="

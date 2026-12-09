@@ -268,9 +268,11 @@ const hasSubmitStages = runs.some(
   (r) => r.submit_stages && Object.keys(r.submit_stages).length > 0,
 );
 
-// Pull-verification table: the manifest fingerprint of each pulled tree. The
-// hashes should be identical across VCS (same payload); a mismatch or a smaller
-// file count/byte total flags a VCS that did not materialize the full content.
+// Pull-verification table: the manifest fingerprint of each pulled tree, and
+// the result of comparing every pulled file's sha256 with the source. The
+// manifest hashes should be identical across VCS (same payload); a mismatch or
+// a smaller file count/byte total flags a VCS that did not materialize the full
+// content, and a content mismatch flags one that pulled the wrong bytes.
 function verifyTable() {
   if (!runs.some((r) => r.verify && r.verify.pull_manifest_sha256)) return "";
   const header = ["Pulled content", ...runs.map((r) => r.vcs)];
@@ -286,16 +288,46 @@ function verifyTable() {
   lines.push(
     `| Bytes | ${runs.map((r) => fmtBytes(r.verify && r.verify.pull_bytes)).join(" | ")} |`,
   );
-  let note = "";
+  // Byte-level check of the pulled tree against the submitted source. Runs
+  // from before the check existed have no content_status and show blank.
+  const hasContent = runs.some((r) => r.verify && r.verify.content_status);
+  const contentCell = (r) => {
+    const v = r.verify || {};
+    if (!v.content_status) return "";
+    if (v.content_status === "MATCH") return "match";
+    if (v.content_status === "MISMATCH")
+      return `**MISMATCH** (${v.content_differing_entries} entries differ)`;
+    return `**${v.content_status}**`;
+  };
+  if (hasContent) {
+    lines.push(`| Content vs source | ${runs.map(contentCell).join(" | ")} |`);
+    lines.push(
+      `| Content SHA-256 | ${runs.map((r) => short(r.verify && r.verify.content_pull_sha256)).join(" | ")} |`,
+    );
+  }
+  const notes = [];
+  if (hasContent) {
+    const bad = runs.filter(
+      (r) => r.verify && r.verify.content_status && r.verify.content_status !== "MATCH",
+    );
+    notes.push(
+      bad.length === 0
+        ? "_Every file's bytes match the submitted source._"
+        : `_Pulled bytes do NOT match the submitted source for: ${bad.map((r) => r.vcs).join(", ")}._`,
+    );
+  }
   if (runs.length > 1) {
     const hashes = runs.map((r) => r.verify && r.verify.pull_manifest_sha256);
     const allMatch =
       hashes.every(Boolean) && hashes.every((h) => h === hashes[0]);
-    note = allMatch
-      ? "\n_All VCS pulled identical content (manifest hashes match)._"
-      : "\n_Manifest hashes differ: the pulled content is NOT identical across VCS._";
+    notes.push(
+      allMatch
+        ? "_All VCS pulled identical content (manifest hashes match)._"
+        : "_Manifest hashes differ: the pulled content is NOT identical across VCS._",
+    );
   }
-  return `### Pull verification (manifest of paths + sizes; VCS metadata excluded)\n\n${lines.join("\n")}\n${note}`;
+  const note = notes.length ? "\n" + notes.join("\n\n") : "";
+  return `### Pull verification (paths + sizes, and sha256 of every file vs the source; VCS metadata excluded)\n\n${lines.join("\n")}\n${note}`;
 }
 
 // Render CPU and RAM full-submit charts for one run as Mermaid xychart-beta

@@ -478,12 +478,83 @@ printf '%s %s %s\n' "$hash" "$count" "$bytes"
 EOF
 }
 
-# finalize_verify <timings_json> <hash> <count> <bytes>: embed the pull manifest
-# fingerprint into the timings JSON for the summaries.
-finalize_verify() { # timings_json hash count bytes
+# ----------------------------------------------------------------------------
+# Content verification
+#
+# Byte-level check that the pulled tree holds exactly the files the client
+# submitted. Every payload file in both trees is hashed with sha256 (in
+# parallel, both trees at once), and the sorted "<relative path>\t<sha256>"
+# lists are compared. Both trees skip VCS metadata, the per-VCS ignore/config
+# files, and the directories every adapter's ignore file excludes (Binaries,
+# Intermediate, DerivedDataCache, Saved), since those are in the source but
+# never submitted. Files listed in the exclusions are skipped too: the
+# small-update steps edit them in the source after the pull.
+#
+# The fingerprint of a list (its sha256) is the same for every VCS that pulled
+# the right bytes, so the summaries can compare it across VCS as well.
+# ----------------------------------------------------------------------------
+
+# compute_content_check <source_dir> <pull_dir> [excluded relative path...]:
+# prints "<status> <source_fp> <pull_fp> <file_count> <differing_lines>", where
+# status is MATCH, MISMATCH, or MISSING (a tree is absent). On a mismatch the
+# first differing entries go to stderr ("<" source only, ">" pull only).
+compute_content_check() { # source_dir pull_dir [exclude...]
+  local src="$1" pull="$2"; shift 2
+  # Paths travel base64-encoded so no quoting in them can break the command.
+  local excl_b64; excl_b64="$( (( $# )) && printf '%s\n' "$@" | base64 -w0 || true)"
+  on_client "SRC='${src}' PULL='${pull}' EXCL_B64='${excl_b64}' bash -seuo pipefail" <<'EOF'
+EXCL="$(printf '%s' "${EXCL_B64}" | base64 -d)"
+export EXCL
+[ -d "${SRC}" ] && [ -d "${PULL}" ] || { echo "MISSING - - 0 0"; exit 0; }
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+
+# hash_tree <dir> <out>: "<relative path>\t<sha256>" per payload file, sorted.
+# sha256sum prefixes a line with "\" when it escapes the file name; awk drops
+# that prefix so the hash and name land in fixed columns either way.
+hash_tree() {
+  ( cd "$1" && find . \
+      -type d \( -name .git -o -name .checkpoint -o -name .lore -o -name .ark -o -name .p4root \
+                 -o -name Binaries -o -name Intermediate -o -name DerivedDataCache -o -name Saved \) -prune -o \
+      -type f \
+        ! -name .chkignore ! -name .loreignore ! -name .gitignore ! -name .gitattributes \
+        ! -name .p4ignore ! -name .ark_ignore ! -name .ark_config ! -name .ark_lock \
+        -printf '%P\0' \
+    | xargs -0 -r -P "$(nproc)" -n 256 sha256sum -- \
+    | awk 'BEGIN { n = split(ENVIRON["EXCL"], a, "\n"); for (i = 1; i <= n; i++) if (a[i] != "") skip[a[i]] = 1 }
+           { o = (substr($0, 1, 1) == "\\") ? 1 : 0; p = substr($0, 67 + o)
+             if (!(p in skip)) print p "\t" substr($0, 1 + o, 64) }' \
+    | LC_ALL=C sort > "$2" )
+}
+
+hash_tree "${SRC}" "$tmp/src" & src_pid=$!
+hash_tree "${PULL}" "$tmp/pull" & pull_pid=$!
+wait "$src_pid"
+wait "$pull_pid"
+
+src_fp="$(sha256sum < "$tmp/src" | cut -d' ' -f1)"
+pull_fp="$(sha256sum < "$tmp/pull" | cut -d' ' -f1)"
+count="$(wc -l < "$tmp/pull" | tr -d ' ')"
+if [ "$src_fp" = "$pull_fp" ]; then
+  echo "MATCH ${src_fp} ${pull_fp} ${count} 0"
+else
+  diff "$tmp/src" "$tmp/pull" | grep -E '^[<>]' > "$tmp/diff" || true
+  ndiff="$(wc -l < "$tmp/diff" | tr -d ' ')"
+  echo "first differing entries (< source only, > pull only):" >&2
+  head -n 20 "$tmp/diff" >&2
+  echo "MISMATCH ${src_fp} ${pull_fp} ${count} ${ndiff}"
+fi
+EOF
+}
+
+# finalize_verify <timings_json> <hash> <count> <bytes> [<content status>
+# <source fp> <pull fp> <file count> <differing lines>]: embed the pull
+# manifest fingerprint, and the content check when it ran, into the timings
+# JSON for the summaries.
+finalize_verify() { # timings_json hash count bytes [status src_fp pull_fp files ndiff]
   node -e '
     const fs = require("fs");
-    const [out, hash, count, bytes] = process.argv.slice(1);
+    const [out, hash, count, bytes, status, srcFp, pullFp, files, ndiff] = process.argv.slice(1);
     try {
       const j = JSON.parse(fs.readFileSync(out, "utf8"));
       j.verify = {
@@ -491,7 +562,14 @@ finalize_verify() { # timings_json hash count bytes
         pull_file_count: Number(count) || 0,
         pull_bytes: Number(bytes) || 0,
       };
+      if (status) {
+        j.verify.content_status = status;
+        j.verify.content_source_sha256 = srcFp;
+        j.verify.content_pull_sha256 = pullFp;
+        j.verify.content_file_count = Number(files) || 0;
+        j.verify.content_differing_entries = Number(ndiff) || 0;
+      }
       fs.writeFileSync(out, JSON.stringify(j, null, 2) + "\n");
     } catch (e) {}
-  ' "$1" "$2" "$3" "$4"
+  ' "$@"
 }
