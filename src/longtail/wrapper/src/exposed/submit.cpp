@@ -1,4 +1,5 @@
 #include "../util/cancel.h"
+#include "../util/env.h"
 #include "../util/existing-content.h"
 #include "../util/flush.h"
 #include "../util/progress.h"
@@ -8,10 +9,14 @@
 #include "main.h"
 #include "../util/asset-path.h"
 
+#include <atomic>
 #include <iostream>
 #include <memory>
 #include <string>
+#include <thread>
 #include <unordered_map>
+#include <unordered_set>
+#include <utility>
 #include <vector>
 
 // POST /existing-content (see the core server's routes/existing-content.ts):
@@ -108,6 +113,422 @@ static int FetchExistingContent(
     if (chunkCount == 0) break;
   }
   *out = merged;
+  return 0;
+}
+
+// ---------------------------------------------------------------------------
+// Batched, pipelined indexing and block writing.
+//
+// The files are split into batches of about CHECKPOINT_SUBMIT_BATCH_MIB bytes.
+// Batch k+1 is indexed while batch k's blocks are built, so each file is read
+// for its blocks soon after the indexer read it, while it is still in the page
+// cache, and indexing and block building run at the same time.
+//
+// The batches' version indexes are merged into one version index, their new
+// blocks into one store index (the /submit storeIndex part), and the blocks
+// they reused plus the new ones into one block map. Blocks an earlier batch
+// wrote count as present for the later ones, so a chunk shared between batches
+// is uploaded once.
+//
+// A change runs as a single batch (one version index, one existing-content
+// query, one Longtail_WriteContent) when it fits in one batch, when it names
+// a path twice (the batches could not keep both entries), or when
+// CHECKPOINT_SUBMIT_BATCH_MIB is 0.
+// ---------------------------------------------------------------------------
+
+static constexpr uint32_t DEFAULT_SUBMIT_BATCH_MIB = 1024;
+
+// [start, start + count) ranges of `file_infos`, each holding about `budget`
+// bytes. A file larger than the budget gets a batch of its own.
+static std::vector<std::pair<uint32_t, uint32_t>> PlanSubmitBatches(
+    const struct Longtail_FileInfos* file_infos,
+    uint64_t budget) {
+  std::vector<std::pair<uint32_t, uint32_t>> batches;
+  const uint32_t count = file_infos->m_Count;
+  bool single = budget == 0 || count == 0;
+  if (!single) {
+    // The batches are merged by path, so two entries with the same path would
+    // collapse into one if they landed in different batches. A single batch
+    // keeps them both.
+    std::unordered_set<std::string> seen;
+    seen.reserve(count);
+    for (uint32_t i = 0; i < count && !single; ++i) {
+      const char* path = &file_infos->m_PathData[file_infos->m_PathStartOffsets[i]];
+      single = !seen.insert(path).second;
+    }
+  }
+  if (single) {
+    batches.emplace_back(0, count);
+    return batches;
+  }
+  uint32_t start = 0;
+  uint64_t bytes = 0;
+  for (uint32_t i = 0; i < count; ++i) {
+    const uint64_t size = file_infos->m_Sizes[i];
+    if (i > start && bytes + size > budget) {
+      batches.emplace_back(start, i - start);
+      start = i;
+      bytes = 0;
+    }
+    bytes += size;
+  }
+  batches.emplace_back(start, count - start);
+  return batches;
+}
+
+// A copy of entries [start, start + count) of `src`, laid out the way SubmitSync
+// lays out the full list. Free with Longtail_Free.
+static struct Longtail_FileInfos* SliceFileInfos(
+    const struct Longtail_FileInfos* src,
+    uint32_t start,
+    uint32_t count) {
+  uint32_t path_data_size = 0;
+  for (uint32_t i = 0; i < count; ++i) {
+    path_data_size += (uint32_t)strlen(&src->m_PathData[src->m_PathStartOffsets[start + i]]) + 1;
+  }
+  const size_t size = sizeof(struct Longtail_FileInfos) +
+                      sizeof(uint64_t) * count +
+                      sizeof(uint32_t) * count +
+                      sizeof(uint16_t) * count +
+                      path_data_size;
+  struct Longtail_FileInfos* out = (struct Longtail_FileInfos*)Longtail_Alloc("SubmitBatchFileInfos", size);
+  if (!out) return 0;
+  char* p = (char*)&out[1];
+  out->m_Count = count;
+  out->m_Sizes = (uint64_t*)p;
+  p += sizeof(uint64_t) * count;
+  out->m_PathStartOffsets = (uint32_t*)p;
+  p += sizeof(uint32_t) * count;
+  out->m_Permissions = (uint16_t*)p;
+  p += sizeof(uint16_t) * count;
+  out->m_PathData = p;
+  uint32_t offset = 0;
+  for (uint32_t i = 0; i < count; ++i) {
+    const char* path = &src->m_PathData[src->m_PathStartOffsets[start + i]];
+    const uint32_t length = (uint32_t)strlen(path) + 1;
+    out->m_Sizes[i] = src->m_Sizes[start + i];
+    out->m_Permissions[i] = src->m_Permissions[start + i];
+    out->m_PathStartOffsets[i] = offset;
+    memcpy(&out->m_PathData[offset], path, length);
+    offset += length;
+  }
+  out->m_PathDataSize = offset;
+  return out;
+}
+
+// Cancellation for the background indexer: it stops when the submit is
+// cancelled, and when the batch loop gives up and no longer wants its result.
+// Longtail only polls a cancel API that comes with a non-null token, and only
+// treats ECANCELED as cancelled.
+struct BatchCancelAPI {
+  struct Longtail_CancelAPI m_API;
+  WrapperAsyncHandle* m_Handle;
+  std::atomic<int> m_Abort{0};
+  explicit BatchCancelAPI(WrapperAsyncHandle* handle) : m_Handle(handle) {
+    Longtail_MakeCancelAPI(this, Dispose, CreateToken, Cancel, IsCancelled, DisposeToken);
+  }
+  Longtail_CancelAPI_HCancelToken Token() { return (Longtail_CancelAPI_HCancelToken)this; }
+  static void Dispose(struct Longtail_API*) {}
+  static int CreateToken(struct Longtail_CancelAPI*, Longtail_CancelAPI_HCancelToken*) { return 0; }
+  static int Cancel(struct Longtail_CancelAPI* api, Longtail_CancelAPI_HCancelToken) {
+    ((BatchCancelAPI*)api)->m_Abort = 1;
+    return 0;
+  }
+  static int IsCancelled(struct Longtail_CancelAPI* api, Longtail_CancelAPI_HCancelToken) {
+    BatchCancelAPI* me = (BatchCancelAPI*)api;
+    return (me->m_Abort.load() || me->m_Handle->canceled) ? ECANCELED : 0;
+  }
+  static int DisposeToken(struct Longtail_CancelAPI*, Longtail_CancelAPI_HCancelToken) { return 0; }
+};
+
+// Block-writing progress across every batch, so the bar fills once rather
+// than once per batch. Each batch owns an equal share of the range.
+struct BatchProgressAPI {
+  struct Longtail_ProgressAPI m_API;
+  WrapperAsyncHandle* m_Handle;
+  uint32_t m_Batch = 0;
+  uint32_t m_BatchCount = 1;
+  static constexpr uint32_t SHARE = 1000;
+  explicit BatchProgressAPI(WrapperAsyncHandle* handle) : m_Handle(handle) {
+    Longtail_MakeProgressAPI(this, Dispose, OnProgress);
+  }
+  static void Dispose(struct Longtail_API*) {}
+  static void OnProgress(struct Longtail_ProgressAPI* api, uint32_t total, uint32_t done) {
+    BatchProgressAPI* me = (BatchProgressAPI*)api;
+    const uint64_t within = total ? ((uint64_t)done * SHARE) / total : SHARE;
+    me->m_Handle->progressTotal = me->m_BatchCount * SHARE;
+    me->m_Handle->progressDone = me->m_Batch * SHARE + (uint32_t)(within > SHARE ? SHARE : within);
+  }
+};
+
+// Replaces *target with the merge of *target and `add` (taking ownership of
+// neither input's lifetime beyond freeing the old *target).
+static int MergeStoreIndexInto(struct Longtail_StoreIndex** target, const struct Longtail_StoreIndex* add) {
+  struct Longtail_StoreIndex* merged = 0;
+  int err = Longtail_MergeStoreIndex(*target, add, &merged);
+  if (err) return err;
+  Longtail_Free(*target);
+  *target = merged;
+  return 0;
+}
+
+struct IndexAndWriteInputs {
+  struct Longtail_StorageAPI* file_storage_api;
+  struct Longtail_HashAPI* hash_api;
+  struct Longtail_ChunkerAPI* chunker_api;
+  struct Longtail_JobAPI* job_api;
+  struct Longtail_BlockStoreAPI* store_block_store_api;
+  struct Longtail_CancelAPI* cancel_api;
+  Longtail_CancelAPI_HCancelToken cancel_token;
+  struct UploadFailures* upload_failures;
+  const char* LocalRootPath;
+  const char* BackendUrl;
+  const char* JWT;
+  const struct Longtail_FileInfos* file_infos;
+  const uint32_t* tags;
+  uint32_t TargetChunkSize;
+  uint32_t TargetBlockSize;
+  uint32_t MaxChunksPerBlock;
+  uint32_t MinBlockUsagePercent;
+  bool EnableMmapIndexing;
+  WrapperAsyncHandle* handle;
+};
+
+// Indexes the files and writes the blocks the store is missing, batch by
+// batch (see above). On success returns the version index of every file, the
+// store index of the blocks this submit wrote, and a store index of every
+// block the version's chunks live in (reused or new: the block map). On
+// failure returns an errno, sets *failed_step, and every output is null.
+// Block uploads may still be queued on return; the caller drains them.
+static int IndexAndWriteContent(
+    const IndexAndWriteInputs& in,
+    struct Longtail_VersionIndex** out_version_index,
+    struct Longtail_StoreIndex** out_known_store_index,
+    struct Longtail_StoreIndex** out_missing_store_index,
+    std::string* failed_step) {
+  *out_version_index = 0;
+  *out_known_store_index = 0;
+  *out_missing_store_index = 0;
+
+  const uint64_t budget =
+      (uint64_t)CheckpointEnvUint32("CHECKPOINT_SUBMIT_BATCH_MIB", DEFAULT_SUBMIT_BATCH_MIB, 0, 1u << 20) << 20;
+  const std::vector<std::pair<uint32_t, uint32_t>> batches = PlanSubmitBatches(in.file_infos, budget);
+  const uint32_t batch_count = (uint32_t)batches.size();
+  WrapperAsyncHandle* handle = in.handle;
+
+  struct Longtail_VersionIndex* version_index = 0;  // every batch so far
+  struct Longtail_StoreIndex* known = 0;            // blocks reused or written so far
+  struct Longtail_StoreIndex* missing = 0;          // blocks written so far
+
+  auto fail = [&](int err, const std::string& step) {
+    Longtail_Free(version_index);
+    Longtail_Free(known);
+    Longtail_Free(missing);
+    *failed_step = step;
+    return err;
+  };
+
+  // Batch 0 is indexed in the foreground, reporting the "Indexing version"
+  // step and its progress.
+  struct Longtail_VersionIndex* batch_index = 0;
+  {
+    struct Longtail_FileInfos* slice = 0;
+    const struct Longtail_FileInfos* infos = in.file_infos;
+    if (batch_count > 1) {
+      slice = SliceFileInfos(in.file_infos, batches[0].first, batches[0].second);
+      if (!slice) return fail(ENOMEM, "Failed to create version index");
+      infos = slice;
+    }
+    int err = ENOMEM;
+    struct Longtail_ProgressAPI* progress = MakeProgressAPI("Indexing version", handle);
+    if (progress) {
+      SetHandleStep(handle, "Indexing version");
+      err = Longtail_CreateVersionIndex(
+          in.file_storage_api, in.hash_api, in.chunker_api, in.job_api, progress,
+          in.cancel_api, in.cancel_token, in.LocalRootPath, infos, in.tags,
+          in.TargetChunkSize, in.EnableMmapIndexing, &batch_index);
+      SAFE_DISPOSE_API(progress);
+    }
+    Longtail_Free(slice);
+    if (err) return fail(err, "Failed to create version index");
+  }
+
+  // The background indexer has workers of its own, so indexing the next batch
+  // never waits behind block jobs, or they behind it.
+  struct Longtail_JobAPI* index_job_api =
+      batch_count > 1 ? Longtail_CreateBikeshedJobAPI(Longtail_GetCPUCount(), 0) : 0;
+  if (batch_count > 1 && !index_job_api) {
+    Longtail_Free(batch_index);
+    return fail(ENOMEM, "Failed to create version index");
+  }
+  BatchCancelAPI index_cancel(handle);
+  BatchProgressAPI write_progress(handle);
+  write_progress.m_BatchCount = batch_count;
+
+  int err = 0;
+  std::string step;
+  for (uint32_t b = 0; b < batch_count && !err; ++b) {
+    // Start indexing the next batch while this one's blocks are built.
+    struct Longtail_VersionIndex* next_index = 0;
+    int next_err = 0;
+    std::thread next_indexer;
+    if (b + 1 < batch_count) {
+      const std::pair<uint32_t, uint32_t> range = batches[b + 1];
+      next_indexer = std::thread([&, range]() {
+        struct Longtail_FileInfos* slice = SliceFileInfos(in.file_infos, range.first, range.second);
+        if (!slice) {
+          next_err = ENOMEM;
+          return;
+        }
+        next_err = Longtail_CreateVersionIndex(
+            in.file_storage_api, in.hash_api, in.chunker_api, index_job_api, 0,
+            &index_cancel.m_API, index_cancel.Token(), in.LocalRootPath, slice,
+            in.tags + range.first, in.TargetChunkSize, in.EnableMmapIndexing, &next_index);
+        Longtail_Free(slice);
+      });
+    }
+
+    // Which of this batch's chunks the store already has.
+    SetHandleStep(handle, "Getting existing content");
+    struct Longtail_StoreIndex* existing = 0;
+    {
+      const char* jwt_now = (handle->refreshedJwt[0] != '\0') ? handle->refreshedJwt : in.JWT;
+      long status = 0;
+      err = FetchExistingContent(
+          in.BackendUrl, jwt_now,
+          *batch_index->m_HashIdentifier,
+          in.MinBlockUsagePercent,
+          *batch_index->m_ChunkCount,
+          batch_index->m_ChunkHashes,
+          handle,
+          &existing,
+          &status);
+      if (err && status == 404) {
+        err = SyncGetExistingContent(
+            in.store_block_store_api,
+            *batch_index->m_ChunkCount,
+            batch_index->m_ChunkHashes,
+            in.MinBlockUsagePercent,
+            &existing);
+      }
+    }
+    if (err) step = "Failed to get existing content";
+
+    // Blocks earlier batches reused or wrote count as present for this one.
+    if (!err) {
+      if (!known) {
+        known = existing;
+        existing = 0;
+      } else {
+        err = MergeStoreIndexInto(&known, existing);
+        if (err) step = "Failed to create missing store index";
+      }
+    }
+    Longtail_Free(existing);
+
+    struct Longtail_StoreIndex* batch_missing = 0;
+    if (!err) {
+      SetHandleStep(handle, "Create missing store index");
+      err = Longtail_CreateMissingContent(
+          in.hash_api, known, batch_index,
+          in.TargetBlockSize, in.MaxChunksPerBlock, &batch_missing);
+      if (err) step = "Failed to create missing store index";
+    }
+
+    if (!err) {
+      SetHandleStep(handle, "Creating store blocks");
+      struct Longtail_ProgressAPI* progress = 0;
+      if (batch_count == 1) {
+        progress = MakeProgressAPI("Writing blocks", handle);
+      } else {
+        write_progress.m_Batch = b;
+        progress = &write_progress.m_API;
+      }
+      if (progress) {
+        err = Longtail_WriteContent(
+            in.file_storage_api, in.store_block_store_api, in.job_api, progress,
+            in.cancel_api, in.cancel_token, batch_missing, batch_index, in.LocalRootPath);
+        if (batch_count == 1) SAFE_DISPOSE_API(progress);
+      } else {
+        err = ENOMEM;
+      }
+      if (err) step = "Failed to create store blocks";
+    }
+
+    // Record what this batch wrote, for the batches after it and for /submit.
+    if (!err && batch_count > 1) {
+      err = MergeStoreIndexInto(&known, batch_missing);
+      if (!err) {
+        if (!missing) {
+          missing = batch_missing;
+          batch_missing = 0;
+        } else {
+          err = MergeStoreIndexInto(&missing, batch_missing);
+        }
+      }
+      if (err) step = "Failed to create missing store index";
+    } else if (!err) {
+      missing = batch_missing;
+      batch_missing = 0;
+    }
+    Longtail_Free(batch_missing);
+
+    // A block that failed to upload already dooms the submit; stop instead of
+    // reading and uploading the rest of the change. The caller reports it.
+    const bool upload_failed = !err && b + 1 < batch_count && in.upload_failures->Any();
+
+    if (!err) {
+      if (!version_index) {
+        version_index = batch_index;
+        batch_index = 0;
+      } else {
+        struct Longtail_VersionIndex* merged = 0;
+        err = Longtail_MergeVersionIndex(version_index, batch_index, 0, 0, &merged);
+        if (!err) {
+          Longtail_Free(version_index);
+          version_index = merged;
+        } else {
+          step = "Failed to create version index";
+        }
+      }
+    }
+    Longtail_Free(batch_index);
+    batch_index = 0;
+
+    if (next_indexer.joinable()) {
+      if (err || upload_failed) {
+        // Nobody wants the next batch any more.
+        index_cancel.m_Abort = 1;
+      } else {
+        // Time spent here is time the blocks waited on the indexer.
+        SetHandleStep(handle, "Indexing version");
+      }
+      next_indexer.join();
+      if (!err && !upload_failed && next_err) {
+        err = next_err;
+        step = "Failed to create version index";
+      }
+      if (err || upload_failed || next_err) {
+        Longtail_Free(next_index);
+        next_index = 0;
+      }
+      batch_index = next_index;
+    }
+
+    if (upload_failed) {
+      err = IsHandleCanceled(handle) ? ECANCELED : EIO;
+      step = in.upload_failures->Describe();
+    }
+  }
+
+  Longtail_Free(batch_index);
+  SAFE_DISPOSE_API(index_job_api);
+
+  if (err) return fail(err, step.empty() ? std::string("Failed to create store blocks") : step);
+
+  *out_version_index = version_index;
+  *out_known_store_index = known;
+  *out_missing_store_index = missing;
   return 0;
 }
 
@@ -529,120 +950,14 @@ int32_t SubmitSync(
     return ECANCELED;
   }
 
-  struct Longtail_ProgressAPI* progress = MakeProgressAPI("Indexing version", handle);
-  if (progress) {
-    SetHandleStep(handle, "Indexing version");
-    err = Longtail_CreateVersionIndex(
-        file_storage_api,
-        hash_api,
-        chunker_api,
-        job_api,
-        progress,
-        &cancel_api.m_API,
-        cancel_token,
-        LocalRootPath,
-        file_infos,
-        tags,
-        TargetChunkSize,
-        EnableMmapIndexing,
-        &source_version_index);
-    SAFE_DISPOSE_API(progress);
-    progress = 0;
-  } else {
-    err = ENOMEM;
-  }
-
-  Longtail_Free(tags);
-  Longtail_Free(file_infos);
-
-  if (err) {
-    SetHandleStep(handle, "Failed to create version index");
-    handle->error = err;
-    handle->settled = 1;
-    SAFE_DISPOSE_API(chunker_api);
-    SAFE_DISPOSE_API(store_block_store_api);
-    SAFE_DISPOSE_API(store_block_fsstore_api);
-    SAFE_DISPOSE_API(file_storage_api);
-    SAFE_DISPOSE_API(remote_storage_api);
-    SAFE_DISPOSE_API(compression_registry);
-    SAFE_DISPOSE_API(hash_registry);
-    SAFE_DISPOSE_API(job_api);
-    return err;
-  }
-
-  SetHandleStep(handle, "Getting existing content");
-
-  // Ask the server which chunks the store already has. This used to download
-  // the repo-wide store.lsi, which grows with the repo, and look them up
-  // here. A server without the endpoint (404) gets the old lookup.
-  struct Longtail_StoreIndex* existing_remote_store_index = 0;
-  {
-    const char* jwt_now = (handle->refreshedJwt[0] != '\0') ? handle->refreshedJwt : JWT;
-    long status = 0;
-    err = FetchExistingContent(
-        BackendUrl, jwt_now,
-        *source_version_index->m_HashIdentifier,
-        MinBlockUsagePercent,
-        *source_version_index->m_ChunkCount,
-        source_version_index->m_ChunkHashes,
-        handle,
-        &existing_remote_store_index,
-        &status);
-    if (err && status == 404) {
-      err = SyncGetExistingContent(
-          store_block_store_api,
-          *source_version_index->m_ChunkCount,
-          source_version_index->m_ChunkHashes,
-          MinBlockUsagePercent,
-          &existing_remote_store_index);
-    }
-  }
-
-  if (err) {
-    SetHandleStep(handle, "Failed to get existing content");
-    handle->error = err;
-    handle->settled = 1;
-    Longtail_Free(source_version_index);
-    SAFE_DISPOSE_API(chunker_api);
-    SAFE_DISPOSE_API(store_block_store_api);
-    SAFE_DISPOSE_API(store_block_fsstore_api);
-    SAFE_DISPOSE_API(file_storage_api);
-    SAFE_DISPOSE_API(remote_storage_api);
-    SAFE_DISPOSE_API(compression_registry);
-    SAFE_DISPOSE_API(hash_registry);
-    SAFE_DISPOSE_API(job_api);
-    return err;
-  }
-
-  SetHandleStep(handle, "Create missing store index");
-
-  struct Longtail_StoreIndex* remote_missing_store_index;
-  err = Longtail_CreateMissingContent(
-      hash_api,
-      existing_remote_store_index,
-      source_version_index,
-      TargetBlockSize,
-      MaxChunksPerBlock,
-      &remote_missing_store_index);
-
-  if (err) {
-    SetHandleStep(handle, "Failed to create missing store index");
-    handle->error = err;
-    handle->settled = 1;
-    Longtail_Free(existing_remote_store_index);
-    Longtail_Free(source_version_index);
-    SAFE_DISPOSE_API(chunker_api);
-    SAFE_DISPOSE_API(store_block_store_api);
-    SAFE_DISPOSE_API(store_block_fsstore_api);
-    SAFE_DISPOSE_API(file_storage_api);
-    SAFE_DISPOSE_API(remote_storage_api);
-    SAFE_DISPOSE_API(compression_registry);
-    SAFE_DISPOSE_API(hash_registry);
-    SAFE_DISPOSE_API(job_api);
-    return err;
-  }
-
-  SetHandleStep(handle, "Creating store blocks");
+  // The storage adapters upload from CloseFile, which cannot return an error,
+  // so Longtail reports success for a block that never reached the store. The
+  // adapter keeps the truth; nothing below may run if any upload failed, least
+  // of all the /submit POST that creates the changelist. See upload-status.h.
+  struct UploadFailures* upload_failures =
+      (StorageType && strcmp(StorageType, "gateway") == 0)
+          ? GatewayStorageAPI_GetUploadFailures(remote_storage_api)
+          : S3StorageAPI_GetUploadFailures(remote_storage_api);
 
   // Block PUTs go through a pool of upload threads, so the Longtail workers
   // keep reading and compressing while blocks are on the wire instead of
@@ -661,23 +976,43 @@ int32_t SubmitSync(
       new UploadQueue(UploadQueue::ThreadsFromEnv(), UploadQueue::MaxBytesFromEnv()));
   set_upload_queue(upload_queue.get());
 
-  progress = MakeProgressAPI("Writing blocks", handle);
-  if (progress) {
-    err = Longtail_WriteContent(
-        file_storage_api,
-        store_block_store_api,
-        job_api,
-        progress,
-        &cancel_api.m_API,
-        cancel_token,
-        remote_missing_store_index,
-        source_version_index,
-        LocalRootPath);
-    SAFE_DISPOSE_API(progress);
-    progress = 0;
-  } else {
-    err = ENOMEM;
+  // Index the files and write the blocks the store lacks, in batches that
+  // overlap one batch's indexing with the previous one's blocks. See
+  // IndexAndWriteContent.
+  struct Longtail_StoreIndex* existing_remote_store_index = 0;
+  struct Longtail_StoreIndex* remote_missing_store_index = 0;
+  std::string failed_step;
+  {
+    IndexAndWriteInputs inputs;
+    inputs.file_storage_api = file_storage_api;
+    inputs.hash_api = hash_api;
+    inputs.chunker_api = chunker_api;
+    inputs.job_api = job_api;
+    inputs.store_block_store_api = store_block_store_api;
+    inputs.cancel_api = &cancel_api.m_API;
+    inputs.cancel_token = cancel_token;
+    inputs.upload_failures = upload_failures;
+    inputs.LocalRootPath = LocalRootPath;
+    inputs.BackendUrl = BackendUrl;
+    inputs.JWT = JWT;
+    inputs.file_infos = file_infos;
+    inputs.tags = tags;
+    inputs.TargetChunkSize = TargetChunkSize;
+    inputs.TargetBlockSize = TargetBlockSize;
+    inputs.MaxChunksPerBlock = MaxChunksPerBlock;
+    inputs.MinBlockUsagePercent = MinBlockUsagePercent;
+    inputs.EnableMmapIndexing = EnableMmapIndexing;
+    inputs.handle = handle;
+    err = IndexAndWriteContent(
+        inputs,
+        &source_version_index,
+        &existing_remote_store_index,
+        &remote_missing_store_index,
+        &failed_step);
   }
+
+  Longtail_Free(tags);
+  Longtail_Free(file_infos);
 
   // Whatever happened, every queued upload finishes (or records its failure)
   // before the adapter is used synchronously again or disposed on an error
@@ -688,11 +1023,9 @@ int32_t SubmitSync(
   upload_queue.reset();
 
   if (err) {
-    SetHandleStep(handle, "Failed to create store blocks");
+    SetHandleStep(handle, failed_step.c_str());
     handle->error = err;
     handle->settled = 1;
-    Longtail_Free(existing_remote_store_index);
-    Longtail_Free(source_version_index);
     SAFE_DISPOSE_API(chunker_api);
     SAFE_DISPOSE_API(store_block_store_api);
     SAFE_DISPOSE_API(store_block_fsstore_api);
@@ -823,14 +1156,7 @@ int32_t SubmitSync(
     }
   }
 
-  // The storage adapters upload from CloseFile, which cannot return an error,
-  // so Longtail reports success for a block that never reached the store. The
-  // adapter keeps the truth; nothing below may run if any upload failed, least
-  // of all the /submit POST that creates the changelist. See upload-status.h.
-  struct UploadFailures* upload_failures =
-      (StorageType && strcmp(StorageType, "gateway") == 0)
-          ? GatewayStorageAPI_GetUploadFailures(remote_storage_api)
-          : S3StorageAPI_GetUploadFailures(remote_storage_api);
+  // A failed upload makes the whole submit fail; see upload_failures above.
 
   if (upload_failures->Any()) {
     SetHandleStep(handle, upload_failures->Describe().c_str());
