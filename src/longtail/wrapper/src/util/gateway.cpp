@@ -13,6 +13,7 @@
 #include <thread>
 
 #include "token-refresh.h"
+#include "upload-queue.h"
 #include "upload-status.h"
 
 // Checkpoint storage gateway adapter (HTTP + Bearer JWT to the core server).
@@ -283,6 +284,10 @@ struct UploadFailures* GatewayStorageAPI_GetUploadFailures(struct Longtail_Stora
   return ((struct GatewayStorageAPI*)storage_api)->m_UploadFailures;
 }
 
+void GatewayStorageAPI_SetUploadQueue(struct Longtail_StorageAPI* storage_api, UploadQueue* queue) {
+  ((struct GatewayStorageAPI*)storage_api)->m_UploadQueue = queue;
+}
+
 static int GatewayStorageAPI_OpenReadFile(
     struct Longtail_StorageAPI* storage_api,
     const char* path,
@@ -422,6 +427,38 @@ static int GatewayStorageAPI_GetPermissions(struct Longtail_StorageAPI*, const c
   return 0;
 }
 
+// Sends one buffered object as a PUT, with retries. This cannot return an
+// error (CloseFile cannot), so a PUT that fails for good is recorded on the
+// adapter for the caller to check. See upload-status.h.
+static void GatewayUploadBuffer(struct GatewayStorageAPI* api, const char* path, const std::string& buffer) {
+  struct Longtail_LogContextFmt_Private* ctx = 0;
+  if (api->m_Handle && api->m_Handle->canceled) {
+    // Queued behind a cancel: sending it would only delay the cancel.
+    api->m_UploadFailures->Record(path, "canceled");
+    return;
+  }
+  std::string url = GatewayBuildUrl(api->m_GatewayUrl, path);
+  int refresh_err = 0;
+  CurlResponse r = UploadWithRetry(api->m_Handle, [&]() {
+    // Inside the retry so an attempt that outlives the token gets a new one.
+    refresh_err = Gateway_RefreshTokenIfNeeded(api);
+    if (refresh_err) {
+      CurlResponse failed;
+      failed.status_code = 401;  // not retryable
+      failed.error = "token refresh failed";
+      return failed;
+    }
+    return GatewayHttpPut(url, api->m_JWT, buffer.data(), buffer.size());
+  });
+  if (r.status_code < 200 || r.status_code >= 300) {
+    LONGTAIL_LOG(ctx, LONGTAIL_LOG_LEVEL_ERROR, "GatewayStorageAPI_CloseFile: PUT failed HTTP %ld, curl_error: %s, path: %s",
+                 r.status_code, r.error.c_str(), path)
+    api->m_UploadFailures->Record(
+        path,
+        refresh_err ? std::string("token refresh failed") : DescribeUploadResult(r.status_code, r.error));
+  }
+}
+
 static void GatewayStorageAPI_CloseFile(struct Longtail_StorageAPI* storage_api, Longtail_StorageAPI_HOpenFile f) {
   struct Longtail_LogContextFmt_Private* ctx = 0;
   LONGTAIL_VALIDATE_INPUT(ctx, storage_api != 0, return);
@@ -431,28 +468,22 @@ static void GatewayStorageAPI_CloseFile(struct Longtail_StorageAPI* storage_api,
 
   if (open_file->m_IsWriteMode && !open_file->m_WriteBuffer.empty()) {
     struct GatewayStorageAPI* api = (struct GatewayStorageAPI*)storage_api;
-    std::string url = GatewayBuildUrl(api->m_GatewayUrl, open_file->m_Path);
-    // This function cannot return an error, so a PUT that fails for good is
-    // recorded on the adapter for the caller to check. See upload-status.h.
-    int refresh_err = 0;
-    CurlResponse r = UploadWithRetry(api->m_Handle, [&]() {
-      // Inside the retry so an attempt that outlives the token gets a new one.
-      refresh_err = Gateway_RefreshTokenIfNeeded(api);
-      if (refresh_err) {
-        CurlResponse failed;
-        failed.status_code = 401;  // not retryable
-        failed.error = "token refresh failed";
-        return failed;
-      }
-      return GatewayHttpPut(url, api->m_JWT,
-                            open_file->m_WriteBuffer.data(), open_file->m_WriteBuffer.size());
-    });
-    if (r.status_code < 200 || r.status_code >= 300) {
-      LONGTAIL_LOG(ctx, LONGTAIL_LOG_LEVEL_ERROR, "GatewayStorageAPI_CloseFile: PUT failed HTTP %ld, curl_error: %s, path: %s",
-                   r.status_code, r.error.c_str(), open_file->m_Path)
-      api->m_UploadFailures->Record(
-          open_file->m_Path,
-          refresh_err ? std::string("token refresh failed") : DescribeUploadResult(r.status_code, r.error));
+    if (api->m_UploadQueue) {
+      // The queue's threads send it; this worker goes back to building blocks.
+      // The upload owns its own copy of the path and the buffer, since the
+      // open file is freed below.
+      const uint64_t bytes = open_file->m_WriteBuffer.size();
+      std::string path(open_file->m_Path);
+      std::string buffer = std::move(open_file->m_WriteBuffer);
+      api->m_UploadQueue->Enqueue(bytes, [api, path = std::move(path), buffer = std::move(buffer)]() {
+        try {
+          GatewayUploadBuffer(api, path.c_str(), buffer);
+        } catch (...) {
+          api->m_UploadFailures->Record(path.c_str(), "upload threw an exception");
+        }
+      });
+    } else {
+      GatewayUploadBuffer(api, open_file->m_Path, open_file->m_WriteBuffer);
     }
   }
 
@@ -685,6 +716,7 @@ struct Longtail_StorageAPI* CreateGatewayStorageAPI(
   api->m_JWT = strdup(jwt ? jwt : "");
   api->m_Handle = handle;
   api->m_UploadFailures = new UploadFailures();
+  api->m_UploadQueue = nullptr;
   if (handle) {
     handle->tokenExpirationMs = tokenExpirationMs;
   }

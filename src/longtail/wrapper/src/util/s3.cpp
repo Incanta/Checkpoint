@@ -1,5 +1,6 @@
 #include "s3.h"
 #include "token-refresh.h"
+#include "upload-queue.h"
 #include "upload-status.h"
 
 #include <curl/curl.h>
@@ -436,6 +437,10 @@ struct UploadFailures* S3StorageAPI_GetUploadFailures(struct Longtail_StorageAPI
   return ((struct S3StorageAPI*)storage_api)->m_UploadFailures;
 }
 
+void S3StorageAPI_SetUploadQueue(struct Longtail_StorageAPI* storage_api, UploadQueue* queue) {
+  ((struct S3StorageAPI*)storage_api)->m_UploadQueue = queue;
+}
+
 static int S3StorageAPI_OpenReadFile(
     struct Longtail_StorageAPI* storage_api,
     const char* path,
@@ -634,6 +639,43 @@ static int S3StorageAPI_GetPermissions(
   return 0;
 }
 
+// Sends one buffered object as a PUT, with retries. This cannot return an
+// error (CloseFile cannot), so a PUT that fails for good is recorded on the
+// adapter for the caller to check. See upload-status.h.
+static void S3UploadBuffer(struct S3StorageAPI* s3_api, const char* path, const std::string& buffer) {
+  struct Longtail_LogContextFmt_Private* ctx = 0;
+  if (s3_api->m_Handle && s3_api->m_Handle->canceled) {
+    // Queued behind a cancel: sending it would only delay the cancel.
+    s3_api->m_UploadFailures->Record(path, "canceled");
+    return;
+  }
+  std::string url = S3BuildUrl(s3_api->m_Endpoint, s3_api->m_BucketName, path);
+
+  LONGTAIL_LOG(ctx, LONGTAIL_LOG_LEVEL_DEBUG, "S3StorageAPI_CloseFile: uploading %zu bytes to %s", buffer.size(), path)
+
+  int refresh_err = 0;
+  CurlResponse r = UploadWithRetry(s3_api->m_Handle, [&]() {
+    // Inside the retry so an attempt that outlives the credentials gets new
+    // ones.
+    refresh_err = S3_RefreshCredentialsIfNeeded(s3_api);
+    if (refresh_err) {
+      CurlResponse failed;
+      failed.status_code = 401;  // not retryable
+      failed.error = "credential refresh failed";
+      return failed;
+    }
+    return S3HttpPut(url, s3_api->m_Region, s3_api->m_AccessKeyId, s3_api->m_SecretAccessKey, s3_api->m_SessionToken,
+                     buffer.data(), buffer.size());
+  });
+  if (r.status_code < 200 || r.status_code >= 300) {
+    LONGTAIL_LOG(ctx, LONGTAIL_LOG_LEVEL_ERROR, "S3StorageAPI_CloseFile: PUT failed HTTP %ld, curl_error: %s, path: %s",
+                 r.status_code, r.error.c_str(), path)
+    s3_api->m_UploadFailures->Record(
+        path,
+        refresh_err ? std::string("credential refresh failed") : DescribeUploadResult(r.status_code, r.error));
+  }
+}
+
 static void S3StorageAPI_CloseFile(struct Longtail_StorageAPI* storage_api, Longtail_StorageAPI_HOpenFile f) {
   struct Longtail_LogContextFmt_Private* ctx = 0;
 
@@ -650,33 +692,22 @@ static void S3StorageAPI_CloseFile(struct Longtail_StorageAPI* storage_api, Long
   // calls (e.g., block index + block data) are coalesced into one request.
   if (open_file->m_IsWriteMode && !open_file->m_WriteBuffer.empty()) {
     struct S3StorageAPI* s3_api = (struct S3StorageAPI*)storage_api;
-    std::string url = S3BuildUrl(s3_api->m_Endpoint, s3_api->m_BucketName, open_file->m_Path);
-
-    LONGTAIL_LOG(ctx, LONGTAIL_LOG_LEVEL_DEBUG, "S3StorageAPI_CloseFile: uploading %zu bytes to %s",
-                 open_file->m_WriteBuffer.size(), open_file->m_Path)
-
-    // This function cannot return an error, so a PUT that fails for good is
-    // recorded on the adapter for the caller to check. See upload-status.h.
-    int refresh_err = 0;
-    CurlResponse r = UploadWithRetry(s3_api->m_Handle, [&]() {
-      // Inside the retry so an attempt that outlives the credentials gets new
-      // ones.
-      refresh_err = S3_RefreshCredentialsIfNeeded(s3_api);
-      if (refresh_err) {
-        CurlResponse failed;
-        failed.status_code = 401;  // not retryable
-        failed.error = "credential refresh failed";
-        return failed;
-      }
-      return S3HttpPut(url, s3_api->m_Region, s3_api->m_AccessKeyId, s3_api->m_SecretAccessKey, s3_api->m_SessionToken,
-                       open_file->m_WriteBuffer.data(), open_file->m_WriteBuffer.size());
-    });
-    if (r.status_code < 200 || r.status_code >= 300) {
-      LONGTAIL_LOG(ctx, LONGTAIL_LOG_LEVEL_ERROR, "S3StorageAPI_CloseFile: PUT failed HTTP %ld, curl_error: %s, path: %s",
-                   r.status_code, r.error.c_str(), open_file->m_Path)
-      s3_api->m_UploadFailures->Record(
-          open_file->m_Path,
-          refresh_err ? std::string("credential refresh failed") : DescribeUploadResult(r.status_code, r.error));
+    if (s3_api->m_UploadQueue) {
+      // The queue's threads send it; this worker goes back to building blocks.
+      // The upload owns its own copy of the path and the buffer, since the
+      // open file is freed below.
+      const uint64_t bytes = open_file->m_WriteBuffer.size();
+      std::string path(open_file->m_Path);
+      std::string buffer = std::move(open_file->m_WriteBuffer);
+      s3_api->m_UploadQueue->Enqueue(bytes, [s3_api, path = std::move(path), buffer = std::move(buffer)]() {
+        try {
+          S3UploadBuffer(s3_api, path.c_str(), buffer);
+        } catch (...) {
+          s3_api->m_UploadFailures->Record(path.c_str(), "upload threw an exception");
+        }
+      });
+    } else {
+      S3UploadBuffer(s3_api, open_file->m_Path, open_file->m_WriteBuffer);
     }
   }
 
@@ -997,6 +1028,7 @@ struct Longtail_StorageAPI* CreateS3StorageAPI(
   s3_api->m_NumAddedBlocks = 0;
   s3_api->m_Handle = handle;
   s3_api->m_UploadFailures = new UploadFailures();
+  s3_api->m_UploadQueue = nullptr;
   if (handle) {
     handle->tokenExpirationMs = tokenExpirationMs;
   }

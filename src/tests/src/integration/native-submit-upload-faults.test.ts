@@ -27,21 +27,28 @@ import { randomBytes } from "node:crypto";
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
-import type { Modification } from "@checkpointvcs/longtail-addon";
+import type {
+  Modification,
+  SubmitAsyncOptions,
+} from "@checkpointvcs/longtail-addon";
 
 import {
   createContext,
   createWorkspace,
+  directS3Options,
   enabled,
   headChangelistNumber,
   nativeSubmit,
   readCommitted,
+  s3Settings,
   startFaultProxy,
   write,
+  type FaultAction,
   type FaultProxy,
   type FaultRequest,
   type IntegrationContext,
   type LocalWorkspace,
+  type S3Settings,
 } from "./harness.js";
 
 const add = (filePath: string): Modification => ({
@@ -299,6 +306,396 @@ describe.skipIf(!enabled)("native submit: uploads that fail", () => {
     expect(committed.equals(content)).toBe(true);
   });
 });
+
+/**
+ * Block PUTs go through a pool of upload threads (wrapper/src/util/
+ * upload-queue.h), so the Longtail workers keep building blocks while earlier
+ * ones are on the wire. That moves the upload off the thread that knows the
+ * block is done, so these tests pin down what must not change: every block
+ * upload has finished before the version index is written and before the
+ * submit returns, a failure anywhere in the queue still fails the submit, and
+ * the queue's limits (threads, bytes in flight) hold.
+ *
+ * The gateway and S3 adapters each have their own copy of the hand-off to the
+ * queue, so the suite runs once per adapter: through the core server's gateway
+ * always, and straight to the S3 store (as an R2-direct client does) whenever
+ * the server is using one, which is the `s3` leg of CI.
+ */
+interface Transport {
+  name: string;
+  available: boolean;
+  proxyOptions: { s3?: S3Settings };
+  /** Submit options that send the addon's storage traffic through `proxy`. */
+  through(proxy: FaultProxy): Partial<SubmitAsyncOptions>;
+}
+
+const TRANSPORTS: Transport[] = [
+  {
+    name: "gateway",
+    available: true,
+    proxyOptions: {},
+    through: (proxy) => ({ gatewayUrl: proxy.gatewayUrl }),
+  },
+  {
+    name: "s3",
+    available: s3Settings !== null,
+    proxyOptions: s3Settings ? { s3: s3Settings } : {},
+    through: (proxy) => directS3Options(s3Settings!, proxy.gatewayUrl),
+  },
+];
+
+for (const transport of TRANSPORTS)
+  describe.skipIf(!enabled || !transport.available)(
+    `native submit: parallel block uploads (${transport.name} adapter)`,
+    () => {
+      let ctx: IntegrationContext;
+      let ws: LocalWorkspace | undefined;
+      let proxy: FaultProxy | undefined;
+      const savedEnv: Record<string, string | undefined> = {};
+
+      beforeAll(async () => {
+        ctx = await createContext(`native-upload-queue-${transport.name}`);
+      });
+
+      const startProxy = (decide: (request: FaultRequest) => FaultAction) =>
+        startFaultProxy(ctx, decide, transport.proxyOptions);
+
+      afterEach(async () => {
+        for (const [name, value] of Object.entries(savedEnv)) {
+          if (value === undefined) delete process.env[name];
+          else process.env[name] = value;
+          delete savedEnv[name];
+        }
+        await proxy?.close();
+        proxy = undefined;
+        await ws?.cleanup();
+        ws = undefined;
+      });
+
+      afterAll(async () => {
+        await proxy?.close();
+        await ws?.cleanup();
+      });
+
+      /** Sets an addon tuning variable for one test; afterEach restores it. */
+      const setEnv = (name: string, value: string) => {
+        if (!(name in savedEnv)) savedEnv[name] = process.env[name];
+        process.env[name] = value;
+      };
+
+      const submitThroughProxy = (modifications: Modification[]) =>
+        nativeSubmit(
+          ctx,
+          ws!,
+          modifications,
+          "upload queue test",
+          transport.through(proxy!),
+        );
+
+      /** Every block PUT was answered before the version index PUT arrived. */
+      const expectBlocksDoneBeforeIndex = (requests: FaultRequest[]) => {
+        const index = requests.find(isVersionIndexPut);
+        expect(
+          index,
+          "the version index should have been uploaded",
+        ).toBeDefined();
+        for (const block of requests.filter(isBlockPut)) {
+          expect(
+            block.answeredAt,
+            `block ${block.path} was still in flight when the index was sent`,
+          ).toBeDefined();
+          expect(block.answeredAt!).toBeLessThanOrEqual(index!.arrivedAt);
+        }
+      };
+
+      // ~40 MB of random data: five or more 8 MB blocks, none already stored.
+      const MANY_BLOCKS = 40 * 1024 * 1024;
+
+      it("sends block uploads in parallel and commits every block", async () => {
+        ws = await createWorkspace(ctx, "parallel");
+        const content = freshContent(MANY_BLOCKS);
+        await write(ws, "Large.bin", content);
+        // A slow link, so uploads that are sent in parallel overlap at the proxy.
+        proxy = await startProxy((r) =>
+          isBlockPut(r) ? { delayMs: 400 } : "pass",
+        );
+
+        const outcome = await submitThroughProxy([add("Large.bin")]);
+
+        expect(outcome.error, outcome.step).toBe(0);
+        expect(
+          new Set(proxy.requests.filter(isBlockPut).map((r) => r.path)).size,
+          "the file should span several blocks",
+        ).toBeGreaterThan(2);
+        expect(proxy.peakBlockPutsInFlight).toBeGreaterThan(1);
+        expectBlocksDoneBeforeIndex(proxy.requests);
+        const committed = await readCommitted(
+          ctx,
+          outcome.changelistNumber!,
+          "Large.bin",
+        );
+        expect(committed.equals(content)).toBe(true);
+      }, 120_000);
+
+      it("sends one upload at a time with a single upload thread, and still commits", async () => {
+        setEnv("CHECKPOINT_UPLOAD_THREADS", "1");
+        ws = await createWorkspace(ctx, "one-thread");
+        const content = freshContent(MANY_BLOCKS);
+        await write(ws, "Large.bin", content);
+        proxy = await startProxy((r) =>
+          isBlockPut(r) ? { delayMs: 150 } : "pass",
+        );
+
+        const outcome = await submitThroughProxy([add("Large.bin")]);
+
+        expect(outcome.error, outcome.step).toBe(0);
+        expect(proxy.peakBlockPutsInFlight).toBe(1);
+        expectBlocksDoneBeforeIndex(proxy.requests);
+        const committed = await readCommitted(
+          ctx,
+          outcome.changelistNumber!,
+          "Large.bin",
+        );
+        expect(committed.equals(content)).toBe(true);
+      }, 120_000);
+
+      it("holds block building back when the bytes in flight reach the ceiling, and still commits", async () => {
+        // An 8 MiB ceiling with 8 MB blocks of incompressible data: a second full
+        // block never fits beside one already queued, so however many threads
+        // there are, at most one full block is out at a time (plus, at most, the
+        // small trailing block, which can fit beside one). A queue that counted
+        // requests instead of bytes lets many through: the addon before the queue
+        // had five in flight here.
+        setEnv("CHECKPOINT_UPLOAD_THREADS", "16");
+        setEnv("CHECKPOINT_UPLOAD_MAX_MIB", "8");
+        ws = await createWorkspace(ctx, "byte-ceiling");
+        const content = freshContent(MANY_BLOCKS);
+        await write(ws, "Large.bin", content);
+        proxy = await startProxy((r) =>
+          isBlockPut(r) ? { delayMs: 150 } : "pass",
+        );
+
+        const outcome = await submitThroughProxy([add("Large.bin")]);
+
+        expect(outcome.error, outcome.step).toBe(0);
+        expect(proxy.peakBlockPutsInFlight).toBeLessThanOrEqual(2);
+        const committed = await readCommitted(
+          ctx,
+          outcome.changelistNumber!,
+          "Large.bin",
+        );
+        expect(committed.equals(content)).toBe(true);
+      }, 120_000);
+
+      it("fails the submit when a block in the middle of the queue fails", async () => {
+        // Blocks before and after it go through; the third one seen never does.
+        // The failure is recorded on an upload thread, long after the worker that
+        // built the block moved on, and must still reach the submit's check.
+        ws = await createWorkspace(ctx, "middle-fails");
+        await write(ws, "Large.bin", freshContent(MANY_BLOCKS));
+        let seen = 0;
+        let refused: string | undefined;
+        proxy = await startProxy((r) => {
+          if (!isBlockPut(r)) return "pass";
+          if (r.attempt === 1 && ++seen === 3) refused = r.path;
+          return r.path === refused ? { status: 403 } : { delayMs: 200 };
+        });
+        const before = await headChangelistNumber(ctx);
+
+        const outcome = await submitThroughProxy([add("Large.bin")]);
+
+        expect(
+          refused,
+          "a third block should have been uploaded",
+        ).toBeDefined();
+        expect(outcome.error).not.toBe(0);
+        expect(outcome.step).toContain("Upload failed");
+        expect(proxy.requests.some(isVersionIndexPut)).toBe(false);
+        expect(await headChangelistNumber(ctx)).toBe(before);
+      }, 120_000);
+
+      it("leaves no upload running after the submit returns", async () => {
+        // The queued uploads hold a pointer to the storage adapter, which the
+        // submit disposes before it reports back. Every one must be finished by
+        // then: one still running would touch freed memory.
+        ws = await createWorkspace(ctx, "drained");
+        await write(ws, "Large.bin", freshContent(MANY_BLOCKS));
+        let refused: string | undefined;
+        proxy = await startProxy((r) => {
+          if (!isBlockPut(r)) return "pass";
+          refused ??= r.path;
+          return r.path === refused ? { status: 403 } : { delayMs: 500 };
+        });
+
+        const outcome = await submitThroughProxy([add("Large.bin")]);
+        const returnedAt = Date.now();
+
+        expect(outcome.error).not.toBe(0);
+        for (const block of proxy.requests.filter(isBlockPut)) {
+          expect(
+            block.answeredAt,
+            `block ${block.path} was still being uploaded when the submit returned`,
+          ).toBeDefined();
+          expect(block.answeredAt!).toBeLessThanOrEqual(returnedAt);
+        }
+        // And nothing arrives later from an upload nobody waited for.
+        const seenAtReturn = proxy.requests.length;
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        expect(proxy.requests.length).toBe(seenAtReturn);
+      }, 120_000);
+    },
+  );
+
+/**
+ * The S3 adapter as an R2-direct client uses it: the addon writes blocks and
+ * the version index straight into the store, and only the /submit POST goes to
+ * the server, which then has to find them there. Runs only when the server is
+ * using an S3 store (the `s3` leg of CI), since that store is the target.
+ */
+describe.skipIf(!enabled || s3Settings === null)(
+  "native submit: direct S3 uploads that fail",
+  () => {
+    let ctx: IntegrationContext;
+    let ws: LocalWorkspace | undefined;
+    let proxy: FaultProxy | undefined;
+
+    beforeAll(async () => {
+      ctx = await createContext("native-s3-direct");
+    });
+
+    afterEach(async () => {
+      await proxy?.close();
+      proxy = undefined;
+      await ws?.cleanup();
+      ws = undefined;
+    });
+
+    afterAll(async () => {
+      await proxy?.close();
+      await ws?.cleanup();
+    });
+
+    const startProxy = (decide: (request: FaultRequest) => FaultAction) =>
+      startFaultProxy(ctx, decide, { s3: s3Settings! });
+
+    const submitThroughProxy = (modifications: Modification[]) =>
+      nativeSubmit(
+        ctx,
+        ws!,
+        modifications,
+        "direct S3 test",
+        directS3Options(s3Settings!, proxy!.gatewayUrl),
+      );
+
+    it("commits through the S3 adapter, and the server finds what it wrote", async () => {
+      // The control, with no proxy at all. The server checks the version index
+      // and every block in its own store before it records the changelist, so
+      // this also proves the adapter writes the keys the server reads.
+      ws = await createWorkspace(ctx, "control");
+      const content = freshContent(12 * 1024 * 1024);
+      await write(ws, "Control.bin", content);
+
+      const outcome = await nativeSubmit(
+        ctx,
+        ws,
+        [add("Control.bin")],
+        "direct S3 control",
+        directS3Options(s3Settings!),
+      );
+
+      expect(outcome.error, outcome.step).toBe(0);
+      const committed = await readCommitted(
+        ctx,
+        outcome.changelistNumber!,
+        "Control.bin",
+      );
+      expect(committed.equals(content)).toBe(true);
+    }, 120_000);
+
+    it("recovers when a block upload fails twice and then goes through", async () => {
+      ws = await createWorkspace(ctx, "transient");
+      const content = freshContent();
+      await write(ws, "Data.bin", content);
+      proxy = await startProxy((r) => {
+        if (!isBlockPut(r)) return "pass";
+        if (r.attempt === 1) return "reset";
+        if (r.attempt === 2) return { status: 503 };
+        return "pass";
+      });
+
+      const outcome = await submitThroughProxy([add("Data.bin")]);
+
+      expect(outcome.error, outcome.step).toBe(0);
+      const committed = await readCommitted(
+        ctx,
+        outcome.changelistNumber!,
+        "Data.bin",
+      );
+      expect(committed.equals(content)).toBe(true);
+    }, 120_000);
+
+    it("fails the submit when a block upload keeps getting a server error", async () => {
+      ws = await createWorkspace(ctx, "block-500");
+      await write(ws, "Data.bin", freshContent());
+      proxy = await startProxy((r) =>
+        isBlockPut(r) ? { status: 500 } : "pass",
+      );
+      const before = await headChangelistNumber(ctx);
+
+      const outcome = await submitThroughProxy([add("Data.bin")]);
+
+      expect(outcome.error).not.toBe(0);
+      expect(outcome.step).toContain("Upload failed");
+      expect(proxy.requests.some(isVersionIndexPut)).toBe(false);
+      expect(await headChangelistNumber(ctx)).toBe(before);
+    }, 120_000);
+
+    it("fails the submit when the version index cannot be uploaded", async () => {
+      // Written after the queue is detached, so this is the adapter's
+      // synchronous path.
+      ws = await createWorkspace(ctx, "index-fails");
+      await write(ws, "Data.bin", freshContent());
+      proxy = await startProxy((r) =>
+        isVersionIndexPut(r) ? "reset" : "pass",
+      );
+      const before = await headChangelistNumber(ctx);
+
+      const outcome = await submitThroughProxy([add("Data.bin")]);
+
+      expect(outcome.error).not.toBe(0);
+      expect(outcome.step).toContain("Upload failed");
+      expect(outcome.step).toContain("/versions/");
+      expect(await headChangelistNumber(ctx)).toBe(before);
+    }, 120_000);
+
+    it("leaves an honest retry working after a failed submit", async () => {
+      ws = await createWorkspace(ctx, "retry-after-failure");
+      const content = freshContent();
+      await write(ws, "Data.bin", content);
+      proxy = await startProxy((r) =>
+        isBlockPut(r) ? { status: 403 } : "pass",
+      );
+      const failed = await submitThroughProxy([add("Data.bin")]);
+      expect(failed.error).not.toBe(0);
+
+      const retried = await nativeSubmit(
+        ctx,
+        ws,
+        [add("Data.bin")],
+        "direct S3 retry",
+        directS3Options(s3Settings!),
+      );
+
+      expect(retried.error, retried.step).toBe(0);
+      const committed = await readCommitted(
+        ctx,
+        retried.changelistNumber!,
+        "Data.bin",
+      );
+      expect(committed.equals(content)).toBe(true);
+    }, 120_000);
+  },
+);
 
 describe.skipIf(!enabled)(
   "submit endpoint: uploads the client only claims to have made",

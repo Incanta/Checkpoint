@@ -2,12 +2,14 @@
 #include "../util/existing-content.h"
 #include "../util/flush.h"
 #include "../util/progress.h"
+#include "../util/upload-queue.h"
 #include "../util/upload-status.h"
 #include "../util/version-index-io.h"
 #include "main.h"
 #include "../util/asset-path.h"
 
 #include <iostream>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -642,6 +644,23 @@ int32_t SubmitSync(
 
   SetHandleStep(handle, "Creating store blocks");
 
+  // Block PUTs go through a pool of upload threads, so the Longtail workers
+  // keep reading and compressing while blocks are on the wire instead of
+  // waiting out every round trip. Only the blocks: the queue is drained and
+  // detached before anything else is written, so the version index and
+  // everything after it are still sent synchronously. See upload-queue.h.
+  const bool is_gateway = StorageType && strcmp(StorageType, "gateway") == 0;
+  auto set_upload_queue = [&](UploadQueue* queue) {
+    if (is_gateway) {
+      GatewayStorageAPI_SetUploadQueue(remote_storage_api, queue);
+    } else {
+      S3StorageAPI_SetUploadQueue(remote_storage_api, queue);
+    }
+  };
+  std::unique_ptr<UploadQueue> upload_queue(
+      new UploadQueue(UploadQueue::ThreadsFromEnv(), UploadQueue::MaxBytesFromEnv()));
+  set_upload_queue(upload_queue.get());
+
   progress = MakeProgressAPI("Writing blocks", handle);
   if (progress) {
     err = Longtail_WriteContent(
@@ -659,6 +678,14 @@ int32_t SubmitSync(
   } else {
     err = ENOMEM;
   }
+
+  // Whatever happened, every queued upload finishes (or records its failure)
+  // before the adapter is used synchronously again or disposed on an error
+  // path below, since the queued uploads hold a pointer to it.
+  SetHandleStep(handle, "Waiting for block uploads");
+  upload_queue->Drain();
+  set_upload_queue(nullptr);
+  upload_queue.reset();
 
   if (err) {
     SetHandleStep(handle, "Failed to create store blocks");

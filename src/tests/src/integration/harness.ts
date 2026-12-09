@@ -13,6 +13,7 @@
  * Each test file creates its own org and repo so nothing else in the run can
  * interleave with its changelists.
  */
+import { readFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import {
   createServer,
@@ -22,6 +23,7 @@ import {
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 import {
   CreateApiClientAuthManual,
@@ -53,6 +55,63 @@ if (!enabled) {
     "[integration] CHECKPOINT_TEST_DAEMON_ID is not set; integration tests will be skipped. " +
       "Start the services (yarn dev), log in so ~/.checkpoint/auth.json has an entry, and export the daemon id.",
   );
+}
+
+/**
+ * The S3 store the core server writes to, when this run uses one: the `s3` leg
+ * of CI, or a local run after scripts/ci/start-s3-store.mjs. That script
+ * installs the server's config override, so the override is what says which
+ * store the server is using. Null in every other storage mode.
+ */
+export interface S3Settings {
+  endpoint: string;
+  region: string;
+  bucket: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+}
+
+export const s3Settings: S3Settings | null = (() => {
+  const overridePath = path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "../../../core/server/config/override.json",
+  );
+  try {
+    const storage = JSON.parse(readFileSync(overridePath, "utf8"))?.storage;
+    const s3 = storage?.s3;
+    if (storage?.mode !== "s3" || !s3?.endpoint || !s3?.bucket) return null;
+    return {
+      endpoint: String(s3.endpoint).replace(/\/$/, ""),
+      region: String(s3.region ?? "us-east-1"),
+      bucket: String(s3.bucket),
+      accessKeyId: String(s3["access-key-id"]),
+      secretAccessKey: String(s3["secret-access-key"]),
+    };
+  } catch {
+    return null;
+  }
+})();
+
+/**
+ * Submit options that send the addon's storage traffic straight to the S3
+ * store through its S3 adapter, the way an R2-direct client does, instead of
+ * through the core server's gateway. `endpoint` overrides the store's own
+ * address, to route it through a fault proxy.
+ */
+export function directS3Options(
+  settings: S3Settings,
+  endpoint = settings.endpoint,
+): Partial<SubmitAsyncOptions> {
+  return {
+    storageType: "s3",
+    s3Endpoint: endpoint,
+    s3Region: settings.region,
+    s3Bucket: settings.bucket,
+    s3AccessKeyId: settings.accessKeyId,
+    s3SecretAccessKey: settings.secretAccessKey,
+    s3SessionToken: "",
+    s3ForcePathStyle: true,
+  };
 }
 
 type ApiClient = Awaited<ReturnType<typeof CreateApiClientAuthManual>>;
@@ -242,7 +301,12 @@ export type FaultAction =
    * Answer 200 with these bytes without forwarding: what a reader sees when
    * the object in storage is not the one that was written.
    */
-  | { respond: Buffer };
+  | { respond: Buffer }
+  /**
+   * Hold the request this long, then forward it: a slow link, so uploads the
+   * client sends in parallel are still in flight together.
+   */
+  | { delayMs: number };
 
 export interface FaultRequest {
   method: string;
@@ -250,42 +314,87 @@ export interface FaultRequest {
   path: string;
   /** 1 for the first time this method and path were seen, 2 for the next. */
   attempt: number;
+  /** Date.now() when the whole request had arrived. */
+  arrivedAt: number;
+  /** Date.now() when the proxy finished answering it (unset until then). */
+  answeredAt?: number;
 }
 
 export interface FaultProxy {
-  /** Pass as `gatewayUrl` to route the addon's storage traffic through here. */
+  /**
+   * Pass as `gatewayUrl` to route the addon's storage traffic through here.
+   * For a proxy in front of an S3 store, this is the endpoint to use instead.
+   */
   gatewayUrl: string;
   /** Every request seen, in arrival order. */
   requests: FaultRequest[];
+  /** The most block PUTs (paths under /chunks/) the proxy held at once. */
+  readonly peakBlockPutsInFlight: number;
   close(): Promise<void>;
 }
+
+/** Hop-by-hop headers, which belong to one connection and are not forwarded. */
+const HOP_BY_HOP = new Set([
+  "connection",
+  "keep-alive",
+  "transfer-encoding",
+  "expect",
+  "content-length",
+  "proxy-connection",
+  "upgrade",
+]);
 
 /**
  * An HTTP proxy in front of the storage gateway that can fail chosen requests.
  * Only storage traffic goes through it: the /submit POST uses `backendUrl`,
  * which the tests leave pointing at the real server.
+ *
+ * With `s3`, it sits in front of that S3 store instead, for submits that use
+ * the addon's S3 adapter (see directS3Options). Those requests are SigV4
+ * signed over their headers, the Host header included, so they are forwarded
+ * with every end-to-end header exactly as received; the store then checks the
+ * signature against the proxy's own address, which is what the client signed.
  */
 export async function startFaultProxy(
   ctx: IntegrationContext,
   decide: (request: FaultRequest) => FaultAction,
+  options: { s3?: S3Settings } = {},
 ): Promise<FaultProxy> {
-  const rawToken = await ctx.client.storage.getToken.query({
-    clientProtocol: STORAGE_PROTOCOL,
-    repoId: ctx.repoId,
-    write: true,
-  });
-  const token = await resolveStorageEndpoints(rawToken);
-  if (!token.gatewayUrl) {
-    throw new Error(
-      "The fault proxy needs a gateway storage mode (local or s3)",
-    );
+  let target: URL;
+  if (options.s3) {
+    target = new URL(options.s3.endpoint);
+  } else {
+    const rawToken = await ctx.client.storage.getToken.query({
+      clientProtocol: STORAGE_PROTOCOL,
+      repoId: ctx.repoId,
+      write: true,
+    });
+    const token = await resolveStorageEndpoints(rawToken);
+    if (!token.gatewayUrl) {
+      throw new Error(
+        "The fault proxy needs a gateway storage mode (local or s3)",
+      );
+    }
+    target = new URL(token.gatewayUrl);
   }
-  const target = new URL(token.gatewayUrl);
+  const signed = options.s3 !== undefined;
 
   const requests: FaultRequest[] = [];
   const attempts = new Map<string, number>();
+  let blockPutsInFlight = 0;
+  let peakBlockPutsInFlight = 0;
 
   const server = createServer((req, res) => {
+    // Counted from arrival to answer, so a client that sends uploads in
+    // parallel shows a peak above 1.
+    if (req.method === "PUT" && (req.url ?? "").includes("/chunks/")) {
+      blockPutsInFlight++;
+      peakBlockPutsInFlight = Math.max(
+        peakBlockPutsInFlight,
+        blockPutsInFlight,
+      );
+      res.on("close", () => blockPutsInFlight--);
+    }
     const chunks: Buffer[] = [];
     req.on("data", (chunk: Buffer) => chunks.push(chunk));
     req.on("end", () => {
@@ -295,10 +404,23 @@ export async function startFaultProxy(
         const key = `${method} ${requestPath}`;
         const attempt = (attempts.get(key) ?? 0) + 1;
         attempts.set(key, attempt);
-        const request: FaultRequest = { method, path: requestPath, attempt };
+        const request: FaultRequest = {
+          method,
+          path: requestPath,
+          attempt,
+          arrivedAt: Date.now(),
+        };
         requests.push(request);
+        res.on("close", () => {
+          request.answeredAt = Date.now();
+        });
 
-        const action = decide(request);
+        let action = decide(request);
+        if (typeof action === "object" && "delayMs" in action) {
+          const delayMs = action.delayMs;
+          await new Promise((resolve) => setTimeout(resolve, delayMs));
+          action = "pass";
+        }
         if (action === "reset") {
           req.socket.destroy();
           return;
@@ -320,9 +442,17 @@ export async function startFaultProxy(
         }
 
         const headers: Record<string, string> = {};
-        for (const name of ["authorization", "content-type"]) {
-          const value = req.headers[name];
-          if (typeof value === "string") headers[name] = value;
+        if (signed) {
+          for (const [name, value] of Object.entries(req.headers)) {
+            if (typeof value === "string" && !HOP_BY_HOP.has(name)) {
+              headers[name] = value;
+            }
+          }
+        } else {
+          for (const name of ["authorization", "content-type"]) {
+            const value = req.headers[name];
+            if (typeof value === "string") headers[name] = value;
+          }
         }
         const hasBody = method !== "GET" && method !== "HEAD";
         const requestBody = hasBody ? Buffer.concat(chunks) : undefined;
@@ -393,6 +523,9 @@ export async function startFaultProxy(
   return {
     gatewayUrl: `http://127.0.0.1:${port}${target.pathname.replace(/\/$/, "")}`,
     requests,
+    get peakBlockPutsInFlight() {
+      return peakBlockPutsInFlight;
+    },
     close: () =>
       new Promise<void>((resolve) => {
         server.closeAllConnections();
