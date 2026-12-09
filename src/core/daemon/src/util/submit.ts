@@ -23,6 +23,7 @@ import {
   STORAGE_PROTOCOL,
 } from "./storage-options.js";
 import { interruptedPullMessage } from "./interrupted-pull.js";
+import { StageTimer } from "./stage-timer.js";
 import path from "path";
 import { promises as fs } from "fs";
 import { DaemonConfig } from "../daemon-config.js";
@@ -59,6 +60,10 @@ export async function submit(
   /** For an artifact upload: the set it attaches to, and whether it replaces it. */
   artifact?: { type?: string; replace?: boolean },
 ): Promise<void> {
+  // Until the native submit starts: the storage token, the workspace state,
+  // and a stat of every file.
+  const timer = new StageTimer();
+  timer.stage("Preparing");
   const daemonConfig = await DaemonConfig.Get();
   const resolvedLogLevel =
     logLevel ?? (daemonConfig.longtail.logLevel as LongtailLogLevel);
@@ -259,17 +264,12 @@ export async function submit(
   // onStep on every step change regardless of progress reporting. Granularity is
   // the poll interval, which we keep coarse (250ms) when no consumer asked for
   // progress, so this adds no meaningful overhead.
-  const stagesMs: Record<string, number> = {};
-  let lastStage = "";
-  let stageStart = Date.now();
-  const recordStageTransition = (next: string) => {
-    const now = Date.now();
-    if (lastStage) {
-      stagesMs[lastStage] = (stagesMs[lastStage] ?? 0) + (now - stageStart);
-    }
-    stageStart = now;
-    lastStage = next;
-  };
+  //
+  // The daemon's own work before and after the native submit is timed too
+  // ("Preparing", "Getting file ids", "Updating workspace state"), so the
+  // breakdown covers the whole submit: a slow step after the upload once cost
+  // minutes without showing up in any stage.
+  timer.count("modifications", uniqueModifications.length);
 
   // Whether a consumer (e.g. the CLI without --no-progress) wants progress
   // callbacks. We still wire onStep internally for timing either way.
@@ -295,7 +295,7 @@ export async function submit(
       };
     },
     onStep: (step) => {
-      recordStageTransition(step);
+      timer.stage(step);
       if (onStep) {
         console.log(`[submit] Step: ${step}`);
         onStep(step);
@@ -312,20 +312,6 @@ export async function submit(
 
   const { status, result } = await pollHandle(handle, pollOptions);
 
-  // Close out the final stage and emit the breakdown as one parseable line so
-  // tooling (e.g. the benchmark harness) can attribute where a large submit
-  // spends its time. Values are milliseconds.
-  if (lastStage) {
-    stagesMs[lastStage] =
-      (stagesMs[lastStage] ?? 0) + (Date.now() - stageStart);
-  }
-  console.log(
-    `[submit-timing] ${JSON.stringify({
-      modifications: uniqueModifications.length,
-      stagesMs,
-    })}`,
-  );
-
   if (status.error !== 0) {
     console.log(
       `Completed with exit code: ${status.error} and last step ${status.currentStep}`,
@@ -335,6 +321,7 @@ export async function submit(
   freeHandle(handle);
 
   if (status.error === 0 && result) {
+    timer.stage("Getting file ids");
     onStep?.("Updating workspace state");
     const workspaceState = await getWorkspaceState(
       workspace.localPath,
@@ -372,12 +359,19 @@ export async function submit(
       repoId: workspace.repoId,
       paths: uniqueModifications.map((mod) => mod.path),
     });
+    timer.stage("Updating workspace state");
 
     let processed = 0;
     const total = uniqueModifications.length;
     onProgress?.("Updating workspace state", 0, total);
 
     const idByPath = new Map(fileIds.map((f) => [f.path, f.id]));
+    // The mode each path was submitted with. A lookup per file must not scan
+    // the whole list: on a 194k-file submit that scan was O(n^2) and took
+    // about five minutes of one core after the upload had finished.
+    const sentModeByPath = new Map(
+      modificationsWithBase.map((m) => [m.path, m.mode]),
+    );
     for (const modification of uniqueModifications) {
       // Normalize the path (use forward slashes, no leading slash)
       const normalizedPath = modification.path
@@ -403,11 +397,8 @@ export async function submit(
 
         // The mode the submit recorded: the file's own on Linux and macOS,
         // the one sent (or 0644 for a new file) on Windows.
-        const sentMode = modificationsWithBase.find(
-          (m) => m.path === modification.path,
-        )?.mode;
         const mode = windows
-          ? (sentMode ?? 0o644)
+          ? (sentModeByPath.get(modification.path) ?? 0o644)
           : (statBeforeSubmit.get(modification.path)?.mode ??
             (stat as { mode?: number }).mode! & 0o777);
         const stateFile: WorkspaceStateFile = {
@@ -454,6 +445,11 @@ export async function submit(
       stateBackend,
     );
   }
+
+  // The breakdown as one parseable line, so tooling (e.g. the benchmark
+  // harness) can attribute where a large submit spends its time. Values are
+  // milliseconds.
+  timer.log("submit-timing");
 
   if (status.error !== 0) {
     throw new Error(
