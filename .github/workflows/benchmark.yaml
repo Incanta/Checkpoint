@@ -23,6 +23,7 @@ on:
           - titan-4vcpu-32gb
           - titan-4vcpu-16gb
           - titan-checkpoint
+          - titan-checkpoint-lore
           - lyra
 
 permissions:
