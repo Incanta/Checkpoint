@@ -427,7 +427,9 @@ _record_timing_line() {
     let d = "";
     process.stdin.on("data", (c) => (d += c)).on("end", () => {
       try {
-        let text = d.trim();
+        // pino-pretty colours its output, so strip ANSI escapes before
+        // looking for the JSON.
+        let text = d.replace(/\x1b\[[0-9;]*m/g, "").trim();
         try {
           const record = JSON.parse(text);
           if (record && typeof record.msg === "string") text = record.msg;
@@ -435,7 +437,9 @@ _record_timing_line() {
         const at = text.indexOf(`[${tag}]`);
         if (at < 0) process.exit(1);
         const rest = text.slice(at + tag.length + 2);
-        const obj = JSON.parse(rest.slice(rest.indexOf("{")));
+        const obj = JSON.parse(
+          rest.slice(rest.indexOf("{"), rest.lastIndexOf("}") + 1),
+        );
         const fields = obj.stagesMs
           ? Object.entries(obj.stagesMs)
           : Object.entries(obj)
@@ -450,7 +454,10 @@ _record_timing_line() {
         process.exit(1);
       }
     });
-  ' "$tag" "$prefix" "$decimals")" || { log "could not parse [${tag}] line; skipping"; return 0; }
+  ' "$tag" "$prefix" "$decimals")" || {
+    log "could not parse [${tag}] line; skipping. Raw line: $(printf '%s' "$line" | cat -v | cut -c1-600)"
+    return 0
+  }
   while IFS=$'\t' read -r name secs; do
     [ -n "$name" ] || continue
     record_submit_stage "$name" "$secs"
