@@ -70,8 +70,8 @@ struct ApiStack {
     SAFE_DISPOSE_API(chunker_api);
     SAFE_DISPOSE_API(block_store);
     SAFE_DISPOSE_API(lru_store);
-    SAFE_DISPOSE_API(compress_store);
     SAFE_DISPOSE_API(prefetch_store);
+    SAFE_DISPOSE_API(compress_store);
     SAFE_DISPOSE_API(cache_store);
     SAFE_DISPOSE_API(local_cache_store);
     SAFE_DISPOSE_API(cache_storage_api);
@@ -166,7 +166,8 @@ int PullSelectionSync(
 
   ApiStack apis;
   apis.hash_registry = Longtail_CreateFullHashRegistry();
-  apis.job_api = Longtail_CreateBikeshedJobAPI(Longtail_GetCPUCount(), 0);
+  const uint32_t job_threads = CheckpointEnvUint32("CHECKPOINT_PULL_JOB_THREADS", Longtail_GetCPUCount(), 1, 256);
+  apis.job_api = Longtail_CreateBikeshedJobAPI(job_threads, 0);
   apis.compression_registry = Longtail_CreateFullCompressionRegistry();
   // Remembers each file's size and mtime as it is written (see
   // tracking-storage.h); written out for the daemon once the pass ends.
@@ -187,23 +188,28 @@ int PullSelectionSync(
     apis.cache_store = Longtail_CreateCacheBlockStoreAPI(apis.job_api, apis.local_cache_store, apis.remote_store);
     block_source = apis.cache_store;
   }
-  // Reads blocks ahead of Longtail_ChangeVersion (see prefetch-block-store.h).
-  // Above the cache, so a block the cache holds is read from disk rather than
-  // downloaded. CHECKPOINT_PULL_PREFETCH_MIB of 0 turns it off.
+  apis.compress_store = Longtail_CreateCompressBlockStoreAPI(block_source, apis.compression_registry);
+  // Reads blocks ahead of Longtail_ChangeVersion and keeps a block that is read
+  // again (see prefetch-block-store.h). It is the top of the stack, so every
+  // read reaches it, and above decompression, so its threads decompress too.
+  // CHECKPOINT_PULL_PREFETCH_MIB of 0 turns it off; then an LRU of recent
+  // blocks and a share store take its place.
   const uint64_t prefetch_budget =
       (uint64_t)CheckpointEnvUint32("CHECKPOINT_PULL_PREFETCH_MIB", DEFAULT_PULL_PREFETCH_MIB, 0, 1u << 16) << 20;
   const uint32_t prefetch_threads =
       CheckpointEnvUint32("CHECKPOINT_PULL_PREFETCH_THREADS", DEFAULT_PULL_PREFETCH_THREADS, 1, 64);
   if (prefetch_budget > 0) {
-    apis.prefetch_store = CreatePrefetchBlockStoreAPI(block_source, prefetch_budget, prefetch_threads);
+    apis.prefetch_store = CreatePrefetchBlockStoreAPI(apis.compress_store, prefetch_budget, prefetch_threads);
     if (!apis.prefetch_store) {
       return Fail(handle, ENOMEM, "Failed to create the download read-ahead");
     }
-    block_source = apis.prefetch_store;
+  } else {
+    // Without the read-ahead, the share store hands a block in use to every job
+    // that asks for it; the read-ahead does that itself, and must see every read.
+    apis.lru_store = Longtail_CreateLRUBlockStoreAPI(apis.compress_store, 32);
+    apis.block_store = Longtail_CreateShareBlockStoreAPI(apis.lru_store);
   }
-  apis.compress_store = Longtail_CreateCompressBlockStoreAPI(block_source, apis.compression_registry);
-  apis.lru_store = Longtail_CreateLRUBlockStoreAPI(apis.compress_store, 32);
-  apis.block_store = Longtail_CreateShareBlockStoreAPI(apis.lru_store);
+  struct Longtail_BlockStoreAPI* top_store = apis.prefetch_store ? apis.prefetch_store : apis.block_store;
   apis.chunker_api = Longtail_CreateHPCDCChunkerAPI();
   if (!apis.chunker_api) {
     return Fail(handle, ENOMEM, "Failed to get chunker API");
@@ -456,7 +462,7 @@ int PullSelectionSync(
     err = Longtail_CreateStoreIndexFromBlocks(0, 0, store_index.out());
   } else {
     // At least one source predates block maps: ask the repo's store index.
-    err = SyncGetExistingContent(apis.block_store, required_count, required.data(), 0, store_index.out());
+    err = SyncGetExistingContent(top_store, required_count, required.data(), 0, store_index.out());
   }
   if (err) return Fail(handle, err, "Failed to find the blocks to download");
 
@@ -464,7 +470,7 @@ int PullSelectionSync(
   struct Longtail_ProgressAPI* progress = MakeProgressAPI("Downloading files", handle);
   if (!progress) return Fail(handle, ENOMEM, "Out of memory");
   err = Longtail_ChangeVersion(
-      apis.block_store, apis.file_storage_api, hash_api, apis.job_api, progress, 0, 0,
+      top_store, apis.file_storage_api, hash_api, apis.job_api, progress, 0, 0,
       store_index.p, local.p, target.p, diff.p, LocalRootPath, 1);
   SAFE_DISPOSE_API(progress);
   if (err) {
@@ -499,12 +505,17 @@ int PullSelectionSync(
          << ",\"diffMs\":" << (downloadStartMs - diffStartMs)
          << ",\"downloadMs\":" << (downloadEndMs - downloadStartMs)
          << ",\"recordMs\":" << (elapsedMs() - downloadEndMs)
+         << ",\"jobThreads\":" << job_threads
          << ",\"prefetchThreads\":" << (apis.prefetch_store ? prefetch_threads : 0)
          << ",\"prefetchBudgetMiB\":" << (prefetch_budget >> 20)
+         << ",\"prefetchPlanned\":" << prefetch.planned
          << ",\"prefetched\":" << prefetch.prefetched
          << ",\"prefetchHits\":" << prefetch.hits
          << ",\"prefetchWaits\":" << prefetch.waits
          << ",\"prefetchDirect\":" << prefetch.direct
+         << ",\"prefetchRefetched\":" << prefetch.refetched
+         << ",\"prefetchEvicted\":" << prefetch.evicted
+         << ",\"prefetchStreams\":" << prefetch.peak_streams
          << ",\"prefetchUnused\":" << prefetch.unused
          << ",\"prefetchPeakMiB\":" << (prefetch.peak_bytes >> 20)
          << ",\"ms\":" << elapsedMs() << "}";

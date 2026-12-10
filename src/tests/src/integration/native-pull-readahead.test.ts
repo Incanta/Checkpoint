@@ -93,7 +93,10 @@ describe.skipIf(!enabled)("native pull: download read-ahead", () => {
   const expectAllFiles = async (root: string) => {
     for (const [name, bytes] of files) {
       const pulled = await readFile(path.join(root, name));
-      expect(pulled.equals(bytes), `${name} differs from what was committed`).toBe(true);
+      expect(
+        pulled.equals(bytes),
+        `${name} differs from what was committed`,
+      ).toBe(true);
     }
   };
 
@@ -110,7 +113,10 @@ describe.skipIf(!enabled)("native pull: download read-ahead", () => {
     }
     files.set("spans-blocks/big.bin", randomBytes(20 * MiB));
     for (let i = 0; i < 5; i++) {
-      files.set(`small/note-${i}.txt`, Buffer.from(`note ${i} ${randomBytes(8).toString("hex")}\n`));
+      files.set(
+        `small/note-${i}.txt`,
+        Buffer.from(`note ${i} ${randomBytes(8).toString("hex")}\n`),
+      );
     }
     for (const [name, bytes] of files) await write(source, name, bytes);
 
@@ -154,11 +160,15 @@ describe.skipIf(!enabled)("native pull: download read-ahead", () => {
     expect(blocks).toBeGreaterThan(3);
     expect(Number(result["prefetched"])).toBeGreaterThan(0);
     expect(Number(result["prefetchUnused"])).toBe(0);
-    expect(Number(result["prefetchHits"]) + Number(result["prefetchDirect"])).toBeGreaterThanOrEqual(blocks);
+    expect(
+      Number(result["prefetchHits"]) + Number(result["prefetchDirect"]),
+    ).toBeGreaterThanOrEqual(blocks);
 
     const chunkRequests = proxy.requests.filter(isChunk);
     expect(chunkRequests.filter((r) => r.method === "HEAD")).toEqual([]);
-    const fetched = new Set(chunkRequests.filter((r) => r.method === "GET").map((r) => r.path));
+    const fetched = new Set(
+      chunkRequests.filter((r) => r.method === "GET").map((r) => r.path),
+    );
     expect(fetched.size).toBe(blocks);
   }, 120_000);
 
@@ -195,7 +205,9 @@ describe.skipIf(!enabled)("native pull: download read-ahead", () => {
     });
     expectSucceeded(outcome);
     await expectAllFiles(root);
-    expect(peakConcurrent(proxy.requests, (r) => isChunk(r) && r.method === "GET")).toBeGreaterThanOrEqual(3);
+    expect(
+      peakConcurrent(proxy.requests, (r) => isChunk(r) && r.method === "GET"),
+    ).toBeGreaterThanOrEqual(3);
   }, 120_000);
 
   it("fails, and does not hang, when a block cannot be downloaded", async () => {
@@ -226,18 +238,198 @@ describe.skipIf(!enabled)("native pull: download read-ahead", () => {
     proxy = await startFaultProxy(ctx, () => "pass");
     const first = await freshTarget();
     expectSucceeded(
-      await nativePull(ctx, first, selection(), { gatewayUrl: proxy.gatewayUrl, cachePath }),
+      await nativePull(ctx, first, selection(), {
+        gatewayUrl: proxy.gatewayUrl,
+        cachePath,
+      }),
     );
     await expectAllFiles(first);
-    expect(proxy.requests.filter((r) => isChunk(r) && r.method === "GET").length).toBeGreaterThan(0);
+    expect(
+      proxy.requests.filter((r) => isChunk(r) && r.method === "GET").length,
+    ).toBeGreaterThan(0);
     await proxy.close();
 
     proxy = await startFaultProxy(ctx, () => "pass");
     const second = await freshTarget();
     expectSucceeded(
-      await nativePull(ctx, second, selection(), { gatewayUrl: proxy.gatewayUrl, cachePath }),
+      await nativePull(ctx, second, selection(), {
+        gatewayUrl: proxy.gatewayUrl,
+        cachePath,
+      }),
     );
     await expectAllFiles(second);
-    expect(proxy.requests.filter((r) => isChunk(r) && r.method === "GET")).toEqual([]);
+    expect(
+      proxy.requests.filter((r) => isChunk(r) && r.method === "GET"),
+    ).toEqual([]);
   }, 180_000);
+});
+
+/**
+ * Blocks that several files share. Small blocks (256 KiB) make a file of a few
+ * hundred KiB span blocks, and each such file sits between files that fit in
+ * one block, so its first and last blocks also hold those files: Longtail
+ * reads those blocks once for the single-block files and again for the file
+ * that spans them. There are more blocks than Longtail's own cache of recent
+ * blocks holds (32), so a block read again much later reaches the store again.
+ */
+describe.skipIf(!enabled)("native pull: blocks shared between files", () => {
+  let ctx: IntegrationContext;
+  let source: LocalWorkspace;
+  let versionIndex = "";
+  const files = new Map<string, Buffer>();
+  const targets: string[] = [];
+  let proxy: FaultProxy | undefined;
+  const savedEnv: Record<string, string | undefined> = {};
+
+  const setEnv = (name: string, value: string) => {
+    if (!(name in savedEnv)) savedEnv[name] = process.env[name];
+    process.env[name] = value;
+  };
+
+  const selection = () => ({
+    selection: {
+      sources: [versionIndex],
+      paths: [...files.keys()],
+      pathSources: [...files.keys()].map(() => 0),
+    },
+  });
+
+  const freshTarget = async (): Promise<string> => {
+    const dir = await mkdtemp(path.join(tmpdir(), "chk-pull-shared-"));
+    targets.push(dir);
+    return dir.replace(/\\/g, "/");
+  };
+
+  const expectAllFiles = async (root: string) => {
+    for (const [name, bytes] of files) {
+      const pulled = await readFile(path.join(root, name));
+      expect(
+        pulled.equals(bytes),
+        `${name} differs from what was committed`,
+      ).toBe(true);
+    }
+  };
+
+  /** GETs per block object. */
+  const getsPerBlock = (requests: FaultRequest[]): Map<string, number> => {
+    const counts = new Map<string, number>();
+    for (const r of requests) {
+      if (isChunk(r) && r.method === "GET")
+        counts.set(r.path, (counts.get(r.path) ?? 0) + 1);
+    }
+    return counts;
+  };
+
+  beforeAll(async () => {
+    ctx = await createContext("pull-shared-blocks");
+    source = await createWorkspace(ctx, "pull-shared-blocks");
+    for (let g = 0; g < 12; g++) {
+      const group = `group-${String(g).padStart(2, "0")}`;
+      for (let i = 0; i < 3; i++)
+        files.set(`${group}/a-${i}.bin`, randomBytes(40 * 1024));
+      files.set(`${group}/b-spans.bin`, randomBytes(1536 * 1024));
+      for (let i = 0; i < 3; i++)
+        files.set(`${group}/c-${i}.bin`, randomBytes(40 * 1024));
+    }
+    for (const [name, bytes] of files) await write(source, name, bytes);
+
+    const outcome = await nativeSubmit(
+      ctx,
+      source,
+      [...files.keys()].map((p) => ({ path: p, delete: false })),
+      "shared blocks fixture",
+      { targetBlockSize: 256 * 1024, maxChunksPerBlock: 64 },
+    );
+    expect(outcome.error, outcome.step).toBe(0);
+    versionIndex = await versionIndexOf(ctx, outcome.changelistNumber!);
+    expect(versionIndex).not.toBe("");
+  }, 240_000);
+
+  afterEach(async () => {
+    await proxy?.close();
+    proxy = undefined;
+    for (const [name, value] of Object.entries(savedEnv)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+      delete savedEnv[name];
+    }
+  });
+
+  afterAll(async () => {
+    await source?.cleanup();
+    for (const dir of targets) await rm(dir, { recursive: true, force: true });
+  });
+
+  it("downloads each block once although files share blocks", async () => {
+    setEnv("CHECKPOINT_PULL_JOB_THREADS", "2");
+    proxy = await startFaultProxy(ctx, (r) =>
+      isChunk(r) && r.method === "GET" ? { delayMs: 20 } : "pass",
+    );
+    const root = await freshTarget();
+    const outcome = await nativePull(ctx, root, selection(), {
+      gatewayUrl: proxy.gatewayUrl,
+    });
+    expect(outcome.error, outcome.step).toBe(0);
+    await expectAllFiles(root);
+
+    const result = outcome.result!;
+    const blocks = Number(result["blocks"]);
+    const planned = Number(result["prefetchPlanned"]);
+    expect(blocks).toBeGreaterThan(40);
+    // The fixture works as intended: some blocks are planned for more than one read.
+    expect(planned).toBeGreaterThan(blocks);
+    // Every planned read reached the read-ahead, held or fetched.
+    expect(
+      Number(result["prefetchHits"]) + Number(result["prefetchDirect"]),
+    ).toBe(planned);
+
+    const gets = getsPerBlock(proxy.requests);
+    expect(gets.size).toBe(blocks);
+    expect([...gets.values()].filter((n) => n > 1)).toEqual([]);
+    expect(Number(result["prefetchRefetched"])).toBe(0);
+    expect(Number(result["prefetchUnused"])).toBe(0);
+    // With more download threads than job threads, the read-ahead gets to most
+    // blocks before they are asked for: it follows the order the reads come in.
+    expect(Number(result["prefetched"])).toBeGreaterThanOrEqual(blocks * 0.75);
+  }, 120_000);
+
+  it("stays within a budget of a few blocks, freeing the block needed last", async () => {
+    setEnv("CHECKPOINT_PULL_JOB_THREADS", "2");
+    setEnv("CHECKPOINT_PULL_PREFETCH_MIB", "2");
+    setEnv("CHECKPOINT_PULL_PREFETCH_THREADS", "4");
+    proxy = await startFaultProxy(ctx, (r) =>
+      isChunk(r) && r.method === "GET" ? { delayMs: 40 } : "pass",
+    );
+    const root = await freshTarget();
+    const outcome = await nativePull(ctx, root, selection(), {
+      gatewayUrl: proxy.gatewayUrl,
+    });
+    expect(outcome.error, outcome.step).toBe(0);
+    await expectAllFiles(root);
+
+    const result = outcome.result!;
+    const blocks = Number(result["blocks"]);
+    // The budget plus the one block that can overshoot it.
+    expect(Number(result["prefetchPeakMiB"])).toBeLessThanOrEqual(3);
+    // Blocks freed early come back, but only a few: the ones freed are those
+    // read last.
+    const gets = [...getsPerBlock(proxy.requests).values()].reduce(
+      (a, b) => a + b,
+      0,
+    );
+    expect(gets).toBeLessThan(blocks * 1.5);
+    expect(gets).toBe(blocks + Number(result["prefetchRefetched"]));
+  }, 180_000);
+
+  it("writes every file with the read-ahead turned off", async () => {
+    setEnv("CHECKPOINT_PULL_PREFETCH_MIB", "0");
+    proxy = await startFaultProxy(ctx, () => "pass");
+    const root = await freshTarget();
+    const outcome = await nativePull(ctx, root, selection(), {
+      gatewayUrl: proxy.gatewayUrl,
+    });
+    expect(outcome.error, outcome.step).toBe(0);
+    await expectAllFiles(root);
+    expect(Number(outcome.result!["prefetchPlanned"])).toBe(0);
+  }, 120_000);
 });

@@ -4980,7 +4980,9 @@ static uint32_t GetMaxParallelBlockReadJobs(struct Longtail_JobAPI* job_api)
     return max_parallell_block_read_jobs;
 }
 
-// Returns the write sync task, or the write task if there is no need for reading new blocks
+// Returns the write sync task, or the write task if there is no need for reading new blocks.
+// The block read jobs are readied here, unless optional_out_block_read_jobs is given: then they
+// are returned through it (0 when there are none) for the caller to ready.
 static int CreatePartialAssetWriteJob(
     struct Longtail_BlockStoreAPI* block_store_api,
     struct Longtail_StorageAPI* version_storage_api,
@@ -4998,7 +5000,8 @@ static int CreatePartialAssetWriteJob(
     struct WritePartialAssetFromBlocksJob* job,
     uint32_t asset_chunk_index_offset,
     Longtail_StorageAPI_HOpenFile asset_output_file,
-    Longtail_JobAPI_Jobs* out_jobs)
+    Longtail_JobAPI_Jobs* out_jobs,
+    Longtail_JobAPI_Jobs* optional_out_block_read_jobs)
 {
     MAKE_LOG_CONTEXT_FIELDS(ctx)
         LONGTAIL_LOGFIELD(block_store_api, "%p"),
@@ -5122,11 +5125,22 @@ static int CreatePartialAssetWriteJob(
         LONGTAIL_FATAL_ASSERT(ctx, err == 0, return err)
         err = job_api->AddDependecies(job_api, 1, write_job, job->m_BlockReaderJobCount, block_read_jobs);
         LONGTAIL_FATAL_ASSERT(ctx, err == 0, return err)
-        err = job_api->ReadyJobs(job_api, job->m_BlockReaderJobCount, block_read_jobs);
-        LONGTAIL_FATAL_ASSERT(ctx, err == 0, return err)
+        if (optional_out_block_read_jobs)
+        {
+            *optional_out_block_read_jobs = block_read_jobs;
+        }
+        else
+        {
+            err = job_api->ReadyJobs(job_api, job->m_BlockReaderJobCount, block_read_jobs);
+            LONGTAIL_FATAL_ASSERT(ctx, err == 0, return err)
+        }
 
         *out_jobs = write_sync_job;
         return 0;
+    }
+    if (optional_out_block_read_jobs)
+    {
+        *optional_out_block_read_jobs = 0;
     }
     *out_jobs = write_job;
     return 0;
@@ -5338,7 +5352,8 @@ int WritePartialAssetFromBlocks(void* context, uint32_t job_id, int is_cancelled
             job,    // Reuse job
             write_chunk_index_offset + write_chunk_count,
             job->m_AssetOutputFile,
-            &sync_write_job);
+            &sync_write_job,
+            0);
 
         if (err)
         {
@@ -6243,30 +6258,21 @@ static int WriteAssets(
         }
     }
 
-    int err = block_store_api->PreflightGet(block_store_api, *store_index->m_BlockCount, store_index->m_BlockHashes, 0);
-    if (err)
-    {
-        LONGTAIL_LOG(ctx, LONGTAIL_LOG_LEVEL_ERROR, "block_store_api->PreflightGet() failed with %d", err)
-        return err;
-    }
-
     if (optional_cancel_api && optional_cancel_token && optional_cancel_api->IsCancelled(optional_cancel_api, optional_cancel_token) == ECANCELED)
     {
         LONGTAIL_LOG(ctx, LONGTAIL_LOG_LEVEL_DEBUG, "Cancelled, failed with %d", ECANCELED)
         return ECANCELED;
     }
 
-    struct WriteAssetsFromBlockJob* block_jobs = (struct WriteAssetsFromBlockJob*)Longtail_Alloc("WriteAssets", (size_t)(sizeof(struct WriteAssetsFromBlockJob) * awl->m_BlockJobCount));
-    if (!block_jobs)
-    {
-        LONGTAIL_LOG(ctx, LONGTAIL_LOG_LEVEL_ERROR, "Longtail_Alloc() failed with %d", ENOMEM)
-        return ENOMEM;
-    }
-
-    uint32_t job_count = asset_job_count;
+    // The jobs run in "plan" order: whole-block jobs and partial-asset jobs merged by the block
+    // each starts in, so a block that a whole-block job and a partial asset share is read by
+    // both close together. PreflightGet gets the plan as the blocks the reads will ask for, in
+    // that order and once per read, so a read-ahead block store can fetch ahead in the order the
+    // reads come and keep a block until its last read.
+    uint32_t block_group_count = 0;
+    uint32_t plan_capacity = 0;
     {
         uint32_t j = 0;
-        uint32_t block_job_count = 0;
         while (j < awl->m_BlockJobCount)
         {
             uint32_t asset_index = awl->m_BlockJobAssetIndexes[j];
@@ -6274,168 +6280,281 @@ static int WriteAssets(
             const uint32_t* block_index_ptr = LongtailPrivate_LookupTable_Get(chunk_hash_to_block_index, first_chunk_hash);
             LONGTAIL_FATAL_ASSERT(ctx, block_index_ptr, return EINVAL)
             uint32_t block_index = *block_index_ptr;
-
-            job_count++;
-
+            ++block_group_count;
             ++j;
             while (j < awl->m_BlockJobCount)
             {
                 uint32_t next_asset_index = awl->m_BlockJobAssetIndexes[j];
                 TLongtail_Hash next_first_chunk_hash = version_index->m_ChunkHashes[version_index->m_AssetChunkIndexes[version_index->m_AssetChunkIndexStarts[next_asset_index]]];
-                uint32_t* next_block_index = LongtailPrivate_LookupTable_Get(chunk_hash_to_block_index, next_first_chunk_hash);
+                const uint32_t* next_block_index = LongtailPrivate_LookupTable_Get(chunk_hash_to_block_index, next_first_chunk_hash);
                 LONGTAIL_FATAL_ASSERT(ctx, next_block_index != 0, return EINVAL)
                 if (block_index != *next_block_index)
                 {
                     break;
                 }
-
                 ++j;
             }
-
-            job_count++;
+        }
+        plan_capacity = block_group_count;
+        for (uint32_t a = 0; a < awl->m_AssetJobCount; ++a)
+        {
+            plan_capacity += version_index->m_AssetChunkCounts[awl->m_AssetIndexJobs[a]];
         }
     }
+
+    struct WriteAssetsOrderItem
+    {
+        uint32_t m_IsBlockJob;
+        uint32_t m_Start;       // Index into m_BlockJobAssetIndexes or m_AssetIndexJobs
+        uint32_t m_Count;       // Asset count of a whole-block job
+        Longtail_JobAPI_Jobs m_ReadyJobs[2];
+        uint32_t m_ReadyCounts[2];
+    };
+    const uint32_t order_count = block_group_count + awl->m_AssetJobCount;
+    size_t order_size = sizeof(struct WriteAssetsOrderItem) * order_count;
+    size_t plan_size = sizeof(TLongtail_Hash) * plan_capacity;
+    void* order_mem = Longtail_Alloc("WriteAssets", order_size + plan_size + 1);
+    if (!order_mem)
+    {
+        LONGTAIL_LOG(ctx, LONGTAIL_LOG_LEVEL_ERROR, "Longtail_Alloc() failed with %d", ENOMEM)
+        return ENOMEM;
+    }
+    struct WriteAssetsOrderItem* order = (struct WriteAssetsOrderItem*)order_mem;
+    TLongtail_Hash* plan = (TLongtail_Hash*)&((uint8_t*)order_mem)[order_size];
+
+    uint32_t plan_count = 0;
+    {
+        struct JobCompareContext block_index_context = {
+            awl,
+            version_index->m_AssetChunkCounts,
+            version_index->m_AssetChunkIndexStarts,
+            version_index->m_AssetChunkIndexes,
+            version_index->m_ChunkHashes,
+            chunk_hash_to_block_index
+        };
+        uint32_t o = 0;
+        uint32_t j = 0;
+        uint32_t a = 0;
+        while (j < awl->m_BlockJobCount || a < awl->m_AssetJobCount)
+        {
+            int take_block_job = 0;
+            uint32_t block_index = 0;
+            if (j < awl->m_BlockJobCount)
+            {
+                block_index = GetJobBlockIndex(&block_index_context, awl->m_BlockJobAssetIndexes[j]);
+                take_block_job = 1;
+                if (a < awl->m_AssetJobCount)
+                {
+                    uint32_t asset_index = awl->m_AssetIndexJobs[a];
+                    if (version_index->m_AssetChunkCounts[asset_index] == 0 || GetJobBlockIndex(&block_index_context, asset_index) < block_index)
+                    {
+                        take_block_job = 0;
+                    }
+                }
+            }
+            struct WriteAssetsOrderItem* item = &order[o++];
+            item->m_ReadyJobs[0] = 0;
+            item->m_ReadyJobs[1] = 0;
+            item->m_ReadyCounts[0] = 0;
+            item->m_ReadyCounts[1] = 0;
+            if (take_block_job)
+            {
+                item->m_IsBlockJob = 1;
+                item->m_Start = j;
+                item->m_Count = 1;
+                ++j;
+                while (j < awl->m_BlockJobCount && GetJobBlockIndex(&block_index_context, awl->m_BlockJobAssetIndexes[j]) == block_index)
+                {
+                    ++item->m_Count;
+                    ++j;
+                }
+                plan[plan_count++] = store_index->m_BlockHashes[block_index];
+            }
+            else
+            {
+                item->m_IsBlockJob = 0;
+                item->m_Start = a;
+                item->m_Count = 0;
+                // The reads CreatePartialAssetWriteJob makes for this asset, segment by
+                // segment: the distinct blocks of each segment, a segment ending before a
+                // block that would make it read more than max_parallell_block_read_jobs.
+                uint32_t asset_index = awl->m_AssetIndexJobs[a];
+                uint32_t chunk_index_offset = version_index->m_AssetChunkIndexStarts[asset_index];
+                uint32_t chunk_index_end = chunk_index_offset + version_index->m_AssetChunkCounts[asset_index];
+                while (chunk_index_offset != chunk_index_end)
+                {
+                    uint32_t segment_start = plan_count;
+                    while (chunk_index_offset != chunk_index_end)
+                    {
+                        uint32_t chunk_index = version_index->m_AssetChunkIndexes[chunk_index_offset];
+                        const uint32_t* chunk_block_index = LongtailPrivate_LookupTable_Get(chunk_hash_to_block_index, version_index->m_ChunkHashes[chunk_index]);
+                        LONGTAIL_FATAL_ASSERT(ctx, chunk_block_index != 0, return EINVAL)
+                        TLongtail_Hash block_hash = store_index->m_BlockHashes[*chunk_block_index];
+                        int has_block = 0;
+                        for (uint32_t d = segment_start; d < plan_count; ++d)
+                        {
+                            if (plan[d] == block_hash)
+                            {
+                                has_block = 1;
+                                break;
+                            }
+                        }
+                        if (!has_block)
+                        {
+                            if (plan_count - segment_start == max_parallell_block_read_jobs)
+                            {
+                                break;
+                            }
+                            plan[plan_count++] = block_hash;
+                        }
+                        ++chunk_index_offset;
+                    }
+                }
+                ++a;
+            }
+        }
+        LONGTAIL_FATAL_ASSERT(ctx, o == order_count, return EINVAL)
+        LONGTAIL_FATAL_ASSERT(ctx, plan_count <= plan_capacity, return EINVAL)
+    }
+
+    int err = block_store_api->PreflightGet(block_store_api, plan_count, plan, 0);
+    if (err)
+    {
+        LONGTAIL_LOG(ctx, LONGTAIL_LOG_LEVEL_ERROR, "block_store_api->PreflightGet() failed with %d", err)
+        Longtail_Free(order_mem);
+        return err;
+    }
+
+    struct WriteAssetsFromBlockJob* block_jobs = (struct WriteAssetsFromBlockJob*)Longtail_Alloc("WriteAssets", (size_t)(sizeof(struct WriteAssetsFromBlockJob) * awl->m_BlockJobCount));
+    if (!block_jobs)
+    {
+        LONGTAIL_LOG(ctx, LONGTAIL_LOG_LEVEL_ERROR, "Longtail_Alloc() failed with %d", ENOMEM)
+        Longtail_Free(order_mem);
+        return ENOMEM;
+    }
+
+    size_t asset_jobs_size = sizeof(struct WritePartialAssetFromBlocksJob) * awl->m_AssetJobCount;
+    struct WritePartialAssetFromBlocksJob* asset_jobs = (struct WritePartialAssetFromBlocksJob*)Longtail_Alloc("WriteAssets", asset_jobs_size + 1);
+    if (!asset_jobs)
+    {
+        LONGTAIL_LOG(ctx, LONGTAIL_LOG_LEVEL_ERROR, "Longtail_Alloc() failed with %d", ENOMEM)
+        Longtail_Free(block_jobs);
+        Longtail_Free(order_mem);
+        return ENOMEM;
+    }
+
+    // Two jobs per whole-block job (read, write)
+    uint32_t job_count = asset_job_count + block_group_count * 2;
 
     Longtail_JobAPI_Group job_group = 0;
     err = job_api->ReserveJobs(job_api, job_count, &job_group);
     if (err)
     {
         LONGTAIL_LOG(ctx, LONGTAIL_LOG_LEVEL_ERROR, "job_api->ReserveJobs() failed with %d", err)
+        Longtail_Free(asset_jobs);
         Longtail_Free(block_jobs);
+        Longtail_Free(order_mem);
         return err;
     }
 
-    uint32_t j = 0;
+    // Create every job first and ready them afterwards: the job queue hands out the most
+    // recently readied job first, so readying them in reverse plan order runs them in plan order.
     uint32_t block_job_count = 0;
-    while (j < awl->m_BlockJobCount)
+    for (uint32_t o = 0; o < order_count; ++o)
     {
-        uint32_t asset_index = awl->m_BlockJobAssetIndexes[j];
-        TLongtail_Hash first_chunk_hash = version_index->m_ChunkHashes[version_index->m_AssetChunkIndexes[version_index->m_AssetChunkIndexStarts[asset_index]]];
-        const uint32_t* block_index_ptr = LongtailPrivate_LookupTable_Get(chunk_hash_to_block_index, first_chunk_hash);
-        LONGTAIL_FATAL_ASSERT(ctx, block_index_ptr, return EINVAL)
-        uint32_t block_index = *block_index_ptr;
-
-        struct WriteAssetsFromBlockJob* job = &block_jobs[block_job_count++];
-        struct BlockReaderJob* block_job = &job->m_BlockReadJob;
-        block_job->m_BlockStoreAPI = block_store_api;
-        block_job->m_AsyncCompleteAPI.m_API.Dispose = 0;
-        block_job->m_AsyncCompleteAPI.OnComplete = 0;
-        block_job->m_BlockHash = store_index->m_BlockHashes[block_index];
-        block_job->m_JobAPI = job_api;
-        block_job->m_JobID = 0;
-        block_job->m_Err = EINVAL;
-        block_job->m_StoredBlock = 0;
-        Longtail_JobAPI_JobFunc block_read_funcs[1] = { BlockReader };
-        void* block_read_ctxs[1] = {block_job};
-        Longtail_JobAPI_Jobs block_read_job;
-        err = job_api->CreateJobs(job_api, job_group, progress_api, optional_cancel_api, optional_cancel_token, 1, block_read_funcs, block_read_ctxs, 1, &block_read_job);
-        LONGTAIL_FATAL_ASSERT(ctx, err == 0, return err)
-
-        job->m_VersionStorageAPI = version_storage_api;
-        job->m_VersionIndex = version_index;
-        job->m_VersionFolder = version_path;
-        job->m_BlockIndex = block_index;
-        job->m_AssetIndexes = &awl->m_BlockJobAssetIndexes[j];
-        job->m_RetainPermissions = retain_permssions;
-        job->m_Err = EINVAL;
-
-        job->m_AssetCount = 1;
-        ++j;
-        while (j < awl->m_BlockJobCount)
+        struct WriteAssetsOrderItem* item = &order[o];
+        if (item->m_IsBlockJob)
         {
-            uint32_t next_asset_index = awl->m_BlockJobAssetIndexes[j];
-            TLongtail_Hash next_first_chunk_hash = version_index->m_ChunkHashes[version_index->m_AssetChunkIndexes[version_index->m_AssetChunkIndexStarts[next_asset_index]]];
-            uint32_t* next_block_index = LongtailPrivate_LookupTable_Get(chunk_hash_to_block_index, next_first_chunk_hash);
-            LONGTAIL_FATAL_ASSERT(ctx, next_block_index != 0, return EINVAL)
-            if (block_index != *next_block_index)
+            uint32_t asset_index = awl->m_BlockJobAssetIndexes[item->m_Start];
+            TLongtail_Hash first_chunk_hash = version_index->m_ChunkHashes[version_index->m_AssetChunkIndexes[version_index->m_AssetChunkIndexStarts[asset_index]]];
+            const uint32_t* block_index_ptr = LongtailPrivate_LookupTable_Get(chunk_hash_to_block_index, first_chunk_hash);
+            LONGTAIL_FATAL_ASSERT(ctx, block_index_ptr, return EINVAL)
+            uint32_t block_index = *block_index_ptr;
+
+            struct WriteAssetsFromBlockJob* job = &block_jobs[block_job_count++];
+            struct BlockReaderJob* block_job = &job->m_BlockReadJob;
+            block_job->m_BlockStoreAPI = block_store_api;
+            block_job->m_AsyncCompleteAPI.m_API.Dispose = 0;
+            block_job->m_AsyncCompleteAPI.OnComplete = 0;
+            block_job->m_BlockHash = store_index->m_BlockHashes[block_index];
+            block_job->m_JobAPI = job_api;
+            block_job->m_JobID = 0;
+            block_job->m_Err = EINVAL;
+            block_job->m_StoredBlock = 0;
+            Longtail_JobAPI_JobFunc block_read_funcs[1] = { BlockReader };
+            void* block_read_ctxs[1] = {block_job};
+            Longtail_JobAPI_Jobs block_read_job;
+            err = job_api->CreateJobs(job_api, job_group, progress_api, optional_cancel_api, optional_cancel_token, 1, block_read_funcs, block_read_ctxs, 1, &block_read_job);
+            LONGTAIL_FATAL_ASSERT(ctx, err == 0, return err)
+
+            job->m_VersionStorageAPI = version_storage_api;
+            job->m_VersionIndex = version_index;
+            job->m_VersionFolder = version_path;
+            job->m_BlockIndex = block_index;
+            job->m_AssetIndexes = &awl->m_BlockJobAssetIndexes[item->m_Start];
+            job->m_RetainPermissions = retain_permssions;
+            job->m_Err = EINVAL;
+            job->m_AssetCount = item->m_Count;
+
+            Longtail_JobAPI_JobFunc funcs[1] = { WriteAssetsFromBlock };
+            void* ctxs[1] = { job };
+
+            Longtail_JobAPI_Jobs block_write_job;
+            err = job_api->CreateJobs(job_api, job_group, progress_api, optional_cancel_api, optional_cancel_token, 1, funcs, ctxs, 0, &block_write_job);
+            LONGTAIL_FATAL_ASSERT(ctx, err == 0, return err)
+            err = job_api->AddDependecies(job_api, 1, block_write_job, 1, block_read_job);
+            LONGTAIL_FATAL_ASSERT(ctx, err == 0, return err)
+            item->m_ReadyJobs[0] = block_read_job;
+            item->m_ReadyCounts[0] = 1;
+        }
+        else
+        {
+            uint32_t a = item->m_Start;
+            Longtail_JobAPI_Jobs write_sync_job;
+            Longtail_JobAPI_Jobs block_read_jobs = 0;
+            err = CreatePartialAssetWriteJob(
+                block_store_api,
+                version_storage_api,
+                job_api,
+                progress_api,
+                optional_cancel_api,
+                optional_cancel_token,
+                store_index,
+                version_index,
+                version_path,
+                chunk_hash_to_block_index,
+                awl->m_AssetIndexJobs[a],
+                retain_permssions,
+                job_group,
+                &asset_jobs[a],
+                0,
+                (Longtail_StorageAPI_HOpenFile)0,
+                &write_sync_job,
+                &block_read_jobs);
+            LONGTAIL_FATAL_ASSERT(ctx, err == 0, return err)
+            item->m_ReadyJobs[0] = write_sync_job;
+            item->m_ReadyCounts[0] = 1;
+            if (block_read_jobs)
             {
-                break;
+                item->m_ReadyJobs[1] = block_read_jobs;
+                item->m_ReadyCounts[1] = asset_jobs[a].m_BlockReaderJobCount;
             }
-
-            ++job->m_AssetCount;
-            ++j;
         }
-
-        Longtail_JobAPI_JobFunc funcs[1] = { WriteAssetsFromBlock };
-        void* ctxs[1] = { job };
-
-        Longtail_JobAPI_Jobs block_write_job;
-        err = job_api->CreateJobs(job_api, job_group, progress_api, optional_cancel_api, optional_cancel_token, 1, funcs, ctxs, 0, &block_write_job);
-        LONGTAIL_FATAL_ASSERT(ctx, err == 0, return err)
-        err = job_api->AddDependecies(job_api, 1, block_write_job, 1, block_read_job);
-        LONGTAIL_FATAL_ASSERT(ctx, err == 0, return err)
-        err = job_api->ReadyJobs(job_api, 1, block_read_job);
-        LONGTAIL_FATAL_ASSERT(ctx, err == 0, return err)
     }
-/*
-block_readorCount = blocks_remaning > 8 ? 8 : blocks_remaning
 
-Create block_reador Tasks [block_readorCount]
-Create WriteSync Task
-Create Write Task
-    Depends on block_reador Tasks [block_readorCount]
-    Depends on WriteSync Task
-
-Ready block_reador Tasks [block_readorCount]
-Ready WriteSync Task
-
-WaitForAllTasks()
-
-JOBS:
-
-Write Task Execute (When block_reador Tasks [block_readorCount] and WriteSync Task is complete)
-    Newblock_readorCount = blocks_remaning > 8 ? 8 : blocks_remaning
-    if ([block_readorCount] > 0)
-        Create block_reador Tasks for up to remaining blocks [Newblock_readorCount]
-        Create WriteSync Task
-        Create Write Task
-            Depends on block_reador Tasks [Newblock_readorCount]
-            Depends on WriteSync Task
-        Ready block_reador Tasks [Newblock_readorCount]
-    Write and Longtail_Free block_readed Tasks Data [block_readorCount] To Disk
-    if ([block_readorCount] > 0)
-        Ready WriteSync Task
-*/
-
-    size_t asset_jobs_size = sizeof(struct WritePartialAssetFromBlocksJob) * awl->m_AssetJobCount;
-    struct WritePartialAssetFromBlocksJob* asset_jobs = (struct WritePartialAssetFromBlocksJob*)Longtail_Alloc("WriteAssets", asset_jobs_size);
-    if (!asset_jobs)
+    for (uint32_t o = order_count; o-- > 0;)
     {
-        LONGTAIL_LOG(ctx, LONGTAIL_LOG_LEVEL_ERROR, "Longtail_Alloc() failed with %d", ENOMEM)
-        Longtail_Free(block_jobs);
-        return ENOMEM;
-    }
-    for (uint32_t a = 0; a < awl->m_AssetJobCount; ++a)
-    {
-        Longtail_JobAPI_Jobs write_sync_job;
-        err = CreatePartialAssetWriteJob(
-            block_store_api,
-            version_storage_api,
-            job_api,
-            progress_api,
-            optional_cancel_api,
-            optional_cancel_token,
-            store_index,
-            version_index,
-            version_path,
-            chunk_hash_to_block_index,
-            awl->m_AssetIndexJobs[a],
-            retain_permssions,
-            job_group,
-            &asset_jobs[a],
-            0,
-            (Longtail_StorageAPI_HOpenFile)0,
-            &write_sync_job);
-        if (err)
+        struct WriteAssetsOrderItem* item = &order[o];
+        for (uint32_t r = 0; r < 2; ++r)
         {
-            LONGTAIL_LOG(ctx, LONGTAIL_LOG_LEVEL_ERROR, "CreatePartialAssetWriteJob() failed with %d", err)
-            Longtail_Free(asset_jobs);
-            Longtail_Free(block_jobs);
-            return err;
+            if (item->m_ReadyCounts[r])
+            {
+                err = job_api->ReadyJobs(job_api, item->m_ReadyCounts[r], item->m_ReadyJobs[r]);
+                LONGTAIL_FATAL_ASSERT(ctx, err == 0, return err)
+            }
         }
-        err = job_api->ReadyJobs(job_api, 1, write_sync_job);
-        LONGTAIL_FATAL_ASSERT(ctx, err == 0, return err)
     }
+    Longtail_Free(order_mem);
 
     err = job_api->WaitForAllJobs(job_api, job_group, progress_api, optional_cancel_api, optional_cancel_token);
     if (err)

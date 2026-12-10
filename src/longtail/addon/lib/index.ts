@@ -222,10 +222,13 @@ export interface PullAsyncOptions extends StorageOptions {
  * the selected paths are scanned and written; deletions are the caller's.
  * The handle result is `{ assets, written, sources, blockMaps, indexBytes,
  * fetchMs, ms }`, and when files were written also `blocks`, the time of each
- * phase (`buildMs`, `scanMs`, `diffMs`, `downloadMs`, `recordMs`), and the
+ * phase (`buildMs`, `scanMs`, `diffMs`, `downloadMs`, `recordMs`), the
+ * number of Longtail job threads (`jobThreads`, CHECKPOINT_PULL_JOB_THREADS,
+ * default one per CPU), and the
  * download read-ahead's settings and counters (`prefetchThreads`,
- * `prefetchBudgetMiB`, `prefetched`, `prefetchHits`, `prefetchWaits`,
- * `prefetchDirect`, `prefetchUnused`, `prefetchPeakMiB`). The read-ahead is
+ * `prefetchBudgetMiB`, `prefetchPlanned`, `prefetched`, `prefetchHits`, `prefetchWaits`,
+ * `prefetchDirect`, `prefetchRefetched`, `prefetchEvicted`, `prefetchStreams`,
+ * `prefetchUnused`, `prefetchPeakMiB`). The read-ahead is
  * set by CHECKPOINT_PULL_PREFETCH_MIB (default 512, 0 turns it off) and
  * CHECKPOINT_PULL_PREFETCH_THREADS (default 8). Fails with ENOTSUP (95 on
  * Linux, 129 on Windows) when the sources were hashed or chunked differently;

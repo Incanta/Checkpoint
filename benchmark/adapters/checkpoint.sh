@@ -529,6 +529,37 @@ adapter_record_pull_stages() {
   fi
   log "pull timing: ${line}"
   _record_timing_line "pull-timing" "$line" "" 1 record_pull_stage
+  _record_pull_counts "$line"
+}
+
+# Records the counts in a `[pull-timing]` line's nativeResult (every number not
+# ending in Ms, such as blocks and the read-ahead's counters) as pull counts.
+_record_pull_counts() {
+  local parsed name value
+  parsed="$(printf '%s' "$1" | node -e '
+    let d = "";
+    process.stdin.on("data", (c) => (d += c)).on("end", () => {
+      try {
+        const text = d.replace(/\x1b\[[0-9;]*m/g, "");
+        const rest = text.slice(text.indexOf("[pull-timing]") + 13);
+        const obj = JSON.parse(rest.slice(rest.indexOf("{"), rest.lastIndexOf("}") + 1));
+        for (const [k, v] of Object.entries(obj.nativeResult || {})) {
+          if (typeof v === "number" && k !== "ms" && !k.endsWith("Ms")) {
+            process.stdout.write(`${k}\t${v}\n`);
+          }
+        }
+      } catch {
+        process.exit(1);
+      }
+    });
+  ')" || {
+    log "could not read the counts in the [pull-timing] line"
+    return 0
+  }
+  while IFS=$'\t' read -r name value; do
+    [ -n "$name" ] || continue
+    record_pull_count "$name" "$value"
+  done <<< "$parsed"
 }
 
 # Per-component storage snapshot for the small-update breakdown. The harness

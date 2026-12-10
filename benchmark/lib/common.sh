@@ -85,6 +85,10 @@ record_submit_stage() { record_timing "submit_stages" "$1" "$2"; }
 # workspace.
 record_pull_stage() { record_timing "pull_stages" "$1" "$2"; }
 
+# record_pull_count <name> <value>: a count from the same pull (blocks, the
+# download read-ahead's counters), shown in its own table.
+record_pull_count() { record_timing "pull_counts" "$1" "$2"; }
+
 # write_timings_json <out_file> <vcs>
 # Emits { vcs, phases:{...}, payload:{...}, storage:{...}, meta:{...} } via Node.
 write_timings_json() {
@@ -102,7 +106,7 @@ write_timings_json() {
   } | node -e '
     const fs = require("fs");
     const rows = fs.readFileSync(0, "utf8").split("\n").filter(Boolean);
-    const phases = {}, payload = {}, storage = {}, submit_stages = {}, pull_stages = {};
+    const phases = {}, payload = {}, storage = {}, submit_stages = {}, pull_stages = {}, pull_counts = {};
     for (const line of rows) {
       const [group, name, value] = line.split("\t");
       const v = value === "null" ? null : Number(value);
@@ -111,6 +115,7 @@ write_timings_json() {
         : group === "storage" ? storage
         : group === "submit_stages" ? submit_stages
         : group === "pull_stages" ? pull_stages
+        : group === "pull_counts" ? pull_counts
         : phases;
       bucket[name] = v;
     }
@@ -121,6 +126,7 @@ write_timings_json() {
       storage,
       submit_stages,
       pull_stages,
+      pull_counts,
       meta: {
         run_tag: process.argv[2] || null,
         region: process.argv[3] || null,

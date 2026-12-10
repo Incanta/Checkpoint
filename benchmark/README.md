@@ -180,6 +180,14 @@ needed.
     "nativeResult: download": 290.1,
     "state": 4.1
   },
+  "pull_counts": {
+    "blocks": 5553,
+    "jobThreads": 4,
+    "prefetchPlanned": 9518,
+    "prefetched": 9400,
+    "prefetchHits": 9490,
+    "prefetchDirect": 28
+  },
   "resources": {
     "interval_s": 30,
     "client": [{ "t": 0, "cpu_pct": 80, "ram_gb": 3.1 }],
@@ -215,7 +223,7 @@ needed.
 
 `submit_stages` is a per-stage wall-clock breakdown (whole seconds) of the full-tree submit, so you can see where a large submit spends its time (indexing/hashing vs writing, compressing, and uploading blocks vs finalizing). For Checkpoint, the Checkpoint daemon emits a `[submit-timing]` line with the native submit's per-step durations; the harness reads it from the daemon log right after `submit_all` (so it reflects that submit, not the later small ones) via `adapter_record_submit_stages`, and the summary renders a "Submit stage breakdown" table with the most expensive stage first. Stage names come from the native layer and are dynamic. The object is absent for adapters that do not report it. Pair it with the resource charts to tell a CPU-bound submit (client CPU pegged during the long stage) from an I/O- or network-bound one. For Checkpoint it also holds the server's side of the final step: `server: ...` rows come from the core server's `[submit-server-timing]` line (version index check, block map check, index segment, and the call to the app) and `app: ...` rows from the app's `[submit-app-timing]` line (the steps of `createChangelist`), both read from the containers' logs, to 0.1s.
 
-`pull_stages` is the same kind of breakdown for the pull into a fresh workspace, from the Checkpoint daemon's `[pull-timing]` line (to 0.1s): the daemon's own stages, `nativeSteps: ...` (how long each native step took, timed from polling), and `nativeResult: ...` (the native pass's own phase timings). The whole line is also printed in the job log, with the pull's counts: files, blocks, and the download read-ahead's `prefetched`, `prefetchHits`, `prefetchWaits`, `prefetchDirect`, and `prefetchPeakMiB`. `pull_resources` holds the CPU/RAM samples taken during the pull, charted under "Resource usage during pull".
+`pull_stages` is the same kind of breakdown for the pull into a fresh workspace, from the Checkpoint daemon's `[pull-timing]` line (to 0.1s): the daemon's own stages, `nativeSteps: ...` (how long each native step took, timed from polling), and `nativeResult: ...` (the native pass's own phase timings). The whole line is also printed in the job log. `pull_counts` holds that line's counts from the native pass, shown in a "Pull counts" table: `blocks`, `jobThreads` (Longtail's job threads, `CHECKPOINT_PULL_JOB_THREADS`, one per CPU by default), and the download read-ahead's settings and counters: `prefetchPlanned` (reads Longtail planned, one per job that reads a block, so above `blocks` when files share blocks), `prefetched` (blocks it downloaded ahead), `prefetchHits` and `prefetchDirect` (requests served from a held block, and fetched by the job itself), `prefetchWaits`, `prefetchRefetched` (blocks downloaded again after being freed), `prefetchEvicted`, `prefetchUnused`, `prefetchStreams`, and `prefetchPeakMiB` (decompressed bytes held). `pull_resources` holds the CPU/RAM samples taken during the pull, charted under "Resource usage during pull".
 
 ## Lore adapter notes
 

@@ -239,7 +239,7 @@ const hasStorage = runs.some((r) => r.storage && Object.keys(r.storage).length >
 // dynamic (they come from the native code), so rows are ordered by the
 // baseline's most expensive stage first to make the bottleneck obvious. Cells
 // are blank for a VCS missing a given stage.
-function stagesTable(group, label, title) {
+function stagesTable(group, label, title, format = fmt) {
   const names = new Set();
   for (const r of runs) {
     for (const k of Object.keys(r[group] || {})) names.add(k);
@@ -258,7 +258,7 @@ function stagesTable(group, label, title) {
   for (const name of order) {
     const cells = runs.map((r) => {
       const v = (r[group] || {})[name];
-      return v === undefined ? "" : fmt(v);
+      return v === undefined ? "" : format(v);
     });
     lines.push(`| ${name} | ${cells.join(" | ")} |`);
   }
@@ -269,6 +269,7 @@ const hasStages = (group) =>
   runs.some((r) => r[group] && Object.keys(r[group]).length > 0);
 const hasSubmitStages = hasStages("submit_stages");
 const hasPullStages = hasStages("pull_stages");
+const hasPullCounts = hasStages("pull_counts");
 
 // Pull-verification table: the manifest fingerprint of each pulled tree, and
 // the result of comparing every pulled file's sha256 with the source. The
@@ -540,6 +541,17 @@ if (hasPullStages) {
     "_Per-stage wall-clock of the pull into a fresh workspace: the daemon's own " +
       "stages, the time each native step took (`nativeSteps: ...`), and the " +
       "native pass's own phases (`nativeResult: ...`)._",
+  );
+  out.push("");
+}
+
+if (hasPullCounts) {
+  out.push(stagesTable("pull_counts", "Count", "Pull counts (fresh workspace)", (v) => String(v)));
+  out.push(
+    "_From the native pull: blocks, job threads, and the download read-ahead's " +
+      "counters (planned reads, blocks it downloaded ahead, requests served from " +
+      "a held block or fetched by the job itself, blocks downloaded again, and " +
+      "peak memory)._",
   );
   out.push("");
 }

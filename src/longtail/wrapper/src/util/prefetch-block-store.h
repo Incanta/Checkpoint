@@ -4,37 +4,53 @@
 
 #include <cstdint>
 
-// A block store that downloads blocks ahead of the caller.
+// A block store that downloads blocks ahead of the caller and keeps a block
+// that will be asked for again.
 //
-// Longtail_ChangeVersion names every block it will need, in store-index
-// order, through PreflightGet, then asks for them one at a time from its job
-// threads. Each request to a remote store blocks that thread for a whole
-// download, so with one job thread per CPU, downloading, decompressing, and
-// writing files take turns. This store starts downloading the preflighted
-// blocks on its own threads as soon as they are named, keeps up to a byte
-// budget of them ready, and hands each one over when it is asked for.
+// Longtail's WriteAssets passes PreflightGet its "plan": the block each of its
+// reads will ask for, in the order its jobs run, one entry per read. A block
+// shared by several files appears once for each read. The jobs then ask for
+// blocks one at a time from their threads, and each request to a remote store
+// blocks that thread for a whole download, so downloading, decompressing, and
+// writing files take turns. This store downloads planned blocks on its own
+// threads, within a byte budget, and hands each one over when it is asked for.
 //
-// Requests do not have to arrive in preflight order. A block asked for before
-// its download started is fetched by the caller directly and skipped by the
-// read-ahead; one being downloaded is waited for; one already handed over (a
-// second request for the same block) goes to the inner store again. Every
-// preflighted block is eventually asked for, so blocks waiting in the budget
-// are always handed over in the end.
+// The reads do not follow the plan as one sequence. A file that spans many
+// blocks is written as a chain (each group of reads waits for the previous
+// group's write), while other threads move on to the jobs after it, so
+// requests advance through the plan as several streams. The store tracks each
+// stream by the plan positions it asks for and reads ahead of every stream,
+// giving the shallowest one the next download.
+//
+// A block that has a later planned read is kept after it is handed over, and
+// requests share it. When the budget is full, the held block whose next read is
+// furthest from any stream is freed first, and only to make room for a block
+// needed sooner. A planned read that every stream has passed (a read the job
+// system served from its own cache, above this store) no longer keeps a block.
+//
+// A request for a block that is not held is fetched on the caller's thread;
+// one being downloaded is waited for. Blocks outside the plan go straight to
+// the inner store.
 //
 // The inner store is not owned. Disposing this store stops the read-ahead,
-// waits for downloads in progress, and frees blocks never asked for.
+// waits for downloads in progress, and frees the blocks it holds; blocks
+// handed out stay valid until their holders dispose them.
 
 struct PrefetchBlockStoreStats {
+  uint64_t planned;     // planned reads (PreflightGet entries)
   uint64_t prefetched;  // blocks downloaded by the read-ahead
-  uint64_t hits;        // requests served from a ready block
+  uint64_t hits;        // requests served from a held block
   uint64_t waits;       // requests that waited for a download in progress
   uint64_t direct;      // requests fetched from the inner store by the caller
+  uint64_t refetched;   // downloads of a block that was downloaded before
+  uint64_t evicted;     // held blocks freed while a planned read remained
   uint64_t unused;      // read-ahead blocks freed without being asked for
-  uint64_t peak_bytes;  // most bytes held ready at once
+  uint64_t peak_bytes;  // most bytes held at once
+  uint64_t peak_streams;  // most request streams tracked at once
 };
 
-// `budget_bytes` bounds the bytes of ready blocks held; `thread_count` is the
-// number of concurrent downloads. Returns null on allocation failure.
+// `budget_bytes` bounds the bytes of blocks held; `thread_count` is the number
+// of concurrent downloads. Returns null on allocation failure.
 struct Longtail_BlockStoreAPI* CreatePrefetchBlockStoreAPI(
     struct Longtail_BlockStoreAPI* inner,
     uint64_t budget_bytes,
