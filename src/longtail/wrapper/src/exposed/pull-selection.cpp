@@ -8,7 +8,9 @@
 #include <vector>
 
 #include "../util/asset-path.h"
+#include "../util/env.h"
 #include "../util/existing-content.h"
+#include "../util/prefetch-block-store.h"
 #include "../util/tracking-storage.h"
 #include "../util/progress.h"
 #include "../util/version-index-io.h"
@@ -58,6 +60,7 @@ struct ApiStack {
   struct Longtail_StorageAPI* cache_storage_api = nullptr;
   struct Longtail_BlockStoreAPI* local_cache_store = nullptr;
   struct Longtail_BlockStoreAPI* cache_store = nullptr;
+  struct Longtail_BlockStoreAPI* prefetch_store = nullptr;
   struct Longtail_BlockStoreAPI* compress_store = nullptr;
   struct Longtail_BlockStoreAPI* lru_store = nullptr;
   struct Longtail_BlockStoreAPI* block_store = nullptr;
@@ -68,6 +71,7 @@ struct ApiStack {
     SAFE_DISPOSE_API(block_store);
     SAFE_DISPOSE_API(lru_store);
     SAFE_DISPOSE_API(compress_store);
+    SAFE_DISPOSE_API(prefetch_store);
     SAFE_DISPOSE_API(cache_store);
     SAFE_DISPOSE_API(local_cache_store);
     SAFE_DISPOSE_API(cache_storage_api);
@@ -119,6 +123,9 @@ struct Longtail_FileInfos* MakeFileInfos(
   }
   return infos;
 }
+
+constexpr uint32_t DEFAULT_PULL_PREFETCH_MIB = 512;
+constexpr uint32_t DEFAULT_PULL_PREFETCH_THREADS = 8;
 
 std::string BlockMapPathFor(const std::string& remoteBasePath, const std::string& versionIndex) {
   std::string stem = versionIndex;
@@ -179,6 +186,20 @@ int PullSelectionSync(
     apis.local_cache_store = Longtail_CreateFSBlockStoreAPI(apis.job_api, apis.cache_storage_api, CachePath, 0, EnableMmapBlockStore);
     apis.cache_store = Longtail_CreateCacheBlockStoreAPI(apis.job_api, apis.local_cache_store, apis.remote_store);
     block_source = apis.cache_store;
+  }
+  // Reads blocks ahead of Longtail_ChangeVersion (see prefetch-block-store.h).
+  // Above the cache, so a block the cache holds is read from disk rather than
+  // downloaded. CHECKPOINT_PULL_PREFETCH_MIB of 0 turns it off.
+  const uint64_t prefetch_budget =
+      (uint64_t)CheckpointEnvUint32("CHECKPOINT_PULL_PREFETCH_MIB", DEFAULT_PULL_PREFETCH_MIB, 0, 1u << 16) << 20;
+  const uint32_t prefetch_threads =
+      CheckpointEnvUint32("CHECKPOINT_PULL_PREFETCH_THREADS", DEFAULT_PULL_PREFETCH_THREADS, 1, 64);
+  if (prefetch_budget > 0) {
+    apis.prefetch_store = CreatePrefetchBlockStoreAPI(block_source, prefetch_budget, prefetch_threads);
+    if (!apis.prefetch_store) {
+      return Fail(handle, ENOMEM, "Failed to create the download read-ahead");
+    }
+    block_source = apis.prefetch_store;
   }
   apis.compress_store = Longtail_CreateCompressBlockStoreAPI(block_source, apis.compression_registry);
   apis.lru_store = Longtail_CreateLRUBlockStoreAPI(apis.compress_store, 32);
@@ -334,6 +355,7 @@ int PullSelectionSync(
   if (err) return Fail(handle, err, "Failed to get hash API");
 
   // ── The target: exactly the selected paths ─────────────────────────
+  const long long buildStartMs = elapsedMs();
   SetHandleStep(handle, "Building target version");
   std::vector<TLongtail_Hash> path_hashes(asset_total);
   for (uint32_t a = 0; a < asset_total; ++a) {
@@ -365,6 +387,7 @@ int PullSelectionSync(
   // Only selected paths are looked at, never the rest of the workspace. A
   // file whose size differs from the target's certainly differs, so only
   // same-size files are hashed; the rest are simply overwritten.
+  const long long scanStartMs = elapsedMs();
   SetHandleStep(handle, "Scanning local files");
   std::vector<std::string> local_paths;
   std::vector<uint64_t> local_sizes;
@@ -398,6 +421,7 @@ int PullSelectionSync(
     if (err) return Fail(handle, err, "Failed to index local files");
   }
 
+  const long long diffStartMs = elapsedMs();
   SetHandleStep(handle, "Comparing versions");
   Owned<struct Longtail_VersionDiff> diff;
   err = Longtail_CreateVersionDiff(hash_api, local.p, target.p, diff.out());
@@ -436,6 +460,7 @@ int PullSelectionSync(
   }
   if (err) return Fail(handle, err, "Failed to find the blocks to download");
 
+  const long long downloadStartMs = elapsedMs();
   struct Longtail_ProgressAPI* progress = MakeProgressAPI("Downloading files", handle);
   if (!progress) return Fail(handle, ENOMEM, "Out of memory");
   err = Longtail_ChangeVersion(
@@ -455,13 +480,34 @@ int PullSelectionSync(
     return Fail(handle, err, "Failed to update version");
   }
 
+  const long long downloadEndMs = elapsedMs();
+
   // Best effort: without the record the daemon stats the files itself.
   WritePullRecord(apis.file_storage_api, LocalRootPath);
+
+  PrefetchBlockStoreStats prefetch{};
+  if (apis.prefetch_store) PrefetchBlockStore_GetStats(apis.prefetch_store, &prefetch);
 
   std::stringstream result;
   result << "{\"assets\":" << asset_total << ",\"written\":" << to_write << ",\"sources\":" << Sources.size()
          << ",\"blockMaps\":" << (all_block_maps ? "true" : "false")
-         << ",\"indexBytes\":" << index_bytes << ",\"fetchMs\":" << fetchMs << ",\"ms\":" << elapsedMs() << "}";
+         << ",\"indexBytes\":" << index_bytes
+         << ",\"blocks\":" << *store_index.p->m_BlockCount
+         << ",\"fetchMs\":" << fetchMs
+         << ",\"buildMs\":" << (scanStartMs - buildStartMs)
+         << ",\"scanMs\":" << (diffStartMs - scanStartMs)
+         << ",\"diffMs\":" << (downloadStartMs - diffStartMs)
+         << ",\"downloadMs\":" << (downloadEndMs - downloadStartMs)
+         << ",\"recordMs\":" << (elapsedMs() - downloadEndMs)
+         << ",\"prefetchThreads\":" << (apis.prefetch_store ? prefetch_threads : 0)
+         << ",\"prefetchBudgetMiB\":" << (prefetch_budget >> 20)
+         << ",\"prefetched\":" << prefetch.prefetched
+         << ",\"prefetchHits\":" << prefetch.hits
+         << ",\"prefetchWaits\":" << prefetch.waits
+         << ",\"prefetchDirect\":" << prefetch.direct
+         << ",\"prefetchUnused\":" << prefetch.unused
+         << ",\"prefetchPeakMiB\":" << (prefetch.peak_bytes >> 20)
+         << ",\"ms\":" << elapsedMs() << "}";
   strncpy(handle->result, result.str().c_str(), sizeof(handle->result) - 1);
   handle->result[sizeof(handle->result) - 1] = '\0';
   SetHandleStep(handle, "Completed");

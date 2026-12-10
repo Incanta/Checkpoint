@@ -35,9 +35,13 @@ import {
   GetLogLevel,
   pollHandle,
   pollReadFileHandle,
+  pullAsync,
+  pullSelectionAsync,
   readFileFromVersionAsync,
   submitAsync,
   type Modification,
+  type PullAsyncOptions,
+  type PullSelectionAsyncOptions,
   type SubmitAsyncOptions,
 } from "@checkpointvcs/longtail-addon";
 
@@ -277,6 +281,82 @@ export async function nativeSubmit(
         ? (result.changelistNumber as number)
         : null;
     return { error: status.error, step: status.currentStep, changelistNumber };
+  } finally {
+    freeHandle(handle);
+  }
+}
+
+export interface PullOutcome {
+  /** 0 on success, otherwise the errno-style code the addon reported. */
+  error: number;
+  /** The addon's last step, which carries the error text on failure. */
+  step: string;
+  /** The handle's result JSON, when the pass produced one. */
+  result: Record<string, unknown> | null;
+}
+
+/**
+ * Calls the addon's pull directly into `root`: the selection pull when
+ * `selection` is given (each path from its own source), otherwise the
+ * whole-index pull of `versionIndex`.
+ */
+export async function nativePull(
+  ctx: IntegrationContext,
+  root: string,
+  target:
+    | {
+        selection: {
+          sources: string[];
+          paths: string[];
+          pathSources: number[];
+        };
+      }
+    | { versionIndex: string },
+  /** Applied last, e.g. to route storage traffic through a fault proxy. */
+  overrides: Partial<PullSelectionAsyncOptions & PullAsyncOptions> = {},
+): Promise<PullOutcome> {
+  const rawToken = await ctx.client.storage.getToken.query({
+    clientProtocol: STORAGE_PROTOCOL,
+    repoId: ctx.repoId,
+    write: false,
+  });
+  if (!rawToken?.expiration) {
+    throw new Error("Could not get a read storage token");
+  }
+  const token = await resolveStorageEndpoints(rawToken);
+  const common = {
+    enableMmapIndexing: false,
+    enableMmapBlockStore: false,
+    localRootPath: root,
+    remoteBasePath: `/${ctx.orgId}/${ctx.repoId}`,
+    ...toStorageOptions(token),
+    logLevel: GetLogLevel("off"),
+  };
+
+  const handle =
+    "selection" in target
+      ? pullSelectionAsync({
+          ...common,
+          sources: target.selection.sources,
+          selectionPaths: target.selection.paths,
+          selectionSources: target.selection.pathSources,
+          ...overrides,
+        })
+      : pullAsync({
+          ...common,
+          versionIndex: target.versionIndex,
+          ...overrides,
+        });
+  if (!handle) {
+    throw new Error("The pull returned no handle");
+  }
+  try {
+    const { status, result } = await pollHandle(handle, { intervalMs: 50 });
+    return {
+      error: status.error,
+      step: status.currentStep,
+      result: result && typeof result === "object" ? result : null,
+    };
   } finally {
     freeHandle(handle);
   }

@@ -25,6 +25,12 @@ struct GatewayStorageAPI_OpenFile {
   char* m_Path;
   std::string m_WriteBuffer;
   int m_IsWriteMode;
+  // A file opened for reading is fetched whole by the first GetSize or Read,
+  // and later calls are served from here. Longtail reads a file by asking for
+  // its size and then reading it, so this makes that one GET instead of a
+  // HEAD and a GET.
+  std::string m_ReadBody;
+  bool m_HasReadBody = false;
 };
 
 struct CurlResponse {
@@ -55,6 +61,29 @@ static size_t GatewayWriteCallback(void* contents, size_t size, size_t nmemb, vo
   size_t realsize = size * nmemb;
   std::string* str = static_cast<std::string*>(userp);
   str->append(static_cast<char*>(contents), realsize);
+  return realsize;
+}
+
+// Collects a GET body, sized from Content-Length on the first write so a
+// multi-megabyte block is not grown by repeated reallocation.
+struct GatewayGetBody {
+  CURL* curl;
+  std::string* body;
+  bool reserved;
+};
+
+static size_t GatewayGetWriteCallback(void* contents, size_t size, size_t nmemb, void* userp) {
+  size_t realsize = size * nmemb;
+  GatewayGetBody* sink = static_cast<GatewayGetBody*>(userp);
+  if (!sink->reserved) {
+    sink->reserved = true;
+    curl_off_t length = -1;
+    if (curl_easy_getinfo(sink->curl, CURLINFO_CONTENT_LENGTH_DOWNLOAD_T, &length) == CURLE_OK &&
+        length > 0 && length < ((curl_off_t)1 << 32)) {
+      sink->body->reserve((size_t)length);
+    }
+  }
+  sink->body->append(static_cast<char*>(contents), realsize);
   return realsize;
 }
 
@@ -177,10 +206,11 @@ static CurlResponse GatewayHttpGet(const std::string& url, const std::string& jw
   }
 
   struct curl_slist* headers = GatewayAuthHeaders(jwt, nullptr);
+  GatewayGetBody sink{curl, &response.body, false};
   curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
   curl_easy_setopt(curl, CURLOPT_HTTPHEADER, headers);
-  curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, GatewayWriteCallback);
-  curl_easy_setopt(curl, CURLOPT_WRITEDATA, &response.body);
+  curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, GatewayGetWriteCallback);
+  curl_easy_setopt(curl, CURLOPT_WRITEDATA, &sink);
   curl_easy_setopt(curl, CURLOPT_TIMEOUT, 300L);
   curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 10L);
   curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
@@ -308,6 +338,23 @@ static int GatewayStorageAPI_OpenReadFile(
   return 0;
 }
 
+// Fetches a read-mode file's whole body on first use (see m_ReadBody).
+static int GatewayFetchReadBody(GatewayStorageAPI* api, GatewayStorageAPI_OpenFile* open_file) {
+  if (open_file->m_HasReadBody) return 0;
+  int err = Gateway_RefreshTokenIfNeeded(api);
+  if (err) return err;
+
+  std::string url = GatewayBuildUrl(api->m_GatewayUrl, open_file->m_Path);
+  CurlResponse r = GatewayHttpGet(url, api->m_JWT);
+  if (r.status_code >= 200 && r.status_code < 300) {
+    open_file->m_ReadBody = std::move(r.body);
+    open_file->m_HasReadBody = true;
+    return 0;
+  }
+  if (r.status_code == 404) return ENOENT;
+  return EIO;
+}
+
 static int GatewayStorageAPI_GetSize(
     struct Longtail_StorageAPI* storage_api,
     Longtail_StorageAPI_HOpenFile f,
@@ -318,25 +365,11 @@ static int GatewayStorageAPI_GetSize(
   LONGTAIL_VALIDATE_INPUT(ctx, out_size != 0, return EINVAL);
 
   struct GatewayStorageAPI* api = (struct GatewayStorageAPI*)storage_api;
-  {
-    int err = Gateway_RefreshTokenIfNeeded(api);
-    if (err) return err;
-  }
   GatewayStorageAPI_OpenFile* open_file = (struct GatewayStorageAPI_OpenFile*)f;
-
-  std::string url = GatewayBuildUrl(api->m_GatewayUrl, open_file->m_Path);
-  CurlResponse r = GatewayHttpHead(url, api->m_JWT);
-
-  if (r.status_code >= 200 && r.status_code < 300) {
-    auto it = r.headers.find("content-length");
-    if (it != r.headers.end()) {
-      *out_size = std::stoull(it->second);
-      return 0;
-    }
-    return ENOENT;
-  }
-  if (r.status_code == 404) return ENOENT;
-  return EIO;
+  int err = GatewayFetchReadBody(api, open_file);
+  if (err) return err;
+  *out_size = open_file->m_ReadBody.size();
+  return 0;
 }
 
 static int GatewayStorageAPI_Read(
@@ -351,24 +384,16 @@ static int GatewayStorageAPI_Read(
   LONGTAIL_VALIDATE_INPUT(ctx, output != 0, return EINVAL);
 
   struct GatewayStorageAPI* api = (struct GatewayStorageAPI*)storage_api;
-  {
-    int err = Gateway_RefreshTokenIfNeeded(api);
-    if (err) return err;
-  }
   GatewayStorageAPI_OpenFile* open_file = (struct GatewayStorageAPI_OpenFile*)f;
+  int err = GatewayFetchReadBody(api, open_file);
+  if (err) return err;
 
-  std::string url = GatewayBuildUrl(api->m_GatewayUrl, open_file->m_Path);
-  CurlResponse r = GatewayHttpGet(url, api->m_JWT);
-
-  if (r.status_code >= 200 && r.status_code < 300) {
-    if (offset > r.body.length()) return EIO;
-    uint64_t adjustedLength = r.body.length() - offset;
-    if (length < adjustedLength) adjustedLength = length;
-    memcpy(output, r.body.c_str() + offset, adjustedLength);
-    return 0;
-  }
-  if (r.status_code == 404) return ENOENT;
-  return EIO;
+  const std::string& body = open_file->m_ReadBody;
+  if (offset > body.length()) return EIO;
+  uint64_t adjustedLength = body.length() - offset;
+  if (length < adjustedLength) adjustedLength = length;
+  memcpy(output, body.data() + offset, adjustedLength);
+  return 0;
 }
 
 static int GatewayStorageAPI_OpenWriteFile(

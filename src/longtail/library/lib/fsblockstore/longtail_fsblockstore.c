@@ -970,22 +970,15 @@ static int FSBlockStore_GetStoredBlock(
     struct FSBlockStoreAPI* fsblockstore_api = (struct FSBlockStoreAPI*)block_store_api;
     Longtail_AtomicAdd64(&fsblockstore_api->m_StatU64[Longtail_BlockStoreAPI_StatU64_GetStoredBlock_Count], 1);
 
+    // A block this store has not seen is read without asking first whether it
+    // exists: a missing one fails the read with ENOENT just the same, and on
+    // object storage the check is a request of its own. It is recorded as
+    // present once the read succeeds. Nothing slow happens under the lock, so
+    // reads of different blocks run in parallel.
     Longtail_LockSpinLock(fsblockstore_api->m_Lock);
     intptr_t block_ptr = hmgeti(fsblockstore_api->m_BlockState, block_hash);
-    if (block_ptr == -1)
-    {
-        char* block_path = GetBlockPath(fsblockstore_api->m_StorageAPI, fsblockstore_api->m_StorePath, fsblockstore_api->m_BlockExtension, block_hash);
-        if (!fsblockstore_api->m_StorageAPI->IsFile(fsblockstore_api->m_StorageAPI, block_path))
-        {
-            Longtail_Free((void*)block_path);
-            Longtail_UnlockSpinLock(fsblockstore_api->m_Lock);
-            return ENOENT;
-        }
-        Longtail_Free((void*)block_path);
-        hmput(fsblockstore_api->m_BlockState, block_hash, 1);
-        block_ptr = hmgeti(fsblockstore_api->m_BlockState, block_hash);
-    }
-    uint32_t state = fsblockstore_api->m_BlockState[block_ptr].value;
+    const int block_known = block_ptr != -1;
+    uint32_t state = block_known ? fsblockstore_api->m_BlockState[block_ptr].value : 1;
     Longtail_UnlockSpinLock(fsblockstore_api->m_Lock);
     while (state == 0)
     {
@@ -1081,6 +1074,16 @@ static int FSBlockStore_GetStoredBlock(
     Longtail_AtomicAdd64(&fsblockstore_api->m_StatU64[Longtail_BlockStoreAPI_StatU64_GetStoredBlock_Byte_Count], Longtail_GetBlockIndexDataSize(*stored_block->m_BlockIndex->m_ChunkCount) + stored_block->m_BlockChunksDataSize);
 
     Longtail_Free(block_path);
+
+    if (!block_known)
+    {
+        Longtail_LockSpinLock(fsblockstore_api->m_Lock);
+        if (hmgeti(fsblockstore_api->m_BlockState, block_hash) == -1)
+        {
+            hmput(fsblockstore_api->m_BlockState, block_hash, 1);
+        }
+        Longtail_UnlockSpinLock(fsblockstore_api->m_Lock);
+    }
 
     async_complete_api->OnComplete(async_complete_api, stored_block, 0);
     return 0;

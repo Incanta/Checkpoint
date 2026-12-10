@@ -2,7 +2,9 @@
 #include <shareblockstore/longtail_shareblockstore.h>
 #include <cacheblockstore/longtail_cacheblockstore.h>
 
+#include "../util/env.h"
 #include "../util/existing-content.h"
+#include "../util/prefetch-block-store.h"
 #include "../util/version-index-io.h"
 #include "../util/path-filter.h"
 #include "../util/asset-path.h"
@@ -173,6 +175,21 @@ int PullSync(
     block_source_api = cache_block_store_api;
   }
 
+  // Reads blocks ahead of Longtail_ChangeVersion (see prefetch-block-store.h).
+  // Above the cache, so a block the cache holds is read from disk rather than
+  // downloaded. CHECKPOINT_PULL_PREFETCH_MIB of 0 turns it off; without it,
+  // blocks are fetched as they are asked for.
+  struct Longtail_BlockStoreAPI* prefetch_block_store_api = 0;
+  {
+    const uint64_t prefetch_budget =
+        (uint64_t)CheckpointEnvUint32("CHECKPOINT_PULL_PREFETCH_MIB", 512, 0, 1u << 16) << 20;
+    const uint32_t prefetch_threads = CheckpointEnvUint32("CHECKPOINT_PULL_PREFETCH_THREADS", 8, 1, 64);
+    if (prefetch_budget > 0) {
+      prefetch_block_store_api = CreatePrefetchBlockStoreAPI(block_source_api, prefetch_budget, prefetch_threads);
+      if (prefetch_block_store_api) block_source_api = prefetch_block_store_api;
+    }
+  }
+
   struct Longtail_BlockStoreAPI* compress_block_store_api = Longtail_CreateCompressBlockStoreAPI(
       block_source_api,
       compression_registry);
@@ -197,6 +214,7 @@ int PullSync(
     SAFE_DISPOSE_API(store_block_store_api);
     SAFE_DISPOSE_API(lru_block_store_api);
     SAFE_DISPOSE_API(compress_block_store_api);
+    SAFE_DISPOSE_API(prefetch_block_store_api);
     SAFE_DISPOSE_API(cache_block_store_api);
     SAFE_DISPOSE_API(local_cache_store_api);
     SAFE_DISPOSE_API(cache_storage_api);
@@ -220,6 +238,7 @@ int PullSync(
     SAFE_DISPOSE_API(store_block_store_api);
     SAFE_DISPOSE_API(lru_block_store_api);
     SAFE_DISPOSE_API(compress_block_store_api);
+    SAFE_DISPOSE_API(prefetch_block_store_api);
     SAFE_DISPOSE_API(cache_block_store_api);
     SAFE_DISPOSE_API(local_cache_store_api);
     SAFE_DISPOSE_API(cache_storage_api);
@@ -241,6 +260,7 @@ int PullSync(
     SAFE_DISPOSE_API(store_block_store_api);
     SAFE_DISPOSE_API(lru_block_store_api);
     SAFE_DISPOSE_API(compress_block_store_api);
+    SAFE_DISPOSE_API(prefetch_block_store_api);
     SAFE_DISPOSE_API(cache_block_store_api);
     SAFE_DISPOSE_API(local_cache_store_api);
     SAFE_DISPOSE_API(cache_storage_api);
@@ -276,6 +296,7 @@ int PullSync(
     SAFE_DISPOSE_API(store_block_store_api);
     SAFE_DISPOSE_API(lru_block_store_api);
     SAFE_DISPOSE_API(compress_block_store_api);
+    SAFE_DISPOSE_API(prefetch_block_store_api);
     SAFE_DISPOSE_API(cache_block_store_api);
     SAFE_DISPOSE_API(local_cache_store_api);
     SAFE_DISPOSE_API(cache_storage_api);
@@ -325,6 +346,7 @@ int PullSync(
     SAFE_DISPOSE_API(store_block_store_api);
     SAFE_DISPOSE_API(lru_block_store_api);
     SAFE_DISPOSE_API(compress_block_store_api);
+    SAFE_DISPOSE_API(prefetch_block_store_api);
     SAFE_DISPOSE_API(cache_block_store_api);
     SAFE_DISPOSE_API(local_cache_store_api);
     SAFE_DISPOSE_API(cache_storage_api);
@@ -355,6 +377,7 @@ int PullSync(
     SAFE_DISPOSE_API(store_block_store_api);
     SAFE_DISPOSE_API(lru_block_store_api);
     SAFE_DISPOSE_API(compress_block_store_api);
+    SAFE_DISPOSE_API(prefetch_block_store_api);
     SAFE_DISPOSE_API(cache_block_store_api);
     SAFE_DISPOSE_API(local_cache_store_api);
     SAFE_DISPOSE_API(cache_storage_api);
@@ -392,6 +415,7 @@ int PullSync(
     SAFE_DISPOSE_API(store_block_store_api);
     SAFE_DISPOSE_API(lru_block_store_api);
     SAFE_DISPOSE_API(compress_block_store_api);
+    SAFE_DISPOSE_API(prefetch_block_store_api);
     SAFE_DISPOSE_API(cache_block_store_api);
     SAFE_DISPOSE_API(local_cache_store_api);
     SAFE_DISPOSE_API(cache_storage_api);
@@ -423,6 +447,7 @@ int PullSync(
     SAFE_DISPOSE_API(store_block_store_api);
     SAFE_DISPOSE_API(lru_block_store_api);
     SAFE_DISPOSE_API(compress_block_store_api);
+    SAFE_DISPOSE_API(prefetch_block_store_api);
     SAFE_DISPOSE_API(cache_block_store_api);
     SAFE_DISPOSE_API(local_cache_store_api);
     SAFE_DISPOSE_API(cache_storage_api);
@@ -479,6 +504,7 @@ int PullSync(
     SAFE_DISPOSE_API(store_block_store_api);
     SAFE_DISPOSE_API(lru_block_store_api);
     SAFE_DISPOSE_API(compress_block_store_api);
+    SAFE_DISPOSE_API(prefetch_block_store_api);
     SAFE_DISPOSE_API(cache_block_store_api);
     SAFE_DISPOSE_API(local_cache_store_api);
     SAFE_DISPOSE_API(cache_storage_api);
@@ -526,6 +552,7 @@ int PullSync(
     SAFE_DISPOSE_API(store_block_store_api);
     SAFE_DISPOSE_API(lru_block_store_api);
     SAFE_DISPOSE_API(compress_block_store_api);
+    SAFE_DISPOSE_API(prefetch_block_store_api);
     SAFE_DISPOSE_API(cache_block_store_api);
     SAFE_DISPOSE_API(local_cache_store_api);
     SAFE_DISPOSE_API(cache_storage_api);
@@ -553,6 +580,7 @@ int PullSync(
   SAFE_DISPOSE_API(store_block_store_api);
   SAFE_DISPOSE_API(lru_block_store_api);
   SAFE_DISPOSE_API(compress_block_store_api);
+  SAFE_DISPOSE_API(prefetch_block_store_api);
   // SAFE_DISPOSE_API(store_block_cachestore_api);
   // SAFE_DISPOSE_API(store_block_localstore_api);
   SAFE_DISPOSE_API(cache_block_store_api);

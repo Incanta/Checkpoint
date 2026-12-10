@@ -221,8 +221,15 @@ export interface PullAsyncOptions extends StorageOptions {
  * index, in one pass, finding blocks through each source's block map. Only
  * the selected paths are scanned and written; deletions are the caller's.
  * The handle result is `{ assets, written, sources, blockMaps, indexBytes,
- * fetchMs, ms }`. Fails with ENOTSUP (95 on Linux, 129 on Windows) when the
- * sources were hashed or chunked differently; apply them one by one then.
+ * fetchMs, ms }`, and when files were written also `blocks`, the time of each
+ * phase (`buildMs`, `scanMs`, `diffMs`, `downloadMs`, `recordMs`), and the
+ * download read-ahead's settings and counters (`prefetchThreads`,
+ * `prefetchBudgetMiB`, `prefetched`, `prefetchHits`, `prefetchWaits`,
+ * `prefetchDirect`, `prefetchUnused`, `prefetchPeakMiB`). The read-ahead is
+ * set by CHECKPOINT_PULL_PREFETCH_MIB (default 512, 0 turns it off) and
+ * CHECKPOINT_PULL_PREFETCH_THREADS (default 8). Fails with ENOTSUP (95 on
+ * Linux, 129 on Windows) when the sources were hashed or chunked differently;
+ * apply them one by one then.
  */
 export interface PullSelectionAsyncOptions extends StorageOptions {
   /** Version index file names; selections refer to them by position. */
