@@ -1,21 +1,31 @@
+// env.h brings in windows.h, whose min and max macros would break std::min and
+// std::max below.
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include "env.h"
 #include "prefetch-block-store.h"
 
+#include <filestorage/longtail_filestorage.h>
+
 #include <errno.h>
+#include <stdio.h>
 
 #include <algorithm>
 #include <atomic>
 #include <condition_variable>
+#include <deque>
 #include <limits>
 #include <map>
 #include <mutex>
 #include <new>
+#include <string>
 #include <thread>
 #include <unordered_map>
 #include <vector>
 
 namespace {
 
-constexpr uint32_t kNoPosition = std::numeric_limits<uint32_t>::max();
 constexpr uint64_t kNever = std::numeric_limits<uint64_t>::max();
 // How far past the start of a run, in plan positions, the read-ahead looks.
 constexpr uint32_t kMaxDepth = 4096;
@@ -69,7 +79,10 @@ struct Longtail_StoredBlock* NewRef(SharedBlock* shared) {
   return &ref->m_Block;
 }
 
-enum class State { Idle, InFlight, Held };
+// Idle: not in memory (on disk if `on_disk`). InFlight: being downloaded or
+// read back from disk. Held: in memory, within the budget. Spilling: in memory
+// and queued to be written to disk, outside the budget.
+enum class State { Idle, InFlight, Held, Spilling };
 
 struct Entry {
   State state = State::Idle;
@@ -79,6 +92,8 @@ struct Entry {
   bool failed = false;
   // Downloaded by the read-ahead and not asked for since.
   bool untaken = false;
+  // A copy is in the spill directory.
+  bool on_disk = false;
   uint32_t downloads = 0;
   // Requests waiting for its download in progress.
   uint32_t waiters = 0;
@@ -105,18 +120,32 @@ struct PrefetchBlockStore {
   std::condition_variable m_WorkCv;
   // Requests wait here for a download in progress.
   std::condition_variable m_ReadyCv;
+  // The spill writer waits here for blocks to write.
+  std::condition_variable m_SpillCv;
   std::vector<uint64_t> m_Plan;
   std::vector<uint8_t> m_Served;
   std::map<uint32_t, Run> m_Runs;
   std::unordered_map<uint64_t, Entry> m_Entries;
   std::vector<uint64_t> m_Held;
   uint64_t m_HeldBytes = 0;
+  uint64_t m_SpillingBytes = 0;
+  uint64_t m_DiskBytes = 0;
   uint32_t m_InFlight = 0;
   uint64_t m_DownloadedBytes = 0;
   uint64_t m_DownloadedCount = 0;
   bool m_Stop = false;
   std::vector<std::thread> m_Threads;
   PrefetchBlockStoreStats m_Stats{};
+
+  // Spilling. Off when m_SpillDir is empty, and from the first write that
+  // fails. Only the spill writer creates the directory.
+  struct Longtail_StorageAPI* m_SpillStorage = nullptr;
+  std::string m_SpillParent;
+  std::string m_SpillDir;
+  bool m_SpillDirReady = false;
+  bool m_SpillBroken = false;
+  std::deque<uint64_t> m_SpillQueue;
+  std::thread m_SpillThread;
 };
 
 // Waits for one block from the inner store, whether it answers on this
@@ -154,7 +183,109 @@ uint64_t BlockBytes(const struct Longtail_StoredBlock* block) {
   return block ? (uint64_t)block->m_BlockChunksDataSize : 0;
 }
 
+// ── Spill files ───────────────────────────────────────────────────────
+// A spilled block is its serialized form (block index, then chunk data), the
+// same layout Longtail_WriteStoredBlockToBuffer produces. These run without
+// m_Mutex held.
+
+std::string SpillPath(PrefetchBlockStore* s, uint64_t hash) {
+  char name[32];
+  snprintf(name, sizeof(name), "%016llx.blk", (unsigned long long)hash);
+  char* path = Longtail_Storage_ConcatPath(s->m_SpillStorage, s->m_SpillDir.c_str(), name);
+  if (!path) return std::string();
+  std::string out(path);
+  Longtail_Free(path);
+  return out;
+}
+
+// Creates one directory whose parent exists. A file in its place is an error:
+// Longtail's CreateDir on Windows retries forever when a parent is a file, so
+// the levels are made one at a time from the top.
+int CreateDirIfMissing(struct Longtail_StorageAPI* storage, const std::string& path) {
+  if (Longtail_Storage_IsDir(storage, path.c_str())) return 0;
+  if (Longtail_Storage_IsFile(storage, path.c_str())) return ENOTDIR;
+  int err = Longtail_Storage_CreateDir(storage, path.c_str());
+  if (err) return err;
+  return Longtail_Storage_IsDir(storage, path.c_str()) ? 0 : ENOENT;
+}
+
+int WriteSpill(PrefetchBlockStore* s, uint64_t hash, const struct Longtail_StoredBlock* block) {
+  if (!s->m_SpillDirReady) {
+    // The workspace's state directory, then the spill root, then this store's
+    // own directory.
+    const size_t cut = s->m_SpillParent.find_last_of("/\\");
+    int err = cut == std::string::npos ? 0 : CreateDirIfMissing(s->m_SpillStorage, s->m_SpillParent.substr(0, cut));
+    if (!err) err = CreateDirIfMissing(s->m_SpillStorage, s->m_SpillParent);
+    if (!err) err = CreateDirIfMissing(s->m_SpillStorage, s->m_SpillDir);
+    if (err) return err;
+    s->m_SpillDirReady = true;
+  }
+  const std::string path = SpillPath(s, hash);
+  if (path.empty()) return ENOMEM;
+  const uint32_t chunk_count = *block->m_BlockIndex->m_ChunkCount;
+  const uint64_t index_size = Longtail_GetBlockIndexDataSize(chunk_count);
+  const uint64_t data_size = block->m_BlockChunksDataSize;
+  Longtail_StorageAPI_HOpenFile f = 0;
+  int err = Longtail_Storage_OpenWriteFile(s->m_SpillStorage, path.c_str(), index_size + data_size, &f);
+  if (err) return err;
+  err = Longtail_Storage_Write(s->m_SpillStorage, f, 0, index_size, block->m_BlockIndex->m_BlockHash);
+  if (!err && data_size > 0) {
+    err = Longtail_Storage_Write(s->m_SpillStorage, f, index_size, data_size, block->m_BlockData);
+  }
+  Longtail_Storage_CloseFile(s->m_SpillStorage, f);
+  if (err) Longtail_Storage_RemoveFile(s->m_SpillStorage, path.c_str());
+  return err;
+}
+
+int DisposeSpillBlock(struct Longtail_StoredBlock* block) {
+  Longtail_Free(block);
+  return 0;
+}
+
+int ReadSpill(PrefetchBlockStore* s, uint64_t hash, struct Longtail_StoredBlock** out_block) {
+  const std::string path = SpillPath(s, hash);
+  if (path.empty()) return ENOMEM;
+  Longtail_StorageAPI_HOpenFile f = 0;
+  int err = Longtail_Storage_OpenReadFile(s->m_SpillStorage, path.c_str(), &f);
+  if (err) return err;
+  uint64_t size = 0;
+  err = Longtail_Storage_GetSize(s->m_SpillStorage, f, &size);
+  struct Longtail_StoredBlock* block = nullptr;
+  if (!err) {
+    // One allocation, as Longtail_ReadStoredBlockFromBuffer makes, read into
+    // directly.
+    const size_t mem_size = Longtail_GetStoredBlockSize((size_t)size);
+    block = (struct Longtail_StoredBlock*)Longtail_Alloc("PrefetchBlockStore", mem_size);
+    if (!block) err = ENOMEM;
+    if (!err) {
+      void* data = &((uint8_t*)block)[mem_size - size];
+      err = Longtail_Storage_Read(s->m_SpillStorage, f, 0, size, data);
+      if (!err) err = Longtail_InitStoredBlockFromData(block, data, (size_t)size);
+    }
+  }
+  Longtail_Storage_CloseFile(s->m_SpillStorage, f);
+  if (err) {
+    if (block) Longtail_Free(block);
+    return err;
+  }
+  block->Dispose = DisposeSpillBlock;
+  *out_block = block;
+  return 0;
+}
+
 // Everything below runs with m_Mutex held.
+
+bool SpillOn(PrefetchBlockStore* s) {
+  return !s->m_SpillDir.empty() && !s->m_SpillBroken;
+}
+
+void DropSpillFile(PrefetchBlockStore* s, Entry& e, uint64_t hash) {
+  if (!e.on_disk) return;
+  e.on_disk = false;
+  s->m_DiskBytes -= e.bytes;
+  const std::string path = SpillPath(s, hash);
+  if (!path.empty()) Longtail_Storage_RemoveFile(s->m_SpillStorage, path.c_str());
+}
 
 // The run that holds an unserved position.
 std::map<uint32_t, Run>::iterator RunOf(PrefetchBlockStore* s, uint32_t pos) {
@@ -215,13 +346,26 @@ void TakeRead(PrefetchBlockStore* s, Entry& e) {
   Serve(s, pos);
 }
 
+// Runs that had looked past one of the entry's reads look at it again, now
+// that it needs loading.
+void ResetAhead(PrefetchBlockStore* s, const Entry& e) {
+  for (uint32_t r : e.reads) {
+    auto run = RunOf(s, r);
+    if (run != s->m_Runs.end() && run->second.ahead > r) run->second.ahead = r;
+  }
+}
+
+void NotePeak(PrefetchBlockStore* s) {
+  s->m_Stats.peak_bytes = std::max(s->m_Stats.peak_bytes, s->m_HeldBytes + s->m_SpillingBytes);
+}
+
 void Hold(PrefetchBlockStore* s, Entry& e, uint64_t hash, SharedBlock* shared) {
   e.shared = shared;
   e.bytes = BlockBytes(shared->block);
   e.state = State::Held;
   s->m_HeldBytes += e.bytes;
   s->m_Held.push_back(hash);
-  s->m_Stats.peak_bytes = std::max(s->m_Stats.peak_bytes, s->m_HeldBytes);
+  NotePeak(s);
 }
 
 // Stops holding the entry's block and returns the store's share of it.
@@ -239,15 +383,36 @@ SharedBlock* Unhold(PrefetchBlockStore* s, Entry& e, uint64_t hash) {
   return shared;
 }
 
+// Queues a block in memory to be written to the spill directory; it stays
+// readable from memory until it is written.
+void QueueSpill(PrefetchBlockStore* s, Entry& e, uint64_t hash, SharedBlock* shared) {
+  e.shared = shared;
+  e.bytes = BlockBytes(shared->block);
+  e.state = State::Spilling;
+  s->m_SpillingBytes += e.bytes;
+  s->m_SpillQueue.push_back(hash);
+  NotePeak(s);
+  s->m_SpillCv.notify_one();
+}
+
+// Takes a held block out of memory. One with a planned read left is spilled
+// to disk, unless a copy is there already or spilling is off.
 void Evict(PrefetchBlockStore* s, Entry& e, uint64_t hash) {
   if (e.untaken) s->m_Stats.unused++;
-  if (!e.reads.empty()) s->m_Stats.evicted++;
-  ReleaseShared(Unhold(s, e, hash));
-  // A run that had looked past one of its reads needs it downloaded again.
-  for (uint32_t r : e.reads) {
-    auto run = RunOf(s, r);
-    if (run != s->m_Runs.end() && run->second.ahead > r) run->second.ahead = r;
+  SharedBlock* shared = Unhold(s, e, hash);
+  if (e.reads.empty()) {
+    ReleaseShared(shared);
+    DropSpillFile(s, e, hash);
+    return;
   }
+  s->m_Stats.evicted++;
+  // Blocks waiting to be written stay within the budget too.
+  if (!e.on_disk && SpillOn(s) && s->m_SpillingBytes + e.bytes <= s->m_Budget) {
+    QueueSpill(s, e, hash, shared);
+    return;
+  }
+  ReleaseShared(shared);
+  ResetAhead(s, e);
 }
 
 // The held block whose next read is furthest from the start of its run.
@@ -264,7 +429,7 @@ bool FurthestHeld(PrefetchBlockStore* s, uint64_t* out_hash, uint64_t* out_dista
   return found;
 }
 
-// Makes room for `bytes` more by freeing held blocks needed later than
+// Makes room for `bytes` more by taking out held blocks needed later than
 // `distance`; true when they fit.
 bool MakeRoom(PrefetchBlockStore* s, uint64_t bytes, uint64_t distance) {
   while (s->m_HeldBytes + bytes > s->m_Budget) {
@@ -276,15 +441,15 @@ bool MakeRoom(PrefetchBlockStore* s, uint64_t bytes, uint64_t distance) {
   return true;
 }
 
-bool NeedsDownload(PrefetchBlockStore* s, uint32_t pos) {
+bool NeedsLoad(PrefetchBlockStore* s, uint32_t pos) {
   Entry& e = s->m_Entries.find(s->m_Plan[pos])->second;
-  if (e.state != State::Idle || e.failed) return false;
+  if (e.state != State::Idle || (e.failed && !e.on_disk)) return false;
   return std::binary_search(e.reads.begin(), e.reads.end(), pos);
 }
 
-// The next download: the first block not yet held in the run that has the
-// least downloaded ahead of its start, so every stream gets blocks in turn.
-bool PickDownload(PrefetchBlockStore* s, uint64_t* out_hash, Entry** out_entry) {
+// The next block to load: the first one not in memory in the run that has the
+// least loaded ahead of its start, so every stream gets blocks in turn.
+bool PickLoad(PrefetchBlockStore* s, uint64_t* out_hash, Entry** out_entry) {
   const uint32_t plan_size = (uint32_t)s->m_Plan.size();
   for (;;) {
     std::map<uint32_t, Run>::iterator pick = s->m_Runs.end();
@@ -292,7 +457,7 @@ bool PickDownload(PrefetchBlockStore* s, uint64_t* out_hash, Entry** out_entry) 
       const uint32_t start = it->first;
       uint32_t& ahead = it->second.ahead;
       ahead = std::max(ahead, start);
-      while (ahead < plan_size && !s->m_Served[ahead] && ahead - start < kMaxDepth && !NeedsDownload(s, ahead)) {
+      while (ahead < plan_size && !s->m_Served[ahead] && ahead - start < kMaxDepth && !NeedsLoad(s, ahead)) {
         ahead++;
       }
       if (ahead >= plan_size || s->m_Served[ahead] || ahead - start >= kMaxDepth) continue;
@@ -302,14 +467,17 @@ bool PickDownload(PrefetchBlockStore* s, uint64_t* out_hash, Entry** out_entry) 
 
     const uint64_t depth = pick->second.ahead - pick->first;
     const uint64_t average = s->m_DownloadedCount ? s->m_DownloadedBytes / s->m_DownloadedCount : 0;
-    if (s->m_HeldBytes + average * s->m_InFlight >= s->m_Budget) {
-      // Room only by dropping a block needed later than this one.
+    const uint64_t incoming = average * s->m_InFlight;
+    if (s->m_HeldBytes + incoming >= s->m_Budget) {
+      // Room only by taking out a block needed later than this one.
       uint64_t victim = 0;
       uint64_t victim_distance = 0;
       if (!FurthestHeld(s, &victim, &victim_distance) || victim_distance <= depth) return false;
       Evict(s, s->m_Entries.find(victim)->second, victim);
       continue;
     }
+    // Blocks being spilled still take memory until they are written.
+    if (s->m_HeldBytes + s->m_SpillingBytes + incoming >= s->m_Budget) return false;
 
     const uint64_t hash = s->m_Plan[pick->second.ahead];
     pick->second.ahead++;
@@ -319,11 +487,12 @@ bool PickDownload(PrefetchBlockStore* s, uint64_t* out_hash, Entry** out_entry) 
   }
 }
 
-// Hands a held block to a request, and lets it go after its last planned read
-// once no other request waits for it.
+// Hands a block in memory to a request, and lets go of it after its last
+// planned read once no other request waits for it.
 struct Longtail_StoredBlock* HandOut(PrefetchBlockStore* s, Entry& e, uint64_t hash) {
-  if (!e.reads.empty() || e.waiters > 0) return NewRef(e.shared);
+  if (e.state == State::Spilling || !e.reads.empty() || e.waiters > 0) return NewRef(e.shared);
   SharedBlock* shared = Unhold(s, e, hash);
+  DropSpillFile(s, e, hash);
   if (shared->refs.load(std::memory_order_acquire) == 1) {
     struct Longtail_StoredBlock* block = shared->block;
     shared->block = nullptr;
@@ -335,13 +504,43 @@ struct Longtail_StoredBlock* HandOut(PrefetchBlockStore* s, Entry& e, uint64_t h
   return ref;
 }
 
+// Loads a block from disk if a copy is there, else from the inner store; a
+// disk copy that cannot be read is dropped. Called without m_Mutex held.
+int LoadBlock(PrefetchBlockStore* s, uint64_t hash, bool from_disk, bool* out_from_disk, struct Longtail_StoredBlock** out_block) {
+  if (from_disk) {
+    if (ReadSpill(s, hash, out_block) == 0) {
+      *out_from_disk = true;
+      return 0;
+    }
+    *out_block = nullptr;
+  }
+  *out_from_disk = false;
+  return FetchBlock(s->m_Inner, hash, out_block);
+}
+
+// Records a finished load of `e`'s block.
+void CountLoad(PrefetchBlockStore* s, Entry& e, uint64_t hash, bool tried_disk, bool from_disk, struct Longtail_StoredBlock* block) {
+  if (tried_disk && !from_disk) {
+    // The disk copy is unreadable; it is not used again.
+    DropSpillFile(s, e, hash);
+  }
+  if (from_disk) {
+    s->m_Stats.spill_loads++;
+    return;
+  }
+  e.downloads++;
+  if (e.downloads > 1) s->m_Stats.refetched++;
+  s->m_DownloadedBytes += BlockBytes(block);
+  s->m_DownloadedCount++;
+}
+
 void ReadAheadThread(PrefetchBlockStore* s) {
   std::unique_lock<std::mutex> lock(s->m_Mutex);
   for (;;) {
     if (s->m_Stop) return;
     uint64_t hash = 0;
     Entry* entry = nullptr;
-    if (!PickDownload(s, &hash, &entry)) {
+    if (!PickLoad(s, &hash, &entry)) {
       s->m_WorkCv.wait(lock);
       continue;
     }
@@ -349,10 +548,12 @@ void ReadAheadThread(PrefetchBlockStore* s) {
     // stays valid while the lock is released.
     entry->state = State::InFlight;
     s->m_InFlight++;
+    const bool tried_disk = entry->on_disk;
 
     lock.unlock();
     struct Longtail_StoredBlock* block = nullptr;
-    int err = FetchBlock(s->m_Inner, hash, &block);
+    bool from_disk = false;
+    int err = LoadBlock(s, hash, tried_disk, &from_disk, &block);
     lock.lock();
 
     s->m_InFlight--;
@@ -360,18 +561,17 @@ void ReadAheadThread(PrefetchBlockStore* s) {
     SharedBlock* shared = (err || !block) ? nullptr : NewShared(block);
     if (!shared) {
       if (block && block->Dispose) block->Dispose(block);
+      if (tried_disk) DropSpillFile(s, e, hash);
       e.state = State::Idle;
       e.failed = true;
     } else {
-      e.downloads++;
-      if (e.downloads > 1) s->m_Stats.refetched++;
-      s->m_Stats.prefetched++;
-      s->m_DownloadedBytes += BlockBytes(block);
-      s->m_DownloadedCount++;
+      CountLoad(s, e, hash, tried_disk, from_disk, block);
+      if (!from_disk) s->m_Stats.prefetched++;
       if (e.reads.empty() && e.waiters == 0) {
-        // Every read it was fetched for was served meanwhile.
+        // Every read it was loaded for was served meanwhile.
         s->m_Stats.unused++;
         ReleaseShared(shared);
+        DropSpillFile(s, e, hash);
         e.state = State::Idle;
       } else {
         Hold(s, e, hash, shared);
@@ -383,6 +583,43 @@ void ReadAheadThread(PrefetchBlockStore* s) {
   }
 }
 
+void SpillThread(PrefetchBlockStore* s) {
+  std::unique_lock<std::mutex> lock(s->m_Mutex);
+  for (;;) {
+    s->m_SpillCv.wait(lock, [&] { return s->m_Stop || !s->m_SpillQueue.empty(); });
+    if (s->m_Stop) return;
+    const uint64_t hash = s->m_SpillQueue.front();
+    s->m_SpillQueue.pop_front();
+    Entry& e = s->m_Entries.find(hash)->second;
+    SharedBlock* shared = e.shared;
+    // Not written when its reads are done, or once a write has failed.
+    const bool needed = !e.reads.empty() && !s->m_SpillBroken;
+
+    // Only this thread moves an entry out of Spilling, so the block stays put.
+    lock.unlock();
+    const int err = needed ? WriteSpill(s, hash, shared->block) : ECANCELED;
+    lock.lock();
+
+    e.shared = nullptr;
+    e.state = State::Idle;
+    s->m_SpillingBytes -= e.bytes;
+    if (!err) {
+      e.on_disk = true;
+      s->m_DiskBytes += e.bytes;
+      s->m_Stats.spilled++;
+      s->m_Stats.peak_disk_bytes = std::max(s->m_Stats.peak_disk_bytes, s->m_DiskBytes);
+      if (e.reads.empty() && e.waiters == 0) DropSpillFile(s, e, hash);
+    } else if (err != ECANCELED) {
+      // Disk full or not writable: later blocks are downloaded again instead.
+      s->m_SpillBroken = true;
+      s->m_Stats.spill_failed++;
+    }
+    ReleaseShared(shared);
+    ResetAhead(s, e);
+    s->m_WorkCv.notify_all();
+  }
+}
+
 void Dispose(struct Longtail_API* api) {
   PrefetchBlockStore* store = (PrefetchBlockStore*)api;
   {
@@ -390,10 +627,19 @@ void Dispose(struct Longtail_API* api) {
     store->m_Stop = true;
   }
   store->m_WorkCv.notify_all();
+  store->m_SpillCv.notify_all();
   for (auto& thread : store->m_Threads) thread.join();
+  if (store->m_SpillThread.joinable()) store->m_SpillThread.join();
   for (auto& [hash, entry] : store->m_Entries) {
-    if (entry.state == State::Held && entry.shared) ReleaseShared(entry.shared);
+    if ((entry.state == State::Held || entry.state == State::Spilling) && entry.shared) ReleaseShared(entry.shared);
+    if (entry.on_disk) DropSpillFile(store, entry, hash);
   }
+  if (store->m_SpillDirReady) {
+    Longtail_Storage_RemoveDir(store->m_SpillStorage, store->m_SpillDir.c_str());
+    // Fails while another pull spills there too, which is fine.
+    Longtail_Storage_RemoveDir(store->m_SpillStorage, store->m_SpillParent.c_str());
+  }
+  if (store->m_SpillStorage) store->m_SpillStorage->m_API.Dispose(&store->m_SpillStorage->m_API);
   store->~PrefetchBlockStore();
   Longtail_Free(store);
 }
@@ -427,6 +673,9 @@ int PreflightGet(struct Longtail_BlockStoreAPI* api, uint32_t block_count, const
     while (store->m_Threads.size() < wanted) {
       store->m_Threads.emplace_back(ReadAheadThread, store);
     }
+    if (!store->m_SpillDir.empty() && !store->m_SpillThread.joinable() && block_count > 0) {
+      store->m_SpillThread = std::thread(SpillThread, store);
+    }
   }
   store->m_WorkCv.notify_all();
   return store->m_Inner->PreflightGet(store->m_Inner, (uint32_t)fresh.size(), fresh.empty() ? nullptr : fresh.data(), optional_async_complete_api);
@@ -450,7 +699,7 @@ int GetStoredBlock(struct Longtail_BlockStoreAPI* api, uint64_t block_hash, stru
     store->m_ReadyCv.wait(lock, [&] { return e.state != State::InFlight; });
     e.waiters--;
   }
-  if (e.state == State::Held) {
+  if (e.state == State::Held || e.state == State::Spilling) {
     store->m_Stats.hits++;
     e.untaken = false;
     struct Longtail_StoredBlock* out = HandOut(store, e, block_hash);
@@ -461,16 +710,19 @@ int GetStoredBlock(struct Longtail_BlockStoreAPI* api, uint64_t block_hash, stru
     return 0;
   }
 
-  // Not held: fetch it here; requests for it meanwhile wait for this one.
+  // Not in memory: load it here; requests for it meanwhile wait for this one.
   e.state = State::InFlight;
   store->m_Stats.direct++;
+  const bool tried_disk = e.on_disk;
   lock.unlock();
   store->m_WorkCv.notify_all();
   struct Longtail_StoredBlock* block = nullptr;
-  int err = FetchBlock(store->m_Inner, block_hash, &block);
+  bool from_disk = false;
+  int err = LoadBlock(store, block_hash, tried_disk, &from_disk, &block);
   lock.lock();
 
   if (err || !block) {
+    if (tried_disk) DropSpillFile(store, e, block_hash);
     e.state = State::Idle;
     lock.unlock();
     store->m_ReadyCv.notify_all();
@@ -478,24 +730,35 @@ int GetStoredBlock(struct Longtail_BlockStoreAPI* api, uint64_t block_hash, stru
     return err ? err : EIO;
   }
   e.failed = false;
-  e.downloads++;
-  if (e.downloads > 1) store->m_Stats.refetched++;
+  CountLoad(store, e, block_hash, tried_disk, from_disk, block);
 
   struct Longtail_StoredBlock* out = block;
   e.state = State::Idle;
-  // Keep it for a request waiting for it, which takes it at once; or for a
-  // later read, if the budget has room once blocks needed later are freed.
-  const bool keep = e.waiters > 0 ||
-                    (!e.reads.empty() && MakeRoom(store, BlockBytes(block), Distance(store, e)));
-  if (keep) {
-    SharedBlock* shared = NewShared(block);
-    struct Longtail_StoredBlock* ref = shared ? NewRef(shared) : nullptr;
-    if (ref) {
-      Hold(store, e, block_hash, shared);
-      out = ref;
-    } else if (shared) {
-      shared->block = nullptr;
-      ReleaseShared(shared);
+  if (e.reads.empty() && e.waiters == 0) {
+    DropSpillFile(store, e, block_hash);
+  } else {
+    // Keep it for a request waiting for it, which takes it at once; or for a
+    // later read, if the budget has room once blocks needed later are taken
+    // out. Otherwise a later read finds it on disk, written now if it is not
+    // there yet and the blocks waiting to be written fit in the budget too.
+    const uint64_t bytes = BlockBytes(block);
+    const bool keep = e.waiters > 0 || MakeRoom(store, bytes, Distance(store, e));
+    const bool spill = !keep && !e.on_disk && SpillOn(store) && store->m_SpillingBytes + bytes <= store->m_Budget;
+    if (keep || spill) {
+      SharedBlock* shared = NewShared(block);
+      struct Longtail_StoredBlock* ref = shared ? NewRef(shared) : nullptr;
+      if (ref) {
+        if (keep) {
+          Hold(store, e, block_hash, shared);
+        } else {
+          store->m_Stats.evicted++;
+          QueueSpill(store, e, block_hash, shared);
+        }
+        out = ref;
+      } else if (shared) {
+        shared->block = nullptr;
+        ReleaseShared(shared);
+      }
     }
   }
   lock.unlock();
@@ -530,13 +793,30 @@ int Flush(struct Longtail_BlockStoreAPI* api, struct Longtail_AsyncFlushAPI* asy
 struct Longtail_BlockStoreAPI* CreatePrefetchBlockStoreAPI(
     struct Longtail_BlockStoreAPI* inner,
     uint64_t budget_bytes,
-    uint32_t thread_count) {
+    uint32_t thread_count,
+    const char* optional_spill_root) {
   void* mem = Longtail_Alloc("PrefetchBlockStore", sizeof(PrefetchBlockStore));
   if (!mem) return nullptr;
   PrefetchBlockStore* store = new (mem) PrefetchBlockStore();
   store->m_Inner = inner;
   store->m_Budget = budget_bytes;
   store->m_ThreadCount = thread_count > 0 ? thread_count : 1;
+  if (optional_spill_root && optional_spill_root[0] != '\0') {
+    store->m_SpillStorage = Longtail_CreateFSStorageAPI();
+    if (store->m_SpillStorage) {
+      store->m_SpillParent = optional_spill_root;
+      // Its own directory, so pulls that run at once keep apart.
+      char name[48];
+      snprintf(name, sizeof(name), "%llx-%llx",
+               (unsigned long long)std::hash<std::thread::id>{}(std::this_thread::get_id()),
+               (unsigned long long)(uintptr_t)store);
+      char* dir = Longtail_Storage_ConcatPath(store->m_SpillStorage, optional_spill_root, name);
+      if (dir) {
+        store->m_SpillDir = dir;
+        Longtail_Free(dir);
+      }
+    }
+  }
   return Longtail_MakeBlockStoreAPI(
       &store->m_API,
       Dispose,
@@ -547,6 +827,14 @@ struct Longtail_BlockStoreAPI* CreatePrefetchBlockStoreAPI(
       PruneBlocks,
       GetStats,
       Flush);
+}
+
+std::string PrefetchSpillRoot(const char* local_root) {
+  if (!local_root || local_root[0] == '\0') return std::string();
+  if (CheckpointEnvUint32("CHECKPOINT_PULL_PREFETCH_SPILL", 1, 0, 1) == 0) return std::string();
+  std::string root(local_root);
+  while (root.size() > 1 && (root.back() == '/' || root.back() == '\\')) root.pop_back();
+  return root + "/.checkpoint/pull-spill";
 }
 
 void PrefetchBlockStore_GetStats(struct Longtail_BlockStoreAPI* api, struct PrefetchBlockStoreStats* out_stats) {

@@ -3,6 +3,7 @@
 #include <longtail.h>
 
 #include <cstdint>
+#include <string>
 
 // A block store that downloads blocks ahead of the caller and keeps a block
 // that will be asked for again.
@@ -24,36 +25,58 @@
 //
 // A block that has a later planned read is kept after it is handed over, and
 // requests share it. When the budget is full, the held block whose next read is
-// furthest from any stream is freed first, and only to make room for a block
-// needed sooner. A planned read that every stream has passed (a read the job
-// system served from its own cache, above this store) no longer keeps a block.
+// furthest from any stream is taken out of memory first, and only to make room
+// for a block needed sooner. A planned read that every stream has passed (a
+// read the job system served from its own cache, above this store) no longer
+// keeps a block.
 //
-// A request for a block that is not held is fetched on the caller's thread;
-// one being downloaded is waited for. Blocks outside the plan go straight to
-// the inner store.
+// A block taken out of memory with a planned read left is written to a spill
+// directory, once, and read back from there instead of downloaded again; its
+// file is deleted after its last read. A block read back soon after it was
+// written usually comes from the OS file cache. Blocks waiting to be written
+// are bounded by the budget as well, so memory stays under twice the budget
+// (plus loads in progress). Without a spill directory, after a spill write
+// fails, or while the blocks waiting to be written fill the budget, such a
+// block is downloaded again.
+//
+// A request for a block that is not in memory is loaded on the caller's
+// thread; one being loaded is waited for. Blocks outside the plan go straight
+// to the inner store.
 //
 // The inner store is not owned. Disposing this store stops the read-ahead,
-// waits for downloads in progress, and frees the blocks it holds; blocks
-// handed out stay valid until their holders dispose them.
+// waits for loads in progress, frees the blocks it holds, and deletes its
+// spill files; blocks handed out stay valid until their holders dispose them.
 
 struct PrefetchBlockStoreStats {
   uint64_t planned;     // planned reads (PreflightGet entries)
   uint64_t prefetched;  // blocks downloaded by the read-ahead
-  uint64_t hits;        // requests served from a held block
-  uint64_t waits;       // requests that waited for a download in progress
-  uint64_t direct;      // requests fetched from the inner store by the caller
+  uint64_t hits;        // requests served from a block in memory
+  uint64_t waits;       // requests that waited for a load in progress
+  uint64_t direct;      // requests the caller loaded (downloaded or read back)
   uint64_t refetched;   // downloads of a block that was downloaded before
-  uint64_t evicted;     // held blocks freed while a planned read remained
+  uint64_t evicted;     // blocks taken out of memory while a planned read remained
   uint64_t unused;      // read-ahead blocks freed without being asked for
-  uint64_t peak_bytes;  // most bytes held at once
+  uint64_t spilled;     // blocks written to the spill directory
+  uint64_t spill_loads; // blocks read back from the spill directory
+  uint64_t spill_failed;  // spill writes that failed (spilling then stops)
+  uint64_t peak_bytes;  // most bytes in memory at once (held, or waiting to be spilled)
+  uint64_t peak_disk_bytes;  // most bytes in the spill directory at once
   uint64_t peak_streams;  // most request streams tracked at once
 };
 
 // `budget_bytes` bounds the bytes of blocks held; `thread_count` is the number
-// of concurrent downloads. Returns null on allocation failure.
+// of concurrent loads. Spill files go in a directory of this store's own under
+// `optional_spill_root`, created on first use; null or empty turns spilling
+// off. Returns null on allocation failure.
 struct Longtail_BlockStoreAPI* CreatePrefetchBlockStoreAPI(
     struct Longtail_BlockStoreAPI* inner,
     uint64_t budget_bytes,
-    uint32_t thread_count);
+    uint32_t thread_count,
+    const char* optional_spill_root);
+
+// The spill root for a pull into `local_root`: in the workspace's .checkpoint
+// directory, which scans skip, on the disk the files are written to. Empty
+// when CHECKPOINT_PULL_PREFETCH_SPILL is 0.
+std::string PrefetchSpillRoot(const char* local_root);
 
 void PrefetchBlockStore_GetStats(struct Longtail_BlockStoreAPI* store, struct PrefetchBlockStoreStats* out_stats);

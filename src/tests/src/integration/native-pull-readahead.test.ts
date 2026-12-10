@@ -13,7 +13,8 @@
  * blocks from different jobs than the single-block files).
  */
 import { randomBytes } from "node:crypto";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -147,6 +148,10 @@ describe.skipIf(!enabled)("native pull: download read-ahead", () => {
   });
 
   it("writes every file and reads each block with one GET, no HEAD", async () => {
+    // Fewer job threads than download threads, as on the benchmark machine;
+    // with one job thread per CPU here, jobs can ask for every block before
+    // the read-ahead starts.
+    setEnv("CHECKPOINT_PULL_JOB_THREADS", "2");
     proxy = await startFaultProxy(ctx, () => "pass");
     const root = await freshTarget();
     const outcome = await nativePull(ctx, root, selection(), {
@@ -190,8 +195,11 @@ describe.skipIf(!enabled)("native pull: download read-ahead", () => {
     expectSucceeded(outcome);
     await expectAllFiles(root);
     expect(Number(outcome.result!["prefetchThreads"])).toBe(1);
-    // One ready block at most: the budget is full as soon as one is held.
-    expect(Number(outcome.result!["prefetchPeakMiB"])).toBeLessThan(16);
+    // Two blocks at most (up to 8 MiB each here): the one held, which fills
+    // the budget, and one a request fetched while another request waited for
+    // it, kept until that request takes it. A block larger than the budget is
+    // not queued to be spilled.
+    expect(Number(outcome.result!["prefetchPeakMiB"])).toBeLessThan(24);
   }, 120_000);
 
   it("downloads blocks in parallel on a slow link", async () => {
@@ -271,6 +279,8 @@ describe.skipIf(!enabled)("native pull: download read-ahead", () => {
  * reads those blocks once for the single-block files and again for the file
  * that spans them. There are more blocks than Longtail's own cache of recent
  * blocks holds (32), so a block read again much later reaches the store again.
+ * With a budget of a few blocks, some must leave memory before their last
+ * read: they are spilled to the target's .checkpoint directory and read back.
  */
 describe.skipIf(!enabled)("native pull: blocks shared between files", () => {
   let ctx: IntegrationContext;
@@ -393,32 +403,88 @@ describe.skipIf(!enabled)("native pull: blocks shared between files", () => {
     expect(Number(result["prefetched"])).toBeGreaterThanOrEqual(blocks * 0.75);
   }, 120_000);
 
-  it("stays within a budget of a few blocks, freeing the block needed last", async () => {
+  /** A pull with a budget of a few blocks (1 MiB, 4 blocks of 256 KiB). */
+  const tightPull = async (root: string) => {
     setEnv("CHECKPOINT_PULL_JOB_THREADS", "2");
-    setEnv("CHECKPOINT_PULL_PREFETCH_MIB", "2");
+    setEnv("CHECKPOINT_PULL_PREFETCH_MIB", "1");
     setEnv("CHECKPOINT_PULL_PREFETCH_THREADS", "4");
+    await proxy?.close();
     proxy = await startFaultProxy(ctx, (r) =>
       isChunk(r) && r.method === "GET" ? { delayMs: 40 } : "pass",
     );
-    const root = await freshTarget();
     const outcome = await nativePull(ctx, root, selection(), {
       gatewayUrl: proxy.gatewayUrl,
     });
     expect(outcome.error, outcome.step).toBe(0);
     await expectAllFiles(root);
-
     const result = outcome.result!;
-    const blocks = Number(result["blocks"]);
-    // The budget plus the one block that can overshoot it.
-    expect(Number(result["prefetchPeakMiB"])).toBeLessThanOrEqual(3);
+    const gets = getsPerBlock(proxy.requests);
+    return {
+      result,
+      blocks: Number(result["blocks"]),
+      gets,
+      totalGets: [...gets.values()].reduce((a, b) => a + b, 0),
+    };
+  };
+
+  const spillRoot = (root: string) => path.join(root, ".checkpoint", "pull-spill");
+
+  it("spills blocks it cannot keep, and downloads each block once", async () => {
+    // Whether the budget runs out before a block's last read depends on how
+    // the job threads interleave, so pull until one pull has spilled.
+    let spilledOnce = false;
+    for (let attempt = 0; attempt < 5 && !spilledOnce; attempt++) {
+      const root = await freshTarget();
+      const { result, blocks, gets } = await tightPull(root);
+
+      // The budget plus a few blocks on their way to disk.
+      expect(Number(result["prefetchPeakMiB"])).toBeLessThanOrEqual(2);
+      expect(Number(result["prefetchSpillFailed"])).toBe(0);
+      // A block taken out of memory is written at most once (one already on
+      // disk, or whose reads ended before its turn, is not written).
+      expect(Number(result["prefetchSpilled"])).toBeLessThanOrEqual(
+        Number(result["prefetchEvicted"]),
+      );
+      // Read back from disk, never downloaded again.
+      expect(gets.size).toBe(blocks);
+      expect([...gets.values()].filter((n) => n > 1)).toEqual([]);
+      expect(Number(result["prefetchRefetched"])).toBe(0);
+      // Its files are deleted once the pull is done.
+      expect(existsSync(spillRoot(root))).toBe(false);
+
+      if (Number(result["prefetchSpilled"]) > 0) {
+        expect(Number(result["prefetchSpillLoads"])).toBeGreaterThan(0);
+        spilledOnce = true;
+      }
+    }
+    expect(spilledOnce, "no pull ran out of budget").toBe(true);
+  }, 300_000);
+
+  it("downloads a block again when spilling is turned off", async () => {
+    setEnv("CHECKPOINT_PULL_PREFETCH_SPILL", "0");
+    const root = await freshTarget();
+    const { result, blocks, totalGets } = await tightPull(root);
+
+    expect(Number(result["prefetchPeakMiB"])).toBeLessThanOrEqual(2);
+    expect(Number(result["prefetchSpilled"])).toBe(0);
     // Blocks freed early come back, but only a few: the ones freed are those
     // read last.
-    const gets = [...getsPerBlock(proxy.requests).values()].reduce(
-      (a, b) => a + b,
-      0,
-    );
-    expect(gets).toBeLessThan(blocks * 1.5);
-    expect(gets).toBe(blocks + Number(result["prefetchRefetched"]));
+    expect(totalGets).toBeLessThan(blocks * 1.5);
+    expect(totalGets).toBe(blocks + Number(result["prefetchRefetched"]));
+    expect(existsSync(spillRoot(root))).toBe(false);
+  }, 180_000);
+
+  it("downloads a block again when the spill directory cannot be made", async () => {
+    const root = await freshTarget();
+    // A file where the spill directory would go.
+    await mkdir(path.join(root, ".checkpoint"), { recursive: true });
+    await writeFile(spillRoot(root), "not a directory");
+    const { result, blocks, totalGets } = await tightPull(root);
+
+    expect(Number(result["prefetchSpillFailed"])).toBe(1);
+    expect(Number(result["prefetchSpilled"])).toBe(0);
+    expect(totalGets).toBe(blocks + Number(result["prefetchRefetched"]));
+    expect(await readFile(spillRoot(root), "utf8")).toBe("not a directory");
   }, 180_000);
 
   it("writes every file with the read-ahead turned off", async () => {

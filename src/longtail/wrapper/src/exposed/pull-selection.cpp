@@ -199,7 +199,8 @@ int PullSelectionSync(
   const uint32_t prefetch_threads =
       CheckpointEnvUint32("CHECKPOINT_PULL_PREFETCH_THREADS", DEFAULT_PULL_PREFETCH_THREADS, 1, 64);
   if (prefetch_budget > 0) {
-    apis.prefetch_store = CreatePrefetchBlockStoreAPI(apis.compress_store, prefetch_budget, prefetch_threads);
+    apis.prefetch_store = CreatePrefetchBlockStoreAPI(
+        apis.compress_store, prefetch_budget, prefetch_threads, PrefetchSpillRoot(LocalRootPath).c_str());
     if (!apis.prefetch_store) {
       return Fail(handle, ENOMEM, "Failed to create the download read-ahead");
     }
@@ -518,6 +519,10 @@ int PullSelectionSync(
          << ",\"prefetchStreams\":" << prefetch.peak_streams
          << ",\"prefetchUnused\":" << prefetch.unused
          << ",\"prefetchPeakMiB\":" << (prefetch.peak_bytes >> 20)
+         << ",\"prefetchSpilled\":" << prefetch.spilled
+         << ",\"prefetchSpillLoads\":" << prefetch.spill_loads
+         << ",\"prefetchSpillFailed\":" << prefetch.spill_failed
+         << ",\"prefetchSpillPeakMiB\":" << (prefetch.peak_disk_bytes >> 20)
          << ",\"ms\":" << elapsedMs() << "}";
   strncpy(handle->result, result.str().c_str(), sizeof(handle->result) - 1);
   handle->result[sizeof(handle->result) - 1] = '\0';
