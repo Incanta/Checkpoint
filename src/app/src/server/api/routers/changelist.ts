@@ -8,6 +8,7 @@ import {
   getUserAndRepoWithAccess,
 } from "../auth-utils";
 import { recordActivity } from "../activity";
+import { Logger } from "~/server/logging";
 import {
   diffStateTrees,
   lookupStateTreePaths,
@@ -399,6 +400,20 @@ export const changelistRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ ctx, input }) => {
+      // Where a submit's time goes, logged as one parseable line when it
+      // commits. Each lap is the time since the previous one; a retried
+      // attempt adds to the same laps.
+      const timing: Record<string, number> = {
+        modifications: input.modifications.length,
+        attempts: 0,
+      };
+      let lapStart = Date.now();
+      const lap = (name: string): void => {
+        const now = Date.now();
+        timing[name] = (timing[name] ?? 0) + (now - lapStart);
+        lapStart = now;
+      };
+
       const { repo } = await getUserAndRepoWithAccess(
         ctx,
         input.repoId,
@@ -416,6 +431,7 @@ export const changelistRouter = createTRPCRouter({
           message: describePathProblems(pathProblems),
         });
       }
+      lap("accessAndPathsMs");
       if (
         input.versionIndex === "" &&
         input.modifications.some((mod) => !mod.delete)
@@ -440,6 +456,7 @@ export const changelistRouter = createTRPCRouter({
           });
         }
       }
+      lap("versionIndexMs");
 
       const normalizedPaths = input.modifications.map((mod) =>
         toRepoPath(mod.path),
@@ -494,6 +511,7 @@ export const changelistRouter = createTRPCRouter({
         input.repoId,
         submitBranch,
       );
+      lap("branchAndMountsMs");
 
       const BATCH_SIZE = 20000;
 
@@ -536,6 +554,7 @@ export const changelistRouter = createTRPCRouter({
         });
         for (const r of results) blockingClaims.push(r);
       }
+      lap("claimGuardMs");
 
       if (blockingClaims.length > 0) {
         const blocked = blockingClaims.map((c) => {
@@ -610,6 +629,8 @@ export const changelistRouter = createTRPCRouter({
           });
         }
 
+        lap("readHeadMs");
+
         // What the head holds at the submitted paths: read from the tree
         // along just those paths, not the whole path map.
         const headRoot = parentChangelist.stateRootHash ?? null;
@@ -639,6 +660,7 @@ export const changelistRouter = createTRPCRouter({
             message: describeBaseConflicts(input.branchName, conflicts),
           });
         }
+        lap("headPathsMs");
 
         // Get the next changelist number. Another submit to this repo may take
         // it first; the unique index decides, inside the transaction.
@@ -658,6 +680,7 @@ export const changelistRouter = createTRPCRouter({
         attempt < MAX_SUBMIT_ATTEMPTS && !committed;
         attempt++
       ) {
+        timing.attempts = attempt + 1;
         if (attempt > 0) {
           // Spread retries out so the same submits do not collide again.
           await new Promise((resolve) =>
@@ -677,6 +700,7 @@ export const changelistRouter = createTRPCRouter({
         const { branch, parentChangelist, headRoot, headPaths, nextNumber } =
           head;
 
+        lap("readHeadMs");
         const edits: TreeEdit[] = input.modifications.map((mod) => {
           const path = mod.path.replaceAll("\\", "/");
           return mod.delete
@@ -726,10 +750,12 @@ export const changelistRouter = createTRPCRouter({
           }
           continue;
         }
+        lap("stateTreeMs");
 
         try {
           const created = await ctx.db.$transaction(
             async (tx) => {
+              lap("transactionStartMs");
               const changelist = await tx.changelist.create({
                 data: {
                   number: nextNumber,
@@ -762,6 +788,7 @@ export const changelistRouter = createTRPCRouter({
                   `the head of ${input.branchName} moved`,
                 );
               }
+              lap("changelistRowMs");
 
               // Resolve / create File rows for the modified paths (for the
               // FileChange log and the fileId wire shim). Batched to avoid DB
@@ -781,6 +808,7 @@ export const changelistRouter = createTRPCRouter({
                 });
                 for (const r of results) modifiedFiles.push(r);
               }
+              lap("fileLookupMs");
 
               // Batch-create any new file entries that don't already exist
               const existingPathSet = new Set(modifiedFiles.map((f) => f.path));
@@ -816,6 +844,7 @@ export const changelistRouter = createTRPCRouter({
                   for (const f of newFiles) modifiedFiles.push(f);
                 }
               }
+              lap("fileCreateMs");
 
               // Build a path→file map for O(1) lookups and record fileIds for
               // the log.
@@ -845,6 +874,7 @@ export const changelistRouter = createTRPCRouter({
                     };
                   }),
               });
+              lap("fileChangeMs");
 
               // Settle claims for everything this changelist carried.
               //
@@ -874,6 +904,7 @@ export const changelistRouter = createTRPCRouter({
                   workspaceId: input.workspaceId,
                 },
               });
+              lap("claimsMs");
 
               return { id: changelist.id, number: changelist.number };
             },
@@ -881,6 +912,7 @@ export const changelistRouter = createTRPCRouter({
             // five seconds would abort it.
             { maxWait: 60_000, timeout: 15 * 60_000 },
           );
+          lap("commitMs");
 
           committed = { ...created, stateRootHash };
         } catch (error) {
@@ -898,6 +930,7 @@ export const changelistRouter = createTRPCRouter({
       }
 
       const changelist = committed;
+      Logger.info(`[submit-app-timing] ${JSON.stringify(timing)}`);
 
       // Record write activity for billing (fire-and-forget)
       void recordActivity(ctx.db, {

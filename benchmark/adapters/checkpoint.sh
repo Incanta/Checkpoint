@@ -415,39 +415,83 @@ adapter_update() {
   on_client "cd ${TREE_DIR} && ${CHK} submit --no-progress --message 'benchmark: small update'"
 }
 
-# Per-stage breakdown of the full-tree submit. The daemon logs one
-# `[submit-timing] {"modifications":N,"stagesMs":{...}}` line per submit (the
-# native submit's wall-clock per step: indexing, getting existing content,
-# writing blocks, flushing, finalizing, uploading). The harness calls this right
-# after submit_all, so the LAST such line is that submit's. We convert the
-# per-stage milliseconds to whole seconds and record them under submit_stages.
-adapter_record_submit_stages() {
-  local line json parsed name secs
-  line="$(on_client "grep -a '\\[submit-timing\\]' /var/log/checkpoint-daemon.log 2>/dev/null | tail -1 || true")"
-  if [ -z "$line" ]; then
-    log "no [submit-timing] line in daemon log; skipping submit-stage breakdown"
-    return 0
-  fi
-  # Take from the first '{' to end of line (robust to any log prefix).
-  json="{${line#*\{}"
-  parsed="$(printf '%s' "$json" | node -e '
+# _record_timing_line <tag> <line> <stage-prefix> <decimals>
+# Records the millisecond fields of one `[tag] {...}` log line as submit
+# stages, in seconds. The line may be plain text or a pino JSON record whose
+# msg holds the tagged text. Fields come from `stagesMs` when the object has
+# one, otherwise from its top-level keys ending in "Ms" (the suffix dropped).
+_record_timing_line() {
+  local tag="$1" line="$2" prefix="$3" decimals="$4" parsed name secs
+  parsed="$(printf '%s' "$line" | node -e '
+    const [tag, prefix, decimals] = process.argv.slice(1);
     let d = "";
     process.stdin.on("data", (c) => (d += c)).on("end", () => {
       try {
-        const stages = (JSON.parse(d).stagesMs) || {};
-        for (const [k, v] of Object.entries(stages)) {
-          process.stdout.write(`${k}\t${Math.round(Number(v) / 1000)}\n`);
+        let text = d.trim();
+        try {
+          const record = JSON.parse(text);
+          if (record && typeof record.msg === "string") text = record.msg;
+        } catch {}
+        const at = text.indexOf(`[${tag}]`);
+        if (at < 0) process.exit(1);
+        const rest = text.slice(at + tag.length + 2);
+        const obj = JSON.parse(rest.slice(rest.indexOf("{")));
+        const fields = obj.stagesMs
+          ? Object.entries(obj.stagesMs)
+          : Object.entries(obj)
+              .filter(([k]) => k.endsWith("Ms"))
+              .map(([k, v]) => [k.slice(0, -2), v]);
+        const scale = 10 ** Number(decimals);
+        for (const [k, v] of fields) {
+          const secs = Math.round((Number(v) / 1000) * scale) / scale;
+          process.stdout.write(`${prefix}${k}\t${secs}\n`);
         }
       } catch {
         process.exit(1);
       }
     });
-  ')" || { log "could not parse [submit-timing] JSON; skipping"; return 0; }
+  ' "$tag" "$prefix" "$decimals")" || { log "could not parse [${tag}] line; skipping"; return 0; }
   while IFS=$'\t' read -r name secs; do
     [ -n "$name" ] || continue
     record_submit_stage "$name" "$secs"
   done <<< "$parsed"
-  log "recorded submit-stage breakdown (${json})"
+  log "recorded [${tag}] breakdown"
+}
+
+# Per-stage breakdown of the full-tree submit, from three log lines:
+#   [submit-timing]         daemon: the native submit's wall-clock per step
+#                           (indexing, writing blocks, uploading, ...).
+#   [submit-server-timing]  server /submit: version index check, block map
+#                           verification, index segment, and the call to the
+#                           app that records the changelist.
+#   [submit-app-timing]     app createChangelist: the steps inside that call
+#                           (claims, state tree, File and FileChange rows).
+# The harness calls this right after submit_all, so the LAST line of each is
+# that submit's. Server and app stages are prefixed so they read as parts of
+# the daemon's "Uploading to server" step, and kept to 0.1s since several are
+# short.
+adapter_record_submit_stages() {
+  local line
+  line="$(on_client "grep -a '\\[submit-timing\\]' /var/log/checkpoint-daemon.log 2>/dev/null | tail -1 || true")"
+  if [ -n "$line" ]; then
+    _record_timing_line "submit-timing" "$line" "" 0
+  else
+    log "no [submit-timing] line in daemon log; skipping submit-stage breakdown"
+  fi
+
+  line="$(on_server "docker logs checkpoint-server 2>&1 | grep -a 'submit-server-timing' | tail -1 || true")"
+  if [ -n "$line" ]; then
+    _record_timing_line "submit-server-timing" "$line" "server: " 1
+  else
+    log "no [submit-server-timing] line in server log"
+  fi
+
+  line="$(on_server "docker logs checkpoint-app 2>&1 | grep -a 'submit-app-timing' | tail -1 || true")"
+  if [ -n "$line" ]; then
+    _record_timing_line "submit-app-timing" "$line" "app: " 1
+  else
+    log "no [submit-app-timing] line in app log"
+  fi
 }
 
 # Per-component storage snapshot for the small-update breakdown. The harness
