@@ -261,15 +261,85 @@ struct BatchProgressAPI {
   }
 };
 
-// Replaces *target with the merge of *target and `add` (taking ownership of
-// neither input's lifetime beyond freeing the old *target).
-static int MergeStoreIndexInto(struct Longtail_StoreIndex** target, const struct Longtail_StoreIndex* add) {
-  struct Longtail_StoreIndex* merged = 0;
-  int err = Longtail_MergeStoreIndex(*target, add, &merged);
-  if (err) return err;
-  Longtail_Free(*target);
-  *target = merged;
+// Merges `parts` into one store index, pairing neighbours each round so every
+// block is copied about log2(parts) times rather than once per part. Takes
+// ownership of every part, on success and on failure.
+static int MergeStoreIndexes(std::vector<struct Longtail_StoreIndex*> parts, struct Longtail_StoreIndex** out) {
+  *out = 0;
+  if (parts.empty()) return Longtail_CreateStoreIndexFromBlocks(0, 0, out);
+  int err = 0;
+  while (parts.size() > 1 && !err) {
+    std::vector<struct Longtail_StoreIndex*> next;
+    next.reserve((parts.size() + 1) / 2);
+    for (size_t i = 0; i < parts.size(); i += 2) {
+      if (i + 1 == parts.size()) {
+        next.push_back(parts[i]);
+        continue;
+      }
+      struct Longtail_StoreIndex* merged = 0;
+      if (!err) err = Longtail_MergeStoreIndex(parts[i], parts[i + 1], &merged);
+      Longtail_Free(parts[i]);
+      Longtail_Free(parts[i + 1]);
+      if (merged) next.push_back(merged);
+    }
+    parts.swap(next);
+  }
+  if (err) {
+    for (struct Longtail_StoreIndex* p : parts) Longtail_Free(p);
+    return err;
+  }
+  *out = parts[0];
   return 0;
+}
+
+// The store index CreateMissingContent should treat as present for one batch:
+// the store's answer for the batch (`existing`), plus every chunk of the batch
+// that an earlier batch reused or wrote (`earlier_chunks`). Longtail only diffs
+// chunk hashes against this index, so the earlier chunks go in as blocks built
+// from the batch's own chunk list; the index is never stored or sent. Sets
+// *out to `existing` itself when no earlier chunk is in the batch, and to a new
+// index (free it) otherwise.
+static int CreatePresentStoreIndex(
+    struct Longtail_HashAPI* hash_api,
+    const struct Longtail_StoreIndex* existing,
+    const struct Longtail_VersionIndex* batch_index,
+    const std::unordered_set<TLongtail_Hash>& earlier_chunks,
+    uint32_t target_block_size,
+    uint32_t max_chunks_per_block,
+    const struct Longtail_StoreIndex** out,
+    bool* out_owned) {
+  *out = existing;
+  *out_owned = false;
+  if (earlier_chunks.empty()) return 0;
+
+  std::vector<TLongtail_Hash> hashes;
+  std::vector<uint32_t> sizes;
+  const uint32_t chunk_count = *batch_index->m_ChunkCount;
+  for (uint32_t i = 0; i < chunk_count; ++i) {
+    if (earlier_chunks.count(batch_index->m_ChunkHashes[i])) {
+      hashes.push_back(batch_index->m_ChunkHashes[i]);
+      sizes.push_back(batch_index->m_ChunkSizes[i]);
+    }
+  }
+  if (hashes.empty()) return 0;
+
+  struct Longtail_StoreIndex* earlier = 0;
+  int err = Longtail_CreateStoreIndex(
+      hash_api, (uint32_t)hashes.size(), hashes.data(), sizes.data(), 0,
+      target_block_size, max_chunks_per_block, &earlier);
+  if (err) return err;
+  struct Longtail_StoreIndex* present = 0;
+  err = Longtail_MergeStoreIndex(existing, earlier, &present);
+  Longtail_Free(earlier);
+  if (err) return err;
+  *out = present;
+  *out_owned = true;
+  return 0;
+}
+
+static void AddStoreIndexChunks(std::unordered_set<TLongtail_Hash>* set, const struct Longtail_StoreIndex* index) {
+  const uint32_t count = *index->m_ChunkCount;
+  for (uint32_t i = 0; i < count; ++i) set->insert(index->m_ChunkHashes[i]);
 }
 
 struct IndexAndWriteInputs {
@@ -317,13 +387,18 @@ static int IndexAndWriteContent(
   WrapperAsyncHandle* handle = in.handle;
 
   struct Longtail_VersionIndex* version_index = 0;  // every batch so far
-  struct Longtail_StoreIndex* known = 0;            // blocks reused or written so far
-  struct Longtail_StoreIndex* missing = 0;          // blocks written so far
+  // Each batch's store answer and the blocks it wrote, merged once after the
+  // last batch into the block map and the new-block index.
+  std::vector<struct Longtail_StoreIndex*> known_parts;
+  std::vector<struct Longtail_StoreIndex*> missing_parts;
+  // Every chunk of every block an earlier batch reused or wrote, so a later
+  // batch counts them as present without re-reading the blocks.
+  std::unordered_set<TLongtail_Hash> earlier_chunks;
 
   auto fail = [&](int err, const std::string& step) {
     Longtail_Free(version_index);
-    Longtail_Free(known);
-    Longtail_Free(missing);
+    for (struct Longtail_StoreIndex* p : known_parts) Longtail_Free(p);
+    for (struct Longtail_StoreIndex* p : missing_parts) Longtail_Free(p);
     *failed_step = step;
     return err;
   };
@@ -414,24 +489,21 @@ static int IndexAndWriteContent(
     }
     if (err) step = "Failed to get existing content";
 
-    // Blocks earlier batches reused or wrote count as present for this one.
-    if (!err) {
-      if (!known) {
-        known = existing;
-        existing = 0;
-      } else {
-        err = MergeStoreIndexInto(&known, existing);
-        if (err) step = "Failed to create missing store index";
-      }
-    }
-    Longtail_Free(existing);
-
+    // Chunks earlier batches reused or wrote count as present for this one.
     struct Longtail_StoreIndex* batch_missing = 0;
     if (!err) {
       SetHandleStep(handle, "Create missing store index");
-      err = Longtail_CreateMissingContent(
-          in.hash_api, known, batch_index,
-          in.TargetBlockSize, in.MaxChunksPerBlock, &batch_missing);
+      const struct Longtail_StoreIndex* present = 0;
+      bool present_owned = false;
+      err = CreatePresentStoreIndex(
+          in.hash_api, existing, batch_index, earlier_chunks,
+          in.TargetBlockSize, in.MaxChunksPerBlock, &present, &present_owned);
+      if (!err) {
+        err = Longtail_CreateMissingContent(
+            in.hash_api, present, batch_index,
+            in.TargetBlockSize, in.MaxChunksPerBlock, &batch_missing);
+      }
+      if (present_owned) Longtail_Free((void*)present);
       if (err) step = "Failed to create missing store index";
     }
 
@@ -455,22 +527,19 @@ static int IndexAndWriteContent(
       if (err) step = "Failed to create store blocks";
     }
 
-    // Record what this batch wrote, for the batches after it and for /submit.
-    if (!err && batch_count > 1) {
-      err = MergeStoreIndexInto(&known, batch_missing);
-      if (!err) {
-        if (!missing) {
-          missing = batch_missing;
-          batch_missing = 0;
-        } else {
-          err = MergeStoreIndexInto(&missing, batch_missing);
-        }
+    // Record what this batch reused and wrote, for the batches after it and
+    // for /submit.
+    if (!err) {
+      if (b + 1 < batch_count) {
+        AddStoreIndexChunks(&earlier_chunks, existing);
+        AddStoreIndexChunks(&earlier_chunks, batch_missing);
       }
-      if (err) step = "Failed to create missing store index";
-    } else if (!err) {
-      missing = batch_missing;
+      known_parts.push_back(existing);
+      existing = 0;
+      missing_parts.push_back(batch_missing);
       batch_missing = 0;
     }
+    Longtail_Free(existing);
     Longtail_Free(batch_missing);
 
     // A block that failed to upload already dooms the submit; stop instead of
@@ -525,6 +594,31 @@ static int IndexAndWriteContent(
   SAFE_DISPOSE_API(index_job_api);
 
   if (err) return fail(err, step.empty() ? std::string("Failed to create store blocks") : step);
+
+  // The block map is every block a batch reused or wrote; a block counted by
+  // several batches appears once.
+  struct Longtail_StoreIndex* known = 0;
+  struct Longtail_StoreIndex* missing = 0;
+  if (batch_count == 1) {
+    known = known_parts[0];
+    missing = missing_parts[0];
+  } else {
+    SetHandleStep(handle, "Create missing store index");
+    err = MergeStoreIndexes(std::move(known_parts), &known);
+    if (!err) {
+      err = MergeStoreIndexes(std::move(missing_parts), &missing);
+    } else {
+      for (struct Longtail_StoreIndex* p : missing_parts) Longtail_Free(p);
+    }
+    known_parts.clear();
+    missing_parts.clear();
+    if (err) {
+      Longtail_Free(known);
+      Longtail_Free(version_index);
+      *failed_step = "Failed to create missing store index";
+      return err;
+    }
+  }
 
   *out_version_index = version_index;
   *out_known_store_index = known;
