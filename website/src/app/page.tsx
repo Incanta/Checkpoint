@@ -1,5 +1,6 @@
 import Navbar from "@/components/Navbar";
 import Hero from "@/components/Hero";
+import IndieBuilt from "@/components/IndieBuilt";
 import Features from "@/components/Features";
 import PerformanceMetrics from "@/components/PerformanceMetrics";
 import Faq from "@/components/Faq";
@@ -13,6 +14,7 @@ export default function Home() {
       <Navbar />
       <main className="flex-1">
         <Hero />
+        <IndieBuilt />
         <Features />
         <RecentPosts />
         <PerformanceMetrics />
