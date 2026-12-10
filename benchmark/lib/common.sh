@@ -81,6 +81,10 @@ record_storage() { record_timing "storage" "$1" "$2"; }
 # so it renders as a separate diagnostic table, not mixed with the timed phases.
 record_submit_stage() { record_timing "submit_stages" "$1" "$2"; }
 
+# record_pull_stage <name> <seconds>: the same for the pull into a fresh
+# workspace.
+record_pull_stage() { record_timing "pull_stages" "$1" "$2"; }
+
 # write_timings_json <out_file> <vcs>
 # Emits { vcs, phases:{...}, payload:{...}, storage:{...}, meta:{...} } via Node.
 write_timings_json() {
@@ -98,7 +102,7 @@ write_timings_json() {
   } | node -e '
     const fs = require("fs");
     const rows = fs.readFileSync(0, "utf8").split("\n").filter(Boolean);
-    const phases = {}, payload = {}, storage = {}, submit_stages = {};
+    const phases = {}, payload = {}, storage = {}, submit_stages = {}, pull_stages = {};
     for (const line of rows) {
       const [group, name, value] = line.split("\t");
       const v = value === "null" ? null : Number(value);
@@ -106,6 +110,7 @@ write_timings_json() {
         group === "payload" ? payload
         : group === "storage" ? storage
         : group === "submit_stages" ? submit_stages
+        : group === "pull_stages" ? pull_stages
         : phases;
       bucket[name] = v;
     }
@@ -115,6 +120,7 @@ write_timings_json() {
       payload,
       storage,
       submit_stages,
+      pull_stages,
       meta: {
         run_tag: process.argv[2] || null,
         region: process.argv[3] || null,
@@ -421,7 +427,8 @@ EOF
 
 # finalize_resources <timings_json> <vcs> <interval>: read the fetched client and
 # server JSONL, write a consolidated resources.<vcs>.json artifact, and embed the
-# samples into the timings JSON (so summarize.js can chart them).
+# samples into the timings JSON (so summarize.js can chart them). Samples taken
+# during the pull (resources.<vcs>.pull.*.jsonl) go under pull_resources.
 finalize_resources() { # timings_json vcs interval label_every
   local out="$1" vcs="$2" interval="${3:-30}" label_every="${4:-minute}"
   node -e '
@@ -439,10 +446,17 @@ finalize_resources() { # timings_json vcs interval label_every
       client: rd(cf),
       server: rd(sf),
     };
-    fs.writeFileSync(resOut, JSON.stringify(res, null, 2) + "\n");
+    const pullRes = {
+      interval_s: res.interval_s,
+      label_every: res.label_every,
+      client: rd(cf.replace(/\.client\.jsonl$/, ".pull.client.jsonl")),
+      server: rd(sf.replace(/\.server\.jsonl$/, ".pull.server.jsonl")),
+    };
+    fs.writeFileSync(resOut, JSON.stringify({ ...res, pull: pullRes }, null, 2) + "\n");
     try {
       const j = JSON.parse(fs.readFileSync(timings, "utf8"));
       j.resources = res;
+      j.pull_resources = pullRes;
       fs.writeFileSync(timings, JSON.stringify(j, null, 2) + "\n");
     } catch (e) {}
   ' "$out" "resources.${vcs}.client.jsonl" "resources.${vcs}.server.jsonl" "resources.${vcs}.json" "$interval" "$label_every"

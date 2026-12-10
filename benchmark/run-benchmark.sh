@@ -199,7 +199,22 @@ log "--- step: status ---"
 time_phase status -- adapter_status
 
 log "--- step: pull into a fresh workspace ---"
+# Sampled on its own, so the pull's CPU and RAM can be read apart from the
+# submit's (pull_resources in the timings JSON).
+start_resource_sampler "$CLIENT_PUBLIC_IP" "$RES_REMOTE" "$RES_PID" "$RES_INTERVAL"
+start_resource_sampler "$SERVER_PUBLIC_IP" "$RES_REMOTE" "$RES_PID" "$RES_INTERVAL"
 time_phase pull_elsewhere -- adapter_pull_elsewhere
+stop_resource_sampler "$CLIENT_PUBLIC_IP" "$RES_PID"
+stop_resource_sampler "$SERVER_PUBLIC_IP" "$RES_PID"
+copy_from_host "$CLIENT_PUBLIC_IP" "$RES_REMOTE" "resources.${VCS}.pull.client.jsonl" || true
+copy_from_host "$SERVER_PUBLIC_IP" "$RES_REMOTE" "resources.${VCS}.pull.server.jsonl" || true
+
+# Optional per-stage breakdown of that pull (Checkpoint reads its daemon's
+# [pull-timing] line). Records under the pull_stages group; non-fatal.
+if declare -F adapter_record_pull_stages >/dev/null; then
+  adapter_record_pull_stages \
+    || log "!!! pull-stage breakdown capture failed (non-fatal)"
+fi
 
 # Verify the pull actually materialized the full payload (and the same payload
 # as every other VCS) with a cheap deterministic manifest hash. Non-fatal: a

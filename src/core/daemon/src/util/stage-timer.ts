@@ -6,6 +6,7 @@
 export class StageTimer {
   private readonly stagesMs: Record<string, number> = {};
   private readonly counts: Record<string, number> = {};
+  private readonly details: Record<string, Record<string, number>> = {};
   private current = "";
   private started = Date.now();
 
@@ -25,13 +26,21 @@ export class StageTimer {
     this.counts[name] = value;
   }
 
+  /**
+   * Records a named group of numbers alongside the timings, such as the
+   * time each step of a native call took.
+   */
+  public detail(name: string, values: Record<string, number>): void {
+    this.details[name] = values;
+  }
+
   /** Ends the current stage and returns the line's payload. */
   public finish(): { stagesMs: Record<string, number> } & Record<
     string,
     unknown
   > {
     this.stage("");
-    return { ...this.counts, stagesMs: this.stagesMs };
+    return { ...this.counts, ...this.details, stagesMs: this.stagesMs };
   }
 
   public log(tag: string, log: (line: string) => void = console.log): void {

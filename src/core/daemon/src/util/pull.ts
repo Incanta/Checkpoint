@@ -608,17 +608,33 @@ async function pullOnce(
     ? incoming.filter((_, i) => !included || included[i])
     : incoming;
 
+  // How long each native step took, summed over passes, for the
+  // [pull-timing] line. Timed from polling, so to within a poll interval.
+  const nativeStepsMs: Record<string, number> = {};
+  let nativeStep = "";
+  let nativeStepAt = 0;
+  const noteNativeStep = (step: string): void => {
+    const now = Date.now();
+    if (nativeStep) {
+      nativeStepsMs[nativeStep] =
+        (nativeStepsMs[nativeStep] ?? 0) + (now - nativeStepAt);
+    }
+    nativeStep = step;
+    nativeStepAt = now;
+  };
+
   // Polling shared by both native paths.
   const pollNative = async (handle: any) => {
     const pollOptions: Parameters<typeof pollHandle>[1] = {
       onTokenRefresh: refreshStorageToken,
+      onStep: (step) => {
+        noteNativeStep(step);
+        if (onStep) {
+          lastStep = step;
+          onStep(step);
+        }
+      },
     };
-    if (onStep) {
-      pollOptions.onStep = (step) => {
-        lastStep = step;
-        onStep(step);
-      };
-    }
     if (onProgress) {
       pollOptions.onProgress = (step, done, total) =>
         onProgress(step, done, total);
@@ -629,6 +645,7 @@ async function pullOnce(
     try {
       return await pollHandle(handle, pollOptions);
     } finally {
+      noteNativeStep("");
       freeHandle(handle);
     }
   };
@@ -703,7 +720,15 @@ async function pullOnce(
       const { status, result } = await pollNative(handle);
       // A pass that stopped partway lists only the files it wrote whole.
       await takePullRecord(workspace.localPath, writtenByNative);
-      if (result) Logger.debug(`[pull-selection] ${JSON.stringify(result)}`);
+      if (result) {
+        Logger.debug(`[pull-selection] ${JSON.stringify(result)}`);
+        // The native pass's own phase timings and read-ahead counters.
+        const numbers: Record<string, number> = {};
+        for (const [key, value] of Object.entries(result as object)) {
+          if (typeof value === "number") numbers[key] = value;
+        }
+        timer.detail("nativeResult", numbers);
+      }
       if (status.error !== 0) {
         if (/different hashing or chunk sizes/.test(status.currentStep)) {
           // Sources that cannot share one index: apply them one at a time.
@@ -776,13 +801,14 @@ async function pullOnce(
     // skips per-tick callback work and polls coarsely (no callback overhead).
     const pollOptions: Parameters<typeof pollHandle>[1] = {
       onTokenRefresh: refreshStorageToken,
+      onStep: (step) => {
+        noteNativeStep(step);
+        if (onStep) {
+          lastStep = step;
+          onStep(step);
+        }
+      },
     };
-    if (onStep) {
-      pollOptions.onStep = (step) => {
-        lastStep = step;
-        onStep(step);
-      };
-    }
     if (onProgress) {
       pollOptions.onProgress = (step, done, total) =>
         onProgress(step, done, total);
@@ -791,6 +817,7 @@ async function pullOnce(
       pollOptions.intervalMs = 250;
     }
     const { status } = await pollHandle(handle, pollOptions);
+    noteNativeStep("");
     if (status.error === 0) {
       await takePullRecord(workspace.localPath, writtenByNative);
     }
@@ -817,6 +844,7 @@ async function pullOnce(
   // It is an opt-in, per-workspace step decoupled from the source changelist
   // (see util/team-sync/artifacts.ts applyArtifacts, invoked by the sync
   // pipeline). Existing artifact files are preserved across a source pull.
+  timer.detail("nativeStepsMs", nativeStepsMs);
   timer.count("added", diff.added.length);
   timer.count("modified", diff.modified.length);
   timer.count("removed", diff.removed.length);

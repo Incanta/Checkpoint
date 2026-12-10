@@ -415,13 +415,16 @@ adapter_update() {
   on_client "cd ${TREE_DIR} && ${CHK} submit --no-progress --message 'benchmark: small update'"
 }
 
-# _record_timing_line <tag> <line> <stage-prefix> <decimals>
-# Records the millisecond fields of one `[tag] {...}` log line as submit
-# stages, in seconds. The line may be plain text or a pino JSON record whose
-# msg holds the tagged text. Fields come from `stagesMs` when the object has
-# one, otherwise from its top-level keys ending in "Ms" (the suffix dropped).
+# _record_timing_line <tag> <line> <stage-prefix> <decimals> [recorder]
+# Records the millisecond fields of one `[tag] {...}` log line as stages, in
+# seconds, through `recorder` (record_submit_stage by default). The line may be
+# plain text or a pino JSON record whose msg holds the tagged text. Fields:
+#   stagesMs: {...}      each entry, under its own name.
+#   <name>Ms: number     "<name>".
+#   <name>Ms: {...}      each entry, as "<name>: <entry>".
+#   <name>: {...}        each entry ending in "Ms", as "<name>: <entry>".
 _record_timing_line() {
-  local tag="$1" line="$2" prefix="$3" decimals="$4" parsed name secs
+  local tag="$1" line="$2" prefix="$3" decimals="$4" recorder="${5:-record_submit_stage}" parsed name secs
   parsed="$(printf '%s' "$line" | node -e '
     const [tag, prefix, decimals] = process.argv.slice(1);
     let d = "";
@@ -440,11 +443,22 @@ _record_timing_line() {
         const obj = JSON.parse(
           rest.slice(rest.indexOf("{"), rest.lastIndexOf("}") + 1),
         );
-        const fields = obj.stagesMs
-          ? Object.entries(obj.stagesMs)
-          : Object.entries(obj)
-              .filter(([k]) => k.endsWith("Ms"))
-              .map(([k, v]) => [k.slice(0, -2), v]);
+        const fields = [];
+        for (const [key, value] of Object.entries(obj)) {
+          const ms = key.endsWith("Ms");
+          const name = ms ? key.slice(0, -2) : key;
+          if (key === "stagesMs" && value && typeof value === "object") {
+            fields.push(...Object.entries(value));
+          } else if (ms && typeof value === "number") {
+            fields.push([name, value]);
+          } else if (value && typeof value === "object") {
+            for (const [k, v] of Object.entries(value)) {
+              if (typeof v !== "number") continue;
+              if (ms) fields.push([`${name}: ${k}`, v]);
+              else if (k.endsWith("Ms")) fields.push([`${name}: ${k.slice(0, -2)}`, v]);
+            }
+          }
+        }
         const scale = 10 ** Number(decimals);
         for (const [k, v] of fields) {
           const secs = Math.round((Number(v) / 1000) * scale) / scale;
@@ -460,7 +474,7 @@ _record_timing_line() {
   }
   while IFS=$'\t' read -r name secs; do
     [ -n "$name" ] || continue
-    record_submit_stage "$name" "$secs"
+    "$recorder" "$name" "$secs"
   done <<< "$parsed"
   log "recorded [${tag}] breakdown"
 }
@@ -499,6 +513,22 @@ adapter_record_submit_stages() {
   else
     log "no [submit-app-timing] line in app log"
   fi
+}
+
+# Per-stage breakdown of the pull into a fresh workspace, from the daemon's
+# `[pull-timing]` line: its own stages (diff, native, state, ...), the time
+# each native step took (nativeSteps: ...), and the native pass's own phases
+# (nativeResult: fetch, scan, download, ...). The whole line is logged too, for
+# its counts (files, blocks, and the download read-ahead's hits and waits).
+adapter_record_pull_stages() {
+  local line
+  line="$(on_client "grep -a '\\[pull-timing\\]' /var/log/checkpoint-daemon.log 2>/dev/null | tail -1 || true")"
+  if [ -z "$line" ]; then
+    log "no [pull-timing] line in daemon log; skipping pull-stage breakdown"
+    return 0
+  fi
+  log "pull timing: ${line}"
+  _record_timing_line "pull-timing" "$line" "" 1 record_pull_stage
 }
 
 # Per-component storage snapshot for the small-update breakdown. The harness

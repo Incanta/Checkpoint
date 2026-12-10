@@ -234,39 +234,41 @@ function storageTableFor(prefix, title) {
 
 const hasStorage = runs.some((r) => r.storage && Object.keys(r.storage).length > 0);
 
-// Per-stage breakdown of the full-tree submit (Checkpoint emits this; other
-// adapters may not). Stage names are dynamic (they come from the native submit),
-// so rows are ordered by the baseline's most expensive stage first to make the
-// bottleneck obvious. Cells are blank for a VCS missing a given stage.
-function submitStagesTable() {
+// Per-stage breakdown of the full-tree submit or the fresh pull (Checkpoint
+// emits these; other adapters may not), from the run's `group`. Stage names are
+// dynamic (they come from the native code), so rows are ordered by the
+// baseline's most expensive stage first to make the bottleneck obvious. Cells
+// are blank for a VCS missing a given stage.
+function stagesTable(group, label, title) {
   const names = new Set();
   for (const r of runs) {
-    for (const k of Object.keys(r.submit_stages || {})) names.add(k);
+    for (const k of Object.keys(r[group] || {})) names.add(k);
   }
   if (names.size === 0) return "";
-  const base = (baseline && baseline.submit_stages) || {};
+  const base = (baseline && baseline[group]) || {};
   const order = [...names].sort(
     (a, b) => (Number(base[b]) || 0) - (Number(base[a]) || 0) || a.localeCompare(b),
   );
   const header = [
-    "Submit stage",
+    label,
     ...runs.map((r) => (r === baseline ? `${r.vcs} (baseline)` : r.vcs)),
   ];
   const sep = header.map(() => "---");
   const lines = [`| ${header.join(" | ")} |`, `| ${sep.join(" | ")} |`];
   for (const name of order) {
     const cells = runs.map((r) => {
-      const v = (r.submit_stages || {})[name];
+      const v = (r[group] || {})[name];
       return v === undefined ? "" : fmt(v);
     });
     lines.push(`| ${name} | ${cells.join(" | ")} |`);
   }
-  return `### Submit stage breakdown (full tree)\n\n${lines.join("\n")}\n`;
+  return `### ${title}\n\n${lines.join("\n")}\n`;
 }
 
-const hasSubmitStages = runs.some(
-  (r) => r.submit_stages && Object.keys(r.submit_stages).length > 0,
-);
+const hasStages = (group) =>
+  runs.some((r) => r[group] && Object.keys(r[group]).length > 0);
+const hasSubmitStages = hasStages("submit_stages");
+const hasPullStages = hasStages("pull_stages");
 
 // Pull-verification table: the manifest fingerprint of each pulled tree, and
 // the result of comparing every pulled file's sha256 with the source. The
@@ -334,9 +336,10 @@ function verifyTable() {
 // blocks, each with two line series (client = blue, server = green). The init
 // directive pins those colors so the title's legend is accurate. The x-axis is
 // in minutes; labeling follows the run's resources.label_every (see below).
-// Returns "" if the run has no resource samples.
-function resourceCharts(run) {
-  const r = run.resources;
+// Returns "" if the run has no resource samples. `key` picks the samples
+// (resources for the full submit, pull_resources for the pull).
+function resourceCharts(run, key = "resources", phase = "full submit") {
+  const r = run[key];
   if (!r || !Array.isArray(r.client) || !Array.isArray(r.server)) return "";
   const n = Math.min(r.client.length, r.server.length);
   if (n === 0) return "";
@@ -377,7 +380,7 @@ function resourceCharts(run) {
       "```mermaid",
       init,
       "xychart-beta",
-      `    title "${metric} during full submit, ${run.vcs} (blue: client, green: server)"`,
+      `    title "${metric} during ${phase}, ${run.vcs} (blue: client, green: server)"`,
       `    x-axis "time (min)" ${xaxis}`,
       `    y-axis "${yLabel}" 0 --> ${yMax}`,
       `    line [${a.join(", ")}]`,
@@ -522,11 +525,21 @@ if (hasStorage) {
 }
 
 if (hasSubmitStages) {
-  out.push(submitStagesTable());
+  out.push(stagesTable("submit_stages", "Submit stage", "Submit stage breakdown (full tree)"));
   out.push(
     "_Per-stage wall-clock of the native full-tree submit (where its time goes: " +
       "indexing/hashing vs writing+compressing+uploading blocks vs finalizing). " +
       "Pair with the resource charts to tell CPU-bound from I/O/network-bound._",
+  );
+  out.push("");
+}
+
+if (hasPullStages) {
+  out.push(stagesTable("pull_stages", "Pull stage", "Pull stage breakdown (fresh workspace)"));
+  out.push(
+    "_Per-stage wall-clock of the pull into a fresh workspace: the daemon's own " +
+      "stages, the time each native step took (`nativeSteps: ...`), and the " +
+      "native pass's own phases (`nativeResult: ...`)._",
   );
   out.push("");
 }
@@ -543,10 +556,19 @@ if (combined) {
   out.push("");
 }
 
-const charts = runs.map(resourceCharts).filter(Boolean);
+const charts = runs.map((r) => resourceCharts(r)).filter(Boolean);
 if (charts.length) {
   out.push("## Resource usage during full submit\n");
   out.push(charts.join("\n"));
+  out.push("");
+}
+
+const pullCharts = runs
+  .map((r) => resourceCharts(r, "pull_resources", "pull"))
+  .filter(Boolean);
+if (pullCharts.length) {
+  out.push("## Resource usage during pull\n");
+  out.push(pullCharts.join("\n"));
   out.push("");
 }
 

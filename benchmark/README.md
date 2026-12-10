@@ -91,7 +91,7 @@ needed.
    whole-system CPU% and used RAM (GB) on both droplets every 30s (from `/proc`)
    for the resource charts. It spans all three phases because the heavy work
    lands in different phases per VCS (e.g. Lore commits locally then pushes in
-   seconds).
+   seconds). The pull is sampled again on its own (`pull_resources`).
 6. **Pull verification** (right after the pull, untimed): a cheap deterministic
    fingerprint of the pulled tree, the sha256 of a sorted `path\tsize` manifest
    of every payload file (VCS metadata and per-VCS ignore/config files
@@ -170,12 +170,25 @@ needed.
     "Indexing version": 312,
     "Writing blocks": 469,
     "Flushing uploads": 21,
-    "Uploading to server": 1
+    "Uploading to server": 1,
+    "server: createChangelist": 46.5,
+    "app: fileChange": 19.6
+  },
+  "pull_stages": {
+    "native": 300.2,
+    "nativeSteps: Downloading files": 290.4,
+    "nativeResult: download": 290.1,
+    "state": 4.1
   },
   "resources": {
     "interval_s": 30,
     "client": [{ "t": 0, "cpu_pct": 80, "ram_gb": 3.1 }],
     "server": [{ "t": 0, "cpu_pct": 20, "ram_gb": 1.2 }]
+  },
+  "pull_resources": {
+    "interval_s": 30,
+    "client": [{ "t": 30, "cpu_pct": 95, "ram_gb": 3.0 }],
+    "server": [{ "t": 30, "cpu_pct": 30, "ram_gb": 1.0 }]
   },
   "verify": {
     "pull_manifest_sha256": "…",
@@ -200,7 +213,9 @@ needed.
 
 `storage.update_delta_bytes` is the server store growth (bytes) from the ~100-byte change to `small_change_file`, measured as a `du` of the whole server data-root (so it also includes Docker logs, the app DB, and overlay churn). It is a storage measurement only (untimed), and is rendered as its own "Server storage delta" table with the Checkpoint comparison. The `storage` object is absent when `small_change_file` is empty. The other `update_delta_*` keys are the optional per-component breakdown described in step 7: `update_delta_content_store_total` is a clean total for just the backend content-store volume, and the remaining keys split that into content blocks, `versions` (`.lvi`), `tree` (state-tree blocks), and `store.lsi`. They are absent for adapters that do not implement `adapter_storage_components`; the summary table shows a blank cell for any VCS missing a given row.
 
-`submit_stages` is a per-stage wall-clock breakdown (whole seconds) of the full-tree submit, so you can see where a large submit spends its time (indexing/hashing vs writing, compressing, and uploading blocks vs finalizing). For Checkpoint, the Checkpoint daemon emits a `[submit-timing]` line with the native submit's per-step durations; the harness reads it from the daemon log right after `submit_all` (so it reflects that submit, not the later small ones) via `adapter_record_submit_stages`, and the summary renders a "Submit stage breakdown" table with the most expensive stage first. Stage names come from the native layer and are dynamic. The object is absent for adapters that do not report it. Pair it with the resource charts to tell a CPU-bound submit (client CPU pegged during the long stage) from an I/O- or network-bound one.
+`submit_stages` is a per-stage wall-clock breakdown (whole seconds) of the full-tree submit, so you can see where a large submit spends its time (indexing/hashing vs writing, compressing, and uploading blocks vs finalizing). For Checkpoint, the Checkpoint daemon emits a `[submit-timing]` line with the native submit's per-step durations; the harness reads it from the daemon log right after `submit_all` (so it reflects that submit, not the later small ones) via `adapter_record_submit_stages`, and the summary renders a "Submit stage breakdown" table with the most expensive stage first. Stage names come from the native layer and are dynamic. The object is absent for adapters that do not report it. Pair it with the resource charts to tell a CPU-bound submit (client CPU pegged during the long stage) from an I/O- or network-bound one. For Checkpoint it also holds the server's side of the final step: `server: ...` rows come from the core server's `[submit-server-timing]` line (version index check, block map check, index segment, and the call to the app) and `app: ...` rows from the app's `[submit-app-timing]` line (the steps of `createChangelist`), both read from the containers' logs, to 0.1s.
+
+`pull_stages` is the same kind of breakdown for the pull into a fresh workspace, from the Checkpoint daemon's `[pull-timing]` line (to 0.1s): the daemon's own stages, `nativeSteps: ...` (how long each native step took, timed from polling), and `nativeResult: ...` (the native pass's own phase timings). The whole line is also printed in the job log, with the pull's counts: files, blocks, and the download read-ahead's `prefetched`, `prefetchHits`, `prefetchWaits`, `prefetchDirect`, and `prefetchPeakMiB`. `pull_resources` holds the CPU/RAM samples taken during the pull, charted under "Resource usage during pull".
 
 ## Lore adapter notes
 
