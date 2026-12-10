@@ -619,11 +619,14 @@ jobs:
             createIco().catch(e => { console.error(e); process.exit(1); });
           "
 
+      # yarn, not npx: on Windows some npm versions launch the node_modules/.bin
+      # .cmd shim so it resolves the script against the wrong directory.
       - name: Build app
+        shell: bash
         run: |
           cd src/clients/desktop
-          npx tsc
-          npx vite build
+          yarn tsc
+          yarn vite build
 
       - name: Strip deps before packaging (all bundled by Vite)
         shell: bash
@@ -745,15 +748,19 @@ jobs:
           AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
         shell: pwsh
+        # The strip step removed the workspaces, so yarn no longer treats the
+        # desktop package as part of the project; run the hoisted CLI directly
+        # instead of through npx's .cmd shim.
         run: |
           cd src/clients/desktop
-          npx electron-builder --win --x64 --publish never
+          node ../../../node_modules/electron-builder/cli.js --win --x64 --publish never
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Package installer (Linux)
         if: runner.os == 'Linux'
         run: |
           cd src/clients/desktop
-          npx electron-builder --linux deb rpm --x64 --publish never
+          node ../../../node_modules/electron-builder/cli.js --linux deb rpm --x64 --publish never
 
       - name: Package installer (macOS)
         if: runner.os == 'macOS'
@@ -771,7 +778,7 @@ jobs:
           identity="${identity#Developer ID Application: }"
           identity="${identity#Developer ID Installer: }"
           export CSC_NAME="$identity"
-          npx electron-builder --mac pkg --${{ matrix.electron_arch }} --publish never
+          node ../../../node_modules/electron-builder/cli.js --mac pkg --${{ matrix.electron_arch }} --publish never
 
       - name: Upload installer artifacts
         uses: actions/upload-artifact@v7
