@@ -96,6 +96,7 @@ write_timings_json() {
   local meta_run_tag="${RUN_TAG:-}"
   local meta_region="${REGION:-}"
   local meta_size="${DROPLET_SIZE:-}"
+  local meta_client_env="${CLIENT_ENV:-}"
 
   # Pass the parallel arrays to Node via a TSV on stdin: group<TAB>name<TAB>value
   {
@@ -131,11 +132,17 @@ write_timings_json() {
         run_tag: process.argv[2] || null,
         region: process.argv[3] || null,
         droplet_size: process.argv[4] || null,
+        client_env: Object.fromEntries(
+          (process.argv[6] || "").split(" ").filter(Boolean).map((p) => {
+            const i = p.indexOf("=");
+            return [p.slice(0, i), p.slice(i + 1)];
+          }),
+        ),
         recorded_at: new Date().toISOString(),
       },
     };
     fs.writeFileSync(process.argv[5], JSON.stringify(out, null, 2) + "\n");
-  ' "$vcs" "$meta_run_tag" "$meta_region" "$meta_size" "$out"
+  ' "$vcs" "$meta_run_tag" "$meta_region" "$meta_size" "$out" "$meta_client_env"
 
   log "wrote timings to ${out}"
 }

@@ -277,12 +277,15 @@ cmake --build . --parallel
 test -x ./chk
 EOF
 
-  log "starting daemon in background"
-  on_client "DAEMON_DIR='${DAEMON_DIR}' bash -seuo pipefail" <<'EOF'
+  # CLIENT_ENV is the config's client_env as NAME=value words, checked by the
+  # workflow to hold no shell metacharacters.
+  log "starting daemon in background${CLIENT_ENV:+ with ${CLIENT_ENV}}"
+  on_client "DAEMON_DIR='${DAEMON_DIR}' CLIENT_ENV='${CLIENT_ENV:-}' bash -seuo pipefail" <<'EOF'
 cd "$DAEMON_DIR"
 # lib/bin.js exists after `yarn build`; run it headless as root so it reads
 # /root/.checkpoint. Wait for the default daemon port (13010).
-nohup node lib/bin.js >/var/log/checkpoint-daemon.log 2>&1 &
+# shellcheck disable=SC2086 # CLIENT_ENV is split into NAME=value words on purpose
+env $CLIENT_ENV nohup node lib/bin.js >/var/log/checkpoint-daemon.log 2>&1 &
 for i in $(seq 1 30); do
   if curl -sf http://127.0.0.1:13010 >/dev/null 2>&1; then echo "daemon up"; break; fi
   echo "  waiting for daemon... ($i/30)"; sleep 2

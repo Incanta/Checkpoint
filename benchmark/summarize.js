@@ -588,6 +588,10 @@ const meta = runs[0] && runs[0].meta ? runs[0].meta : {};
 out.push("### Run metadata\n");
 out.push(`- Region: \`${meta.region || "?"}\``);
 out.push(`- Droplet size: \`${meta.droplet_size || "?"}\``);
+const clientEnv = Object.entries(meta.client_env || {});
+if (clientEnv.length) {
+  out.push(`- Client environment: ${clientEnv.map(([k, v]) => `\`${k}=${v}\``).join(", ")}`);
+}
 out.push(`- Run tag: \`${meta.run_tag || "?"}\``);
 out.push(`- Recorded: \`${meta.recorded_at || "?"}\``);
 out.push("");

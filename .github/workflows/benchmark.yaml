@@ -23,6 +23,7 @@ on:
           - titan-4vcpu-32gb
           - titan-4vcpu-16gb
           - titan-checkpoint
+          - titan-checkpoint-threads16
           - titan-checkpoint-lore
           - lyra
 
@@ -49,6 +50,7 @@ jobs:
       tarball_url: ${{ steps.cfg.outputs.tarball_url }}
       checkpoint_version: ${{ steps.cfg.outputs.checkpoint_version }}
       keep_droplets: ${{ steps.cfg.outputs.keep_droplets }}
+      client_env: ${{ steps.cfg.outputs.client_env }}
     steps:
       - uses: actions/checkout@v6
       - name: Select config profile
@@ -92,6 +94,24 @@ jobs:
             set("tarball_url", c.tarball_url || "");
             set("checkpoint_version", c.checkpoint_version || "");
             set("keep_droplets", String(!!c.keep_droplets));
+            // Extra environment for the Checkpoint client daemon, e.g.
+            // { "CHECKPOINT_PULL_PREFETCH_THREADS": "16" }. It reaches a shell
+            // on the client, so names and values are held to a safe alphabet.
+            const env = c.client_env || {};
+            if (typeof env !== "object" || Array.isArray(env)) {
+              console.error("::error::client_env must be an object of NAME: value");
+              process.exit(1);
+            }
+            const pairs = [];
+            for (const [k, v] of Object.entries(env)) {
+              const value = String(v);
+              if (!/^CHECKPOINT_[A-Z0-9_]+$/.test(k) || !/^[A-Za-z0-9._-]*$/.test(value)) {
+                console.error(`::error::client_env entry ${k}=${value} is not allowed (CHECKPOINT_* names; letters, digits, . _ - in values)`);
+                process.exit(1);
+              }
+              pairs.push(`${k}=${value}`);
+            }
+            set("client_env", pairs.join(" "));
           '
 
   # --------------------------------------------------------------------------
@@ -116,6 +136,7 @@ jobs:
       SMALL_CHANGE_FILE_SMALL: ${{ needs.config.outputs.small_change_file_small }}
       TARBALL_URL: ${{ needs.config.outputs.tarball_url }}
       CHECKPOINT_VERSION: ${{ needs.config.outputs.checkpoint_version }}
+      CLIENT_ENV: ${{ needs.config.outputs.client_env }}
       SPACES_ACCESS_KEY_ID: ${{ secrets.SPACES_ACCESS_KEY_ID }}
       SPACES_SECRET_ACCESS_KEY: ${{ secrets.SPACES_SECRET_ACCESS_KEY }}
     steps:
