@@ -76,12 +76,30 @@ emit SERVER_VOL_ID "$SERVER_VOL_ID"
 emit SERVER_VOLUME_NAME "$SERVER_VOLUME_NAME"
 
 log "creating droplets ${SERVER_NAME} and ${CLIENT_NAME} (size=${DROPLET_SIZE})"
-# Create both droplets in one call; --wait blocks until they are active.
-doctl compute droplet create "$SERVER_NAME" "$CLIENT_NAME" \
-  --region "$REGION" --size "$DROPLET_SIZE" --image "$IMAGE" \
-  --vpc-uuid "$VPC_ID" --ssh-keys "$SSH_FINGERPRINT" \
-  --tag-name "$RUN_TAG" --wait \
-  --format ID,Name --no-header >/dev/null
+# Create both droplets in one call; --wait blocks until they are active. A VPC
+# created moments ago can still be refused ("subnet status is not available",
+# 404), so retry with backoff, but only while no droplet of this run exists:
+# a failure after one was created (e.g. --wait timing out) must not create a
+# second pair. Teardown removes whatever a failed run leaves, by tag.
+for attempt in 1 2 3 4 5; do
+  create_err="$(mktemp)"
+  if doctl compute droplet create "$SERVER_NAME" "$CLIENT_NAME" \
+    --region "$REGION" --size "$DROPLET_SIZE" --image "$IMAGE" \
+    --vpc-uuid "$VPC_ID" --ssh-keys "$SSH_FINGERPRINT" \
+    --tag-name "$RUN_TAG" --wait \
+    --format ID,Name --no-header >/dev/null 2>"$create_err"; then
+    rm -f "$create_err"
+    break
+  fi
+  log "  droplet create attempt ${attempt}/5 failed: $(head -c 500 "$create_err")"
+  rm -f "$create_err"
+  existing="$(doctl compute droplet list --tag-name "$RUN_TAG" --format ID --no-header || echo "unknown")"
+  if [ -n "$existing" ]; then
+    die "droplet create failed after creating droplets for ${RUN_TAG} (${existing//$'\n'/ }); not retrying"
+  fi
+  [ "$attempt" -lt 5 ] || die "failed to create droplets after 5 attempts (see errors above)"
+  sleep $(( attempt * 10 ))
+done
 
 # Resolve IDs and IPs per droplet by name (avoids parsing the create output).
 get_field() { # name field
