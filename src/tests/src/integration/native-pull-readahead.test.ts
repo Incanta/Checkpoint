@@ -475,17 +475,26 @@ describe.skipIf(!enabled)("native pull: blocks shared between files", () => {
   }, 180_000);
 
   it("downloads a block again when the spill directory cannot be made", async () => {
-    const root = await freshTarget();
-    // A file where the spill directory would go.
-    await mkdir(path.join(root, ".checkpoint"), { recursive: true });
-    await writeFile(spillRoot(root), "not a directory");
-    const { result, blocks, totalGets } = await tightPull(root);
+    // A pull tries to spill only when the budget runs out before a block's
+    // last read, which depends on how the job threads interleave, so pull
+    // until one has tried.
+    let failedOnce = false;
+    for (let attempt = 0; attempt < 5 && !failedOnce; attempt++) {
+      const root = await freshTarget();
+      // A file where the spill directory would go.
+      await mkdir(path.join(root, ".checkpoint"), { recursive: true });
+      await writeFile(spillRoot(root), "not a directory");
+      const { result, blocks, totalGets } = await tightPull(root);
 
-    expect(Number(result["prefetchSpillFailed"])).toBe(1);
-    expect(Number(result["prefetchSpilled"])).toBe(0);
-    expect(totalGets).toBe(blocks + Number(result["prefetchRefetched"]));
-    expect(await readFile(spillRoot(root), "utf8")).toBe("not a directory");
-  }, 180_000);
+      // The first failed write turns spilling off for the rest of the pull.
+      expect(Number(result["prefetchSpillFailed"])).toBeLessThanOrEqual(1);
+      expect(Number(result["prefetchSpilled"])).toBe(0);
+      expect(totalGets).toBe(blocks + Number(result["prefetchRefetched"]));
+      expect(await readFile(spillRoot(root), "utf8")).toBe("not a directory");
+      failedOnce = Number(result["prefetchSpillFailed"]) === 1;
+    }
+    expect(failedOnce, "no pull ran out of budget").toBe(true);
+  }, 300_000);
 
   it("writes every file with the read-ahead turned off", async () => {
     setEnv("CHECKPOINT_PULL_PREFETCH_MIB", "0");
