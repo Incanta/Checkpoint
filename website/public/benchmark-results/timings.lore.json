@@ -3,28 +3,31 @@
   "phases": {
     "add_ignore": 1,
     "submit_ignore": 1,
-    "add_all": 8,
-    "commit_all": 237,
-    "submit_all": 4,
-    "status": 23,
-    "pull_elsewhere": 223,
+    "add_all": 9,
+    "commit_all": 224,
+    "submit_all": 3,
+    "status": 20,
+    "pull_elsewhere": 239,
     "update_large_submit": 5,
     "update_small_submit": 2
   },
   "payload": {
-    "payload_download": 216,
-    "payload_extract": 442
+    "payload_download": 212,
+    "payload_extract": 403
   },
   "storage": {
     "update_large_delta_bytes": 1085440,
-    "update_small_delta_bytes": 118784
+    "update_small_delta_bytes": 122880
   },
   "submit_stages": {},
+  "pull_stages": {},
+  "pull_counts": {},
   "meta": {
-    "run_tag": "bench-47710429468-1-lore",
+    "run_tag": "bench-48736638701-1-lore",
     "region": "sfo3",
     "droplet_size": "g-4vcpu-16gb",
-    "recorded_at": "2026-12-06T22:51:55.820Z"
+    "client_env": {},
+    "recorded_at": "2026-12-11T07:54:44.438Z"
   },
   "resources": {
     "interval_s": 30,
@@ -32,91 +35,174 @@
     "client": [
       {
         "t": 30,
-        "cpu_pct": 77,
-        "ram_gb": 1.97
+        "cpu_pct": 62,
+        "ram_gb": 1.92
       },
       {
         "t": 60,
-        "cpu_pct": 93,
-        "ram_gb": 2.04
+        "cpu_pct": 73,
+        "ram_gb": 1.97
       },
       {
         "t": 90,
-        "cpu_pct": 88,
-        "ram_gb": 2.08
+        "cpu_pct": 69,
+        "ram_gb": 1.97
       },
       {
         "t": 120,
-        "cpu_pct": 93,
-        "ram_gb": 2.15
+        "cpu_pct": 70,
+        "ram_gb": 1.98
       },
       {
         "t": 150,
-        "cpu_pct": 89,
-        "ram_gb": 2.16
+        "cpu_pct": 91,
+        "ram_gb": 1.99
       },
       {
         "t": 180,
         "cpu_pct": 89,
-        "ram_gb": 2.14
+        "ram_gb": 2.16
       },
       {
         "t": 210,
-        "cpu_pct": 92,
-        "ram_gb": 2.14
-      },
-      {
-        "t": 240,
-        "cpu_pct": 91,
-        "ram_gb": 2.46
+        "cpu_pct": 94,
+        "ram_gb": 1.98
       }
     ],
     "server": [
       {
         "t": 30,
-        "cpu_pct": 31,
-        "ram_gb": 1.54
+        "cpu_pct": 34,
+        "ram_gb": 1.78
       },
       {
         "t": 60,
-        "cpu_pct": 54,
-        "ram_gb": 1.39
+        "cpu_pct": 57,
+        "ram_gb": 1.58
       },
       {
-        "t": 90,
-        "cpu_pct": 53,
-        "ram_gb": 0.91
-      },
-      {
-        "t": 120,
-        "cpu_pct": 49,
+        "t": 91,
+        "cpu_pct": 55,
         "ram_gb": 0.93
       },
       {
-        "t": 150,
-        "cpu_pct": 52,
+        "t": 121,
+        "cpu_pct": 54,
+        "ram_gb": 0.97
+      },
+      {
+        "t": 151,
+        "cpu_pct": 57,
+        "ram_gb": 0.96
+      },
+      {
+        "t": 181,
+        "cpu_pct": 56,
         "ram_gb": 0.95
+      },
+      {
+        "t": 211,
+        "cpu_pct": 58,
+        "ram_gb": 0.98
+      }
+    ]
+  },
+  "pull_resources": {
+    "interval_s": 30,
+    "label_every": "minute",
+    "client": [
+      {
+        "t": 30,
+        "cpu_pct": 43,
+        "ram_gb": 0.99
+      },
+      {
+        "t": 60,
+        "cpu_pct": 45,
+        "ram_gb": 1.07
+      },
+      {
+        "t": 90,
+        "cpu_pct": 49,
+        "ram_gb": 1.18
+      },
+      {
+        "t": 120,
+        "cpu_pct": 50,
+        "ram_gb": 1.18
+      },
+      {
+        "t": 150,
+        "cpu_pct": 53,
+        "ram_gb": 1.41
       },
       {
         "t": 180,
-        "cpu_pct": 50,
-        "ram_gb": 0.92
+        "cpu_pct": 47,
+        "ram_gb": 1.23
       },
       {
         "t": 210,
-        "cpu_pct": 47,
-        "ram_gb": 0.95
+        "cpu_pct": 41,
+        "ram_gb": 1.16
       },
       {
         "t": 240,
-        "cpu_pct": 52,
-        "ram_gb": 0.95
+        "cpu_pct": 41,
+        "ram_gb": 1.1
+      }
+    ],
+    "server": [
+      {
+        "t": 30,
+        "cpu_pct": 41,
+        "ram_gb": 1.28
+      },
+      {
+        "t": 60,
+        "cpu_pct": 41,
+        "ram_gb": 1.29
+      },
+      {
+        "t": 90,
+        "cpu_pct": 41,
+        "ram_gb": 1.26
+      },
+      {
+        "t": 120,
+        "cpu_pct": 41,
+        "ram_gb": 1.25
+      },
+      {
+        "t": 150,
+        "cpu_pct": 41,
+        "ram_gb": 1.25
+      },
+      {
+        "t": 180,
+        "cpu_pct": 40,
+        "ram_gb": 1.34
+      },
+      {
+        "t": 210,
+        "cpu_pct": 40,
+        "ram_gb": 1.37
+      },
+      {
+        "t": 240,
+        "cpu_pct": 38,
+        "ram_gb": 1.38
       }
     ]
   },
   "verify": {
     "pull_manifest_sha256": "590c96bd2caf88ba471f5e6712e6b033b252259c26daac24ef41fd74e7b3efaf",
     "pull_file_count": 193925,
-    "pull_bytes": 52816906788
+    "pull_bytes": 52816906788,
+    "content_status": "MATCH",
+    "content_source_sha256": "8f43907757c33f89b7ac76e9a020883ee6e20587dad54f795b17314e6ad35a92",
+    "content_pull_sha256": "8f43907757c33f89b7ac76e9a020883ee6e20587dad54f795b17314e6ad35a92",
+    "content_file_count": 193923,
+    "content_differing_entries": 0
   }
 }

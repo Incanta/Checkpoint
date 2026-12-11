@@ -67,16 +67,27 @@ export default function Hero() {
         <div className="flex justify-center mb-6">
           <a
             href="#performance"
-            className="inline-flex items-center gap-3 glass-primary rounded-full px-6 py-2.5 transition-all hover:scale-[1.03] hover:shadow-lg hover:shadow-primary/20"
+            className="inline-flex items-center gap-4 glass-primary rounded-2xl pl-6 pr-5 py-3 transition-all hover:scale-[1.03] hover:shadow-lg hover:shadow-primary/20"
           >
-            <span className="text-sm sm:text-base font-medium text-foreground">
-              up to
-            </span>
-            <span className="text-2xl sm:text-3xl font-extrabold bg-gradient-to-r from-primary-light to-accent bg-clip-text text-transparent">
-              34%
-            </span>
-            <span className="text-sm sm:text-base font-medium text-foreground">
-              faster than Perforce
+            <span className="grid grid-cols-[auto_auto_auto] items-baseline gap-x-3 leading-tight">
+              <span className="text-right text-sm sm:text-base font-medium text-muted">
+                up to
+              </span>
+              <span className="text-right tabular-nums text-2xl sm:text-3xl font-extrabold bg-gradient-to-r from-primary-light to-accent bg-clip-text text-transparent">
+                68%
+              </span>
+              <span className="text-left text-sm sm:text-base font-medium text-foreground">
+                faster than Perforce
+              </span>
+              <span className="text-right text-sm sm:text-base font-medium text-muted">
+                and
+              </span>
+              <span className="text-right tabular-nums text-2xl sm:text-3xl font-extrabold bg-gradient-to-r from-primary-light to-accent bg-clip-text text-transparent">
+                97%
+              </span>
+              <span className="text-left text-sm sm:text-base font-medium text-foreground">
+                faster than Git
+              </span>
             </span>
             <svg
               className="w-4 h-4 text-muted"

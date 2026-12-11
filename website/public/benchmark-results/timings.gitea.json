@@ -2,29 +2,32 @@
   "vcs": "gitea",
   "phases": {
     "add_ignore": 1,
-    "submit_ignore": 2,
-    "add_all": 693,
-    "commit_all": 62,
-    "submit_all": 11145,
-    "status": 16,
-    "pull_elsewhere": 1574,
-    "update_large_submit": 235,
-    "update_small_submit": 166
+    "submit_ignore": 1,
+    "add_all": 560,
+    "commit_all": 31,
+    "submit_all": 11336,
+    "status": 14,
+    "pull_elsewhere": 1067,
+    "update_large_submit": 172,
+    "update_small_submit": 155
   },
   "payload": {
-    "payload_download": 227,
-    "payload_extract": 462
+    "payload_download": 220,
+    "payload_extract": 397
   },
   "storage": {
     "update_large_delta_bytes": 632147968,
-    "update_small_delta_bytes": 65536
+    "update_small_delta_bytes": 69632
   },
   "submit_stages": {},
+  "pull_stages": {},
+  "pull_counts": {},
   "meta": {
-    "run_tag": "bench-47710429468-1-gitea",
+    "run_tag": "bench-48736638701-1-gitea",
     "region": "sfo3",
     "droplet_size": "g-4vcpu-16gb",
-    "recorded_at": "2026-12-07T02:36:32.317Z"
+    "client_env": {},
+    "recorded_at": "2026-12-11T11:29:12.273Z"
   },
   "resources": {
     "interval_s": 30,
@@ -32,697 +35,697 @@
     "client": [
       {
         "t": 30,
-        "cpu_pct": 26,
+        "cpu_pct": 27,
         "ram_gb": 0.66
       },
       {
         "t": 60,
-        "cpu_pct": 29,
-        "ram_gb": 0.67
+        "cpu_pct": 27,
+        "ram_gb": 0.66
       },
       {
         "t": 90,
-        "cpu_pct": 29,
-        "ram_gb": 0.67
+        "cpu_pct": 28,
+        "ram_gb": 0.64
       },
       {
         "t": 120,
-        "cpu_pct": 30,
-        "ram_gb": 0.64
+        "cpu_pct": 29,
+        "ram_gb": 0.65
       },
       {
         "t": 150,
         "cpu_pct": 28,
-        "ram_gb": 0.65
+        "ram_gb": 0.66
       },
       {
         "t": 180,
-        "cpu_pct": 29,
+        "cpu_pct": 28,
         "ram_gb": 0.64
       },
       {
         "t": 210,
-        "cpu_pct": 30,
+        "cpu_pct": 29,
         "ram_gb": 0.65
       },
       {
         "t": 240,
         "cpu_pct": 28,
-        "ram_gb": 0.66
+        "ram_gb": 0.68
       },
       {
         "t": 270,
-        "cpu_pct": 29,
-        "ram_gb": 0.65
+        "cpu_pct": 28,
+        "ram_gb": 0.64
       },
       {
         "t": 300,
-        "cpu_pct": 29,
-        "ram_gb": 0.65
+        "cpu_pct": 28,
+        "ram_gb": 0.67
       },
       {
         "t": 330,
         "cpu_pct": 29,
-        "ram_gb": 0.64
+        "ram_gb": 0.65
       },
       {
         "t": 360,
-        "cpu_pct": 29,
-        "ram_gb": 0.64
-      },
-      {
-        "t": 390,
-        "cpu_pct": 29,
-        "ram_gb": 0.64
-      },
-      {
-        "t": 420,
         "cpu_pct": 20,
-        "ram_gb": 0.69
-      },
-      {
-        "t": 450,
-        "cpu_pct": 15,
-        "ram_gb": 0.69
-      },
-      {
-        "t": 480,
-        "cpu_pct": 15,
         "ram_gb": 0.7
       },
       {
-        "t": 510,
+        "t": 390,
+        "cpu_pct": 14,
+        "ram_gb": 0.73
+      },
+      {
+        "t": 420,
         "cpu_pct": 15,
+        "ram_gb": 0.73
+      },
+      {
+        "t": 450,
+        "cpu_pct": 14,
         "ram_gb": 0.72
       },
       {
-        "t": 540,
+        "t": 480,
         "cpu_pct": 10,
+        "ram_gb": 0.76
+      },
+      {
+        "t": 510,
+        "cpu_pct": 13,
+        "ram_gb": 0.74
+      },
+      {
+        "t": 540,
+        "cpu_pct": 25,
         "ram_gb": 0.75
       },
       {
         "t": 570,
-        "cpu_pct": 8,
-        "ram_gb": 0.74
+        "cpu_pct": 22,
+        "ram_gb": 0.82
       },
       {
         "t": 600,
-        "cpu_pct": 10,
-        "ram_gb": 0.75
+        "cpu_pct": 28,
+        "ram_gb": 0.93
       },
       {
         "t": 630,
-        "cpu_pct": 11,
-        "ram_gb": 0.72
-      },
-      {
-        "t": 660,
-        "cpu_pct": 25,
-        "ram_gb": 0.75
-      },
-      {
-        "t": 690,
-        "cpu_pct": 25,
-        "ram_gb": 0.75
-      },
-      {
-        "t": 720,
-        "cpu_pct": 23,
-        "ram_gb": 0.76
-      },
-      {
-        "t": 750,
-        "cpu_pct": 13,
-        "ram_gb": 1.03
-      },
-      {
-        "t": 780,
-        "cpu_pct": 20,
+        "cpu_pct": 19,
         "ram_gb": 0.94
       },
       {
-        "t": 810,
-        "cpu_pct": 19,
-        "ram_gb": 0.97
+        "t": 660,
+        "cpu_pct": 18,
+        "ram_gb": 0.93
       },
       {
-        "t": 840,
-        "cpu_pct": 17,
-        "ram_gb": 0.95
-      },
-      {
-        "t": 870,
-        "cpu_pct": 17,
-        "ram_gb": 0.98
-      },
-      {
-        "t": 900,
+        "t": 690,
         "cpu_pct": 17,
         "ram_gb": 1.01
       },
       {
-        "t": 930,
+        "t": 720,
         "cpu_pct": 17,
-        "ram_gb": 0.97
+        "ram_gb": 0.98
+      },
+      {
+        "t": 750,
+        "cpu_pct": 34,
+        "ram_gb": 0.98
+      },
+      {
+        "t": 780,
+        "cpu_pct": 42,
+        "ram_gb": 0.94
+      },
+      {
+        "t": 810,
+        "cpu_pct": 14,
+        "ram_gb": 1.06
+      },
+      {
+        "t": 840,
+        "cpu_pct": 3,
+        "ram_gb": 1.11
+      },
+      {
+        "t": 870,
+        "cpu_pct": 2,
+        "ram_gb": 1.11
+      },
+      {
+        "t": 900,
+        "cpu_pct": 2,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 930,
+        "cpu_pct": 1,
+        "ram_gb": 0.92
       },
       {
         "t": 960,
-        "cpu_pct": 17,
-        "ram_gb": 0.96
+        "cpu_pct": 4,
+        "ram_gb": 0.9
       },
       {
         "t": 990,
-        "cpu_pct": 18,
-        "ram_gb": 0.94
+        "cpu_pct": 2,
+        "ram_gb": 1.03
       },
       {
         "t": 1020,
-        "cpu_pct": 18,
-        "ram_gb": 0.94
+        "cpu_pct": 1,
+        "ram_gb": 0.91
       },
       {
         "t": 1050,
-        "cpu_pct": 41,
-        "ram_gb": 0.97
+        "cpu_pct": 1,
+        "ram_gb": 0.88
       },
       {
         "t": 1080,
-        "cpu_pct": 37,
-        "ram_gb": 0.84
+        "cpu_pct": 1,
+        "ram_gb": 0.87
       },
       {
         "t": 1110,
-        "cpu_pct": 33,
-        "ram_gb": 1.25
+        "cpu_pct": 2,
+        "ram_gb": 0.96
       },
       {
         "t": 1140,
         "cpu_pct": 4,
-        "ram_gb": 1.13
+        "ram_gb": 1.11
       },
       {
         "t": 1170,
-        "cpu_pct": 4,
-        "ram_gb": 1.14
+        "cpu_pct": 3,
+        "ram_gb": 1.12
       },
       {
         "t": 1200,
-        "cpu_pct": 3,
-        "ram_gb": 0.92
+        "cpu_pct": 2,
+        "ram_gb": 1.12
       },
       {
         "t": 1230,
-        "cpu_pct": 2,
-        "ram_gb": 0.91
+        "cpu_pct": 1,
+        "ram_gb": 1.12
       },
       {
         "t": 1260,
-        "cpu_pct": 7,
+        "cpu_pct": 0,
         "ram_gb": 1.12
       },
       {
         "t": 1290,
         "cpu_pct": 3,
-        "ram_gb": 1.18
+        "ram_gb": 0.89
       },
       {
         "t": 1320,
-        "cpu_pct": 2,
+        "cpu_pct": 1,
         "ram_gb": 1.12
       },
       {
         "t": 1350,
         "cpu_pct": 2,
-        "ram_gb": 1.15
+        "ram_gb": 0.88
       },
       {
         "t": 1380,
-        "cpu_pct": 1,
-        "ram_gb": 1.01
+        "cpu_pct": 2,
+        "ram_gb": 0.89
       },
       {
         "t": 1410,
-        "cpu_pct": 4,
-        "ram_gb": 1.12
+        "cpu_pct": 3,
+        "ram_gb": 0.89
       },
       {
         "t": 1440,
-        "cpu_pct": 9,
-        "ram_gb": 1.18
-      },
-      {
-        "t": 1470,
-        "cpu_pct": 6,
-        "ram_gb": 0.91
-      },
-      {
-        "t": 1500,
-        "cpu_pct": 3,
-        "ram_gb": 1.06
-      },
-      {
-        "t": 1530,
-        "cpu_pct": 1,
-        "ram_gb": 1.14
-      },
-      {
-        "t": 1560,
         "cpu_pct": 2,
-        "ram_gb": 1.18
-      },
-      {
-        "t": 1590,
-        "cpu_pct": 4,
-        "ram_gb": 1.12
-      },
-      {
-        "t": 1620,
-        "cpu_pct": 1,
-        "ram_gb": 1.12
-      },
-      {
-        "t": 1650,
-        "cpu_pct": 3,
-        "ram_gb": 0.91
-      },
-      {
-        "t": 1680,
-        "cpu_pct": 2,
-        "ram_gb": 1.11
-      },
-      {
-        "t": 1710,
-        "cpu_pct": 5,
-        "ram_gb": 1.13
-      },
-      {
-        "t": 1740,
-        "cpu_pct": 4,
-        "ram_gb": 1.16
-      },
-      {
-        "t": 1770,
-        "cpu_pct": 4,
-        "ram_gb": 1.07
-      },
-      {
-        "t": 1800,
-        "cpu_pct": 2,
-        "ram_gb": 0.89
-      },
-      {
-        "t": 1830,
-        "cpu_pct": 3,
-        "ram_gb": 1.17
-      },
-      {
-        "t": 1860,
-        "cpu_pct": 6,
-        "ram_gb": 1.15
-      },
-      {
-        "t": 1890,
-        "cpu_pct": 4,
-        "ram_gb": 1.18
-      },
-      {
-        "t": 1920,
-        "cpu_pct": 4,
-        "ram_gb": 0.94
-      },
-      {
-        "t": 1950,
-        "cpu_pct": 4,
-        "ram_gb": 1.16
-      },
-      {
-        "t": 1980,
-        "cpu_pct": 2,
-        "ram_gb": 1.15
-      },
-      {
-        "t": 2010,
-        "cpu_pct": 3,
-        "ram_gb": 0.89
-      },
-      {
-        "t": 2040,
-        "cpu_pct": 3,
-        "ram_gb": 1.15
-      },
-      {
-        "t": 2070,
-        "cpu_pct": 6,
-        "ram_gb": 0.93
-      },
-      {
-        "t": 2100,
-        "cpu_pct": 3,
-        "ram_gb": 0.93
-      },
-      {
-        "t": 2130,
-        "cpu_pct": 4,
-        "ram_gb": 1.15
-      },
-      {
-        "t": 2160,
-        "cpu_pct": 8,
-        "ram_gb": 1.14
-      },
-      {
-        "t": 2190,
-        "cpu_pct": 3,
-        "ram_gb": 1.16
-      },
-      {
-        "t": 2220,
-        "cpu_pct": 4,
-        "ram_gb": 1.13
-      },
-      {
-        "t": 2250,
-        "cpu_pct": 8,
-        "ram_gb": 1.09
-      },
-      {
-        "t": 2280,
-        "cpu_pct": 1,
-        "ram_gb": 1
-      },
-      {
-        "t": 2310,
-        "cpu_pct": 3,
-        "ram_gb": 0.91
-      },
-      {
-        "t": 2341,
-        "cpu_pct": 6,
-        "ram_gb": 0.96
-      },
-      {
-        "t": 2371,
-        "cpu_pct": 1,
-        "ram_gb": 0.94
-      },
-      {
-        "t": 2401,
-        "cpu_pct": 1,
-        "ram_gb": 0.95
-      },
-      {
-        "t": 2431,
-        "cpu_pct": 1,
-        "ram_gb": 0.96
-      },
-      {
-        "t": 2461,
-        "cpu_pct": 1,
-        "ram_gb": 1.07
-      },
-      {
-        "t": 2491,
-        "cpu_pct": 1,
-        "ram_gb": 1.1
-      },
-      {
-        "t": 2521,
-        "cpu_pct": 1,
-        "ram_gb": 1.13
-      },
-      {
-        "t": 2551,
-        "cpu_pct": 1,
-        "ram_gb": 1.14
-      },
-      {
-        "t": 2581,
-        "cpu_pct": 1,
-        "ram_gb": 1.14
-      },
-      {
-        "t": 2611,
-        "cpu_pct": 1,
-        "ram_gb": 1.15
-      },
-      {
-        "t": 2641,
-        "cpu_pct": 1,
-        "ram_gb": 1.15
-      },
-      {
-        "t": 2671,
-        "cpu_pct": 1,
-        "ram_gb": 1.15
-      },
-      {
-        "t": 2701,
-        "cpu_pct": 1,
-        "ram_gb": 1.15
-      },
-      {
-        "t": 2731,
-        "cpu_pct": 1,
-        "ram_gb": 1.16
-      },
-      {
-        "t": 2761,
-        "cpu_pct": 1,
-        "ram_gb": 1.15
-      },
-      {
-        "t": 2791,
-        "cpu_pct": 1,
-        "ram_gb": 1.15
-      },
-      {
-        "t": 2821,
-        "cpu_pct": 1,
-        "ram_gb": 0.91
-      },
-      {
-        "t": 2851,
-        "cpu_pct": 1,
-        "ram_gb": 0.91
-      },
-      {
-        "t": 2881,
-        "cpu_pct": 1,
-        "ram_gb": 0.91
-      },
-      {
-        "t": 2911,
-        "cpu_pct": 1,
-        "ram_gb": 0.92
-      },
-      {
-        "t": 2941,
-        "cpu_pct": 1,
-        "ram_gb": 0.92
-      },
-      {
-        "t": 2971,
-        "cpu_pct": 1,
-        "ram_gb": 0.91
-      },
-      {
-        "t": 3001,
-        "cpu_pct": 1,
-        "ram_gb": 0.91
-      },
-      {
-        "t": 3031,
-        "cpu_pct": 1,
-        "ram_gb": 0.91
-      },
-      {
-        "t": 3061,
-        "cpu_pct": 1,
-        "ram_gb": 0.92
-      },
-      {
-        "t": 3091,
-        "cpu_pct": 0,
-        "ram_gb": 0.92
-      },
-      {
-        "t": 3121,
-        "cpu_pct": 1,
-        "ram_gb": 0.91
-      },
-      {
-        "t": 3151,
-        "cpu_pct": 1,
-        "ram_gb": 0.91
-      },
-      {
-        "t": 3181,
-        "cpu_pct": 1,
-        "ram_gb": 0.92
-      },
-      {
-        "t": 3211,
-        "cpu_pct": 1,
-        "ram_gb": 0.91
-      },
-      {
-        "t": 3241,
-        "cpu_pct": 1,
-        "ram_gb": 0.91
-      },
-      {
-        "t": 3271,
-        "cpu_pct": 1,
-        "ram_gb": 0.91
-      },
-      {
-        "t": 3301,
-        "cpu_pct": 1,
-        "ram_gb": 0.91
-      },
-      {
-        "t": 3331,
-        "cpu_pct": 1,
-        "ram_gb": 0.91
-      },
-      {
-        "t": 3361,
-        "cpu_pct": 1,
-        "ram_gb": 0.91
-      },
-      {
-        "t": 3391,
-        "cpu_pct": 1,
-        "ram_gb": 0.91
-      },
-      {
-        "t": 3421,
-        "cpu_pct": 1,
-        "ram_gb": 0.91
-      },
-      {
-        "t": 3451,
-        "cpu_pct": 0,
-        "ram_gb": 0.91
-      },
-      {
-        "t": 3481,
-        "cpu_pct": 1,
-        "ram_gb": 0.91
-      },
-      {
-        "t": 3511,
-        "cpu_pct": 1,
-        "ram_gb": 0.91
-      },
-      {
-        "t": 3541,
-        "cpu_pct": 1,
-        "ram_gb": 0.91
-      },
-      {
-        "t": 3571,
-        "cpu_pct": 1,
-        "ram_gb": 0.91
-      },
-      {
-        "t": 3601,
-        "cpu_pct": 1,
-        "ram_gb": 0.91
-      },
-      {
-        "t": 3631,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
-      },
-      {
-        "t": 3661,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
-      },
-      {
-        "t": 3691,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
-      },
-      {
-        "t": 3721,
-        "cpu_pct": 0,
-        "ram_gb": 0.9
-      },
-      {
-        "t": 3751,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
-      },
-      {
-        "t": 3781,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
-      },
-      {
-        "t": 3811,
-        "cpu_pct": 1,
-        "ram_gb": 0.91
-      },
-      {
-        "t": 3841,
-        "cpu_pct": 0,
-        "ram_gb": 0.96
-      },
-      {
-        "t": 3871,
-        "cpu_pct": 0,
-        "ram_gb": 0.99
-      },
-      {
-        "t": 3901,
-        "cpu_pct": 1,
         "ram_gb": 1.02
       },
       {
-        "t": 3931,
-        "cpu_pct": 1,
-        "ram_gb": 1.06
-      },
-      {
-        "t": 3961,
-        "cpu_pct": 1,
-        "ram_gb": 1.13
-      },
-      {
-        "t": 3991,
-        "cpu_pct": 0,
-        "ram_gb": 1.16
-      },
-      {
-        "t": 4021,
-        "cpu_pct": 1,
+        "t": 1470,
+        "cpu_pct": 2,
         "ram_gb": 0.89
       },
       {
-        "t": 4051,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
-      },
-      {
-        "t": 4081,
-        "cpu_pct": 1,
-        "ram_gb": 0.98
-      },
-      {
-        "t": 4111,
+        "t": 1500,
         "cpu_pct": 1,
         "ram_gb": 1.04
       },
       {
-        "t": 4141,
+        "t": 1530,
         "cpu_pct": 1,
-        "ram_gb": 1.09
+        "ram_gb": 1.03
+      },
+      {
+        "t": 1560,
+        "cpu_pct": 3,
+        "ram_gb": 1.12
+      },
+      {
+        "t": 1590,
+        "cpu_pct": 2,
+        "ram_gb": 1.14
+      },
+      {
+        "t": 1620,
+        "cpu_pct": 3,
+        "ram_gb": 1.13
+      },
+      {
+        "t": 1650,
+        "cpu_pct": 3,
+        "ram_gb": 0.9
+      },
+      {
+        "t": 1680,
+        "cpu_pct": 2,
+        "ram_gb": 1.02
+      },
+      {
+        "t": 1710,
+        "cpu_pct": 1,
+        "ram_gb": 0.91
+      },
+      {
+        "t": 1740,
+        "cpu_pct": 3,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 1770,
+        "cpu_pct": 2,
+        "ram_gb": 0.98
+      },
+      {
+        "t": 1800,
+        "cpu_pct": 3,
+        "ram_gb": 1.12
+      },
+      {
+        "t": 1830,
+        "cpu_pct": 2,
+        "ram_gb": 1.14
+      },
+      {
+        "t": 1860,
+        "cpu_pct": 3,
+        "ram_gb": 1.02
+      },
+      {
+        "t": 1890,
+        "cpu_pct": 5,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 1920,
+        "cpu_pct": 2,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 1950,
+        "cpu_pct": 3,
+        "ram_gb": 0.95
+      },
+      {
+        "t": 1980,
+        "cpu_pct": 2,
+        "ram_gb": 1.12
+      },
+      {
+        "t": 2010,
+        "cpu_pct": 1,
+        "ram_gb": 1.13
+      },
+      {
+        "t": 2040,
+        "cpu_pct": 3,
+        "ram_gb": 1.12
+      },
+      {
+        "t": 2070,
+        "cpu_pct": 5,
+        "ram_gb": 1.16
+      },
+      {
+        "t": 2100,
+        "cpu_pct": 1,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 2130,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 2160,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 2190,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 2220,
+        "cpu_pct": 0,
+        "ram_gb": 0.9
+      },
+      {
+        "t": 2250,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 2280,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 2310,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 2340,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 2370,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 2400,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 2430,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 2460,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 2491,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 2521,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 2551,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 2581,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 2611,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 2641,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 2671,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 2701,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 2731,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 2761,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 2791,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 2821,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 2851,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 2881,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 2911,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 2941,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 2971,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 3001,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 3031,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 3061,
+        "cpu_pct": 0,
+        "ram_gb": 0.9
+      },
+      {
+        "t": 3091,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 3121,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 3151,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 3181,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 3211,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 3241,
+        "cpu_pct": 0,
+        "ram_gb": 0.9
+      },
+      {
+        "t": 3271,
+        "cpu_pct": 0,
+        "ram_gb": 0.9
+      },
+      {
+        "t": 3301,
+        "cpu_pct": 0,
+        "ram_gb": 0.9
+      },
+      {
+        "t": 3331,
+        "cpu_pct": 0,
+        "ram_gb": 0.91
+      },
+      {
+        "t": 3361,
+        "cpu_pct": 0,
+        "ram_gb": 0.91
+      },
+      {
+        "t": 3391,
+        "cpu_pct": 0,
+        "ram_gb": 0.96
+      },
+      {
+        "t": 3421,
+        "cpu_pct": 0,
+        "ram_gb": 1.01
+      },
+      {
+        "t": 3451,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 3481,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 3511,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 3541,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 3571,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 3601,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 3631,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 3661,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 3691,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 3721,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 3751,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 3781,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 3811,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 3841,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 3871,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 3901,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 3931,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 3961,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 3991,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 4021,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 4051,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 4081,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 4111,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 4141,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
       },
       {
         "t": 4171,
-        "cpu_pct": 1,
+        "cpu_pct": 0,
         "ram_gb": 0.89
       },
       {
@@ -732,117 +735,117 @@
       },
       {
         "t": 4231,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
+        "cpu_pct": 0,
+        "ram_gb": 0.89
       },
       {
         "t": 4261,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
+        "cpu_pct": 0,
+        "ram_gb": 0.89
       },
       {
         "t": 4291,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
+        "cpu_pct": 0,
+        "ram_gb": 0.89
       },
       {
         "t": 4321,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
+        "cpu_pct": 0,
+        "ram_gb": 0.89
       },
       {
         "t": 4351,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
+        "cpu_pct": 0,
+        "ram_gb": 0.89
       },
       {
         "t": 4381,
         "cpu_pct": 0,
-        "ram_gb": 0.9
+        "ram_gb": 0.89
       },
       {
         "t": 4411,
         "cpu_pct": 0,
-        "ram_gb": 0.9
+        "ram_gb": 0.89
       },
       {
         "t": 4441,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
+        "cpu_pct": 0,
+        "ram_gb": 0.89
       },
       {
         "t": 4471,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
+        "cpu_pct": 0,
+        "ram_gb": 0.89
       },
       {
         "t": 4501,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
+        "cpu_pct": 0,
+        "ram_gb": 0.89
       },
       {
         "t": 4531,
         "cpu_pct": 0,
-        "ram_gb": 0.9
+        "ram_gb": 0.89
       },
       {
         "t": 4561,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
-      },
-      {
-        "t": 4591,
-        "cpu_pct": 1,
-        "ram_gb": 0.89
-      },
-      {
-        "t": 4621,
-        "cpu_pct": 1,
-        "ram_gb": 0.89
-      },
-      {
-        "t": 4651,
-        "cpu_pct": 1,
-        "ram_gb": 0.89
-      },
-      {
-        "t": 4681,
         "cpu_pct": 0,
         "ram_gb": 0.89
       },
       {
+        "t": 4591,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 4621,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 4651,
+        "cpu_pct": 0,
+        "ram_gb": 0.93
+      },
+      {
+        "t": 4681,
+        "cpu_pct": 0,
+        "ram_gb": 1.12
+      },
+      {
         "t": 4711,
-        "cpu_pct": 1,
+        "cpu_pct": 0,
         "ram_gb": 0.89
       },
       {
         "t": 4741,
-        "cpu_pct": 1,
+        "cpu_pct": 0,
         "ram_gb": 0.89
       },
       {
         "t": 4771,
-        "cpu_pct": 1,
+        "cpu_pct": 0,
         "ram_gb": 0.89
       },
       {
         "t": 4801,
-        "cpu_pct": 1,
+        "cpu_pct": 0,
         "ram_gb": 0.89
       },
       {
         "t": 4831,
-        "cpu_pct": 1,
-        "ram_gb": 0.89
+        "cpu_pct": 0,
+        "ram_gb": 0.88
       },
       {
         "t": 4861,
-        "cpu_pct": 1,
+        "cpu_pct": 0,
         "ram_gb": 0.89
       },
       {
         "t": 4891,
-        "cpu_pct": 1,
+        "cpu_pct": 0,
         "ram_gb": 0.89
       },
       {
@@ -852,112 +855,112 @@
       },
       {
         "t": 4951,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
+        "cpu_pct": 0,
+        "ram_gb": 0.89
       },
       {
         "t": 4981,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
+        "cpu_pct": 0,
+        "ram_gb": 0.89
       },
       {
         "t": 5011,
-        "cpu_pct": 1,
-        "ram_gb": 0.96
+        "cpu_pct": 0,
+        "ram_gb": 0.89
       },
       {
         "t": 5041,
-        "cpu_pct": 1,
-        "ram_gb": 0.98
+        "cpu_pct": 0,
+        "ram_gb": 0.89
       },
       {
         "t": 5071,
-        "cpu_pct": 1,
-        "ram_gb": 1.04
+        "cpu_pct": 0,
+        "ram_gb": 0.89
       },
       {
         "t": 5101,
-        "cpu_pct": 1,
-        "ram_gb": 1.1
+        "cpu_pct": 0,
+        "ram_gb": 0.89
       },
       {
         "t": 5131,
-        "cpu_pct": 1,
-        "ram_gb": 1.14
+        "cpu_pct": 0,
+        "ram_gb": 0.89
       },
       {
         "t": 5161,
-        "cpu_pct": 1,
-        "ram_gb": 1.14
+        "cpu_pct": 0,
+        "ram_gb": 0.89
       },
       {
         "t": 5191,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
+        "cpu_pct": 0,
+        "ram_gb": 0.89
       },
       {
         "t": 5221,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
+        "cpu_pct": 0,
+        "ram_gb": 0.89
       },
       {
         "t": 5251,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
+        "cpu_pct": 0,
+        "ram_gb": 0.89
       },
       {
         "t": 5281,
         "cpu_pct": 0,
-        "ram_gb": 0.9
+        "ram_gb": 0.89
       },
       {
         "t": 5311,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
+        "cpu_pct": 0,
+        "ram_gb": 0.89
       },
       {
         "t": 5341,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
+        "cpu_pct": 0,
+        "ram_gb": 0.89
       },
       {
         "t": 5371,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
+        "cpu_pct": 0,
+        "ram_gb": 0.89
       },
       {
         "t": 5401,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
+        "cpu_pct": 0,
+        "ram_gb": 0.89
       },
       {
         "t": 5431,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
+        "cpu_pct": 0,
+        "ram_gb": 0.89
       },
       {
         "t": 5461,
         "cpu_pct": 0,
-        "ram_gb": 0.9
+        "ram_gb": 0.89
       },
       {
         "t": 5491,
         "cpu_pct": 0,
-        "ram_gb": 0.9
+        "ram_gb": 0.89
       },
       {
         "t": 5521,
-        "cpu_pct": 1,
+        "cpu_pct": 0,
         "ram_gb": 0.89
       },
       {
         "t": 5551,
-        "cpu_pct": 1,
+        "cpu_pct": 0,
         "ram_gb": 0.89
       },
       {
         "t": 5581,
-        "cpu_pct": 1,
+        "cpu_pct": 0,
         "ram_gb": 0.89
       },
       {
@@ -967,477 +970,477 @@
       },
       {
         "t": 5641,
-        "cpu_pct": 1,
+        "cpu_pct": 0,
         "ram_gb": 0.89
       },
       {
         "t": 5671,
-        "cpu_pct": 1,
+        "cpu_pct": 0,
         "ram_gb": 0.89
       },
       {
         "t": 5701,
-        "cpu_pct": 1,
+        "cpu_pct": 0,
         "ram_gb": 0.89
       },
       {
         "t": 5731,
         "cpu_pct": 0,
-        "ram_gb": 0.89
+        "ram_gb": 0.93
       },
       {
         "t": 5761,
-        "cpu_pct": 1,
-        "ram_gb": 0.89
+        "cpu_pct": 0,
+        "ram_gb": 1.02
       },
       {
         "t": 5791,
-        "cpu_pct": 1,
-        "ram_gb": 0.89
+        "cpu_pct": 0,
+        "ram_gb": 1.01
       },
       {
         "t": 5821,
-        "cpu_pct": 1,
-        "ram_gb": 0.89
+        "cpu_pct": 0,
+        "ram_gb": 1.02
       },
       {
         "t": 5851,
-        "cpu_pct": 1,
-        "ram_gb": 0.89
+        "cpu_pct": 0,
+        "ram_gb": 1.05
       },
       {
         "t": 5881,
         "cpu_pct": 0,
-        "ram_gb": 1.09
+        "ram_gb": 1.05
       },
       {
         "t": 5911,
-        "cpu_pct": 1,
-        "ram_gb": 1.14
+        "cpu_pct": 0,
+        "ram_gb": 1.13
       },
       {
         "t": 5941,
-        "cpu_pct": 1,
+        "cpu_pct": 0,
         "ram_gb": 1.13
       },
       {
         "t": 5971,
-        "cpu_pct": 1,
-        "ram_gb": 1.14
-      },
-      {
-        "t": 6002,
         "cpu_pct": 0,
-        "ram_gb": 1.14
+        "ram_gb": 1.13
       },
       {
-        "t": 6032,
-        "cpu_pct": 1,
-        "ram_gb": 0.89
-      },
-      {
-        "t": 6062,
-        "cpu_pct": 1,
-        "ram_gb": 0.89
-      },
-      {
-        "t": 6092,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
-      },
-      {
-        "t": 6122,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
-      },
-      {
-        "t": 6152,
+        "t": 6001,
         "cpu_pct": 0,
-        "ram_gb": 0.89
+        "ram_gb": 1.13
       },
       {
-        "t": 6182,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
-      },
-      {
-        "t": 6212,
-        "cpu_pct": 1,
-        "ram_gb": 0.89
-      },
-      {
-        "t": 6242,
-        "cpu_pct": 1,
-        "ram_gb": 0.89
-      },
-      {
-        "t": 6272,
+        "t": 6031,
         "cpu_pct": 0,
-        "ram_gb": 0.9
+        "ram_gb": 1.13
       },
       {
-        "t": 6302,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
-      },
-      {
-        "t": 6332,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
-      },
-      {
-        "t": 6362,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
-      },
-      {
-        "t": 6392,
+        "t": 6061,
         "cpu_pct": 0,
-        "ram_gb": 0.9
+        "ram_gb": 1.13
       },
       {
-        "t": 6422,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
-      },
-      {
-        "t": 6452,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
-      },
-      {
-        "t": 6482,
+        "t": 6091,
         "cpu_pct": 0,
-        "ram_gb": 0.9
+        "ram_gb": 1.13
       },
       {
-        "t": 6512,
+        "t": 6121,
         "cpu_pct": 0,
-        "ram_gb": 0.9
+        "ram_gb": 1.13
       },
       {
-        "t": 6542,
+        "t": 6151,
         "cpu_pct": 0,
-        "ram_gb": 0.9
+        "ram_gb": 1.13
       },
       {
-        "t": 6572,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
-      },
-      {
-        "t": 6602,
-        "cpu_pct": 1,
-        "ram_gb": 0.89
-      },
-      {
-        "t": 6632,
-        "cpu_pct": 1,
-        "ram_gb": 0.89
-      },
-      {
-        "t": 6662,
+        "t": 6181,
         "cpu_pct": 0,
-        "ram_gb": 0.9
+        "ram_gb": 1.13
       },
       {
-        "t": 6692,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
-      },
-      {
-        "t": 6722,
+        "t": 6211,
         "cpu_pct": 0,
-        "ram_gb": 0.89
+        "ram_gb": 1.13
       },
       {
-        "t": 6752,
-        "cpu_pct": 1,
-        "ram_gb": 0.89
-      },
-      {
-        "t": 6782,
+        "t": 6241,
         "cpu_pct": 0,
-        "ram_gb": 0.89
+        "ram_gb": 1.12
       },
       {
-        "t": 6812,
-        "cpu_pct": 1,
-        "ram_gb": 0.89
-      },
-      {
-        "t": 6842,
-        "cpu_pct": 1,
-        "ram_gb": 0.89
-      },
-      {
-        "t": 6872,
-        "cpu_pct": 1,
-        "ram_gb": 0.89
-      },
-      {
-        "t": 6902,
+        "t": 6271,
         "cpu_pct": 0,
-        "ram_gb": 0.89
+        "ram_gb": 1.12
       },
       {
-        "t": 6932,
+        "t": 6301,
+        "cpu_pct": 0,
+        "ram_gb": 1.13
+      },
+      {
+        "t": 6331,
+        "cpu_pct": 0,
+        "ram_gb": 1.13
+      },
+      {
+        "t": 6361,
+        "cpu_pct": 0,
+        "ram_gb": 1.13
+      },
+      {
+        "t": 6391,
+        "cpu_pct": 0,
+        "ram_gb": 1.13
+      },
+      {
+        "t": 6421,
+        "cpu_pct": 0,
+        "ram_gb": 1.13
+      },
+      {
+        "t": 6451,
+        "cpu_pct": 0,
+        "ram_gb": 1.13
+      },
+      {
+        "t": 6481,
+        "cpu_pct": 0,
+        "ram_gb": 1.13
+      },
+      {
+        "t": 6511,
+        "cpu_pct": 0,
+        "ram_gb": 1.13
+      },
+      {
+        "t": 6541,
+        "cpu_pct": 0,
+        "ram_gb": 1.13
+      },
+      {
+        "t": 6571,
+        "cpu_pct": 0,
+        "ram_gb": 1.12
+      },
+      {
+        "t": 6601,
+        "cpu_pct": 0,
+        "ram_gb": 1.12
+      },
+      {
+        "t": 6631,
+        "cpu_pct": 0,
+        "ram_gb": 1.12
+      },
+      {
+        "t": 6661,
         "cpu_pct": 0,
         "ram_gb": 0.88
       },
       {
-        "t": 6962,
-        "cpu_pct": 0,
-        "ram_gb": 0.89
-      },
-      {
-        "t": 6992,
-        "cpu_pct": 0,
-        "ram_gb": 0.89
-      },
-      {
-        "t": 7022,
-        "cpu_pct": 0,
-        "ram_gb": 0.88
-      },
-      {
-        "t": 7052,
-        "cpu_pct": 0,
-        "ram_gb": 0.88
-      },
-      {
-        "t": 7082,
-        "cpu_pct": 1,
-        "ram_gb": 0.88
-      },
-      {
-        "t": 7112,
-        "cpu_pct": 1,
-        "ram_gb": 0.89
-      },
-      {
-        "t": 7142,
-        "cpu_pct": 0,
-        "ram_gb": 0.89
-      },
-      {
-        "t": 7172,
-        "cpu_pct": 1,
-        "ram_gb": 0.89
-      },
-      {
-        "t": 7202,
-        "cpu_pct": 0,
-        "ram_gb": 0.89
-      },
-      {
-        "t": 7232,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
-      },
-      {
-        "t": 7262,
+        "t": 6691,
         "cpu_pct": 0,
         "ram_gb": 0.95
       },
       {
-        "t": 7292,
-        "cpu_pct": 1,
+        "t": 6721,
+        "cpu_pct": 0,
         "ram_gb": 1.05
       },
       {
-        "t": 7322,
-        "cpu_pct": 1,
+        "t": 6751,
+        "cpu_pct": 0,
+        "ram_gb": 1.08
+      },
+      {
+        "t": 6781,
+        "cpu_pct": 0,
         "ram_gb": 1.09
       },
       {
+        "t": 6811,
+        "cpu_pct": 0,
+        "ram_gb": 1.09
+      },
+      {
+        "t": 6842,
+        "cpu_pct": 0,
+        "ram_gb": 1.09
+      },
+      {
+        "t": 6872,
+        "cpu_pct": 0,
+        "ram_gb": 1.09
+      },
+      {
+        "t": 6902,
+        "cpu_pct": 0,
+        "ram_gb": 1.09
+      },
+      {
+        "t": 6932,
+        "cpu_pct": 0,
+        "ram_gb": 1.09
+      },
+      {
+        "t": 6962,
+        "cpu_pct": 0,
+        "ram_gb": 1.09
+      },
+      {
+        "t": 6992,
+        "cpu_pct": 0,
+        "ram_gb": 1.09
+      },
+      {
+        "t": 7022,
+        "cpu_pct": 0,
+        "ram_gb": 1.12
+      },
+      {
+        "t": 7052,
+        "cpu_pct": 0,
+        "ram_gb": 1.12
+      },
+      {
+        "t": 7082,
+        "cpu_pct": 0,
+        "ram_gb": 1.12
+      },
+      {
+        "t": 7112,
+        "cpu_pct": 0,
+        "ram_gb": 1.12
+      },
+      {
+        "t": 7142,
+        "cpu_pct": 0,
+        "ram_gb": 1.12
+      },
+      {
+        "t": 7172,
+        "cpu_pct": 0,
+        "ram_gb": 1.13
+      },
+      {
+        "t": 7202,
+        "cpu_pct": 0,
+        "ram_gb": 1.13
+      },
+      {
+        "t": 7232,
+        "cpu_pct": 0,
+        "ram_gb": 1.13
+      },
+      {
+        "t": 7262,
+        "cpu_pct": 0,
+        "ram_gb": 1.13
+      },
+      {
+        "t": 7292,
+        "cpu_pct": 0,
+        "ram_gb": 1.13
+      },
+      {
+        "t": 7322,
+        "cpu_pct": 0,
+        "ram_gb": 1.13
+      },
+      {
         "t": 7352,
-        "cpu_pct": 1,
+        "cpu_pct": 0,
         "ram_gb": 1.13
       },
       {
         "t": 7382,
         "cpu_pct": 0,
-        "ram_gb": 1.13
+        "ram_gb": 1.14
       },
       {
         "t": 7412,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
+        "cpu_pct": 0,
+        "ram_gb": 1.14
       },
       {
         "t": 7442,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
+        "cpu_pct": 0,
+        "ram_gb": 1.12
       },
       {
         "t": 7472,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
+        "cpu_pct": 0,
+        "ram_gb": 1.13
       },
       {
         "t": 7502,
         "cpu_pct": 0,
-        "ram_gb": 0.9
+        "ram_gb": 1.14
       },
       {
         "t": 7532,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
+        "cpu_pct": 0,
+        "ram_gb": 1.14
       },
       {
         "t": 7562,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
+        "cpu_pct": 0,
+        "ram_gb": 1.15
       },
       {
         "t": 7592,
         "cpu_pct": 0,
-        "ram_gb": 0.9
+        "ram_gb": 1.15
       },
       {
         "t": 7622,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
+        "cpu_pct": 0,
+        "ram_gb": 1.15
       },
       {
         "t": 7652,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
+        "cpu_pct": 0,
+        "ram_gb": 1.15
       },
       {
         "t": 7682,
-        "cpu_pct": 1,
-        "ram_gb": 0.89
+        "cpu_pct": 0,
+        "ram_gb": 1.15
       },
       {
         "t": 7712,
         "cpu_pct": 0,
-        "ram_gb": 0.89
+        "ram_gb": 1.15
       },
       {
         "t": 7742,
-        "cpu_pct": 1,
-        "ram_gb": 0.89
+        "cpu_pct": 0,
+        "ram_gb": 1.15
       },
       {
         "t": 7772,
-        "cpu_pct": 1,
-        "ram_gb": 0.89
+        "cpu_pct": 0,
+        "ram_gb": 1.15
       },
       {
         "t": 7802,
         "cpu_pct": 0,
-        "ram_gb": 0.89
+        "ram_gb": 1.15
       },
       {
         "t": 7832,
-        "cpu_pct": 1,
-        "ram_gb": 0.89
+        "cpu_pct": 0,
+        "ram_gb": 1.15
       },
       {
         "t": 7862,
-        "cpu_pct": 1,
-        "ram_gb": 0.89
+        "cpu_pct": 0,
+        "ram_gb": 1.15
       },
       {
         "t": 7892,
         "cpu_pct": 0,
-        "ram_gb": 0.89
+        "ram_gb": 1.14
       },
       {
         "t": 7922,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
+        "cpu_pct": 0,
+        "ram_gb": 1.15
       },
       {
         "t": 7952,
-        "cpu_pct": 1,
-        "ram_gb": 0.94
+        "cpu_pct": 0,
+        "ram_gb": 1.15
       },
       {
         "t": 7982,
         "cpu_pct": 0,
-        "ram_gb": 1.01
+        "ram_gb": 1.14
       },
       {
         "t": 8012,
-        "cpu_pct": 1,
-        "ram_gb": 1.04
+        "cpu_pct": 0,
+        "ram_gb": 1.15
       },
       {
         "t": 8042,
-        "cpu_pct": 1,
-        "ram_gb": 1.13
+        "cpu_pct": 0,
+        "ram_gb": 1.15
       },
       {
         "t": 8072,
         "cpu_pct": 0,
-        "ram_gb": 1.14
+        "ram_gb": 1.15
       },
       {
         "t": 8102,
         "cpu_pct": 0,
-        "ram_gb": 1.14
+        "ram_gb": 1.15
       },
       {
         "t": 8132,
-        "cpu_pct": 1,
-        "ram_gb": 1.14
+        "cpu_pct": 0,
+        "ram_gb": 1.15
       },
       {
         "t": 8162,
         "cpu_pct": 0,
-        "ram_gb": 1.14
+        "ram_gb": 1.15
       },
       {
         "t": 8192,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
+        "cpu_pct": 0,
+        "ram_gb": 1.15
       },
       {
         "t": 8222,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
+        "cpu_pct": 0,
+        "ram_gb": 1.14
       },
       {
         "t": 8252,
         "cpu_pct": 0,
-        "ram_gb": 0.9
+        "ram_gb": 1.14
       },
       {
         "t": 8282,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
+        "cpu_pct": 0,
+        "ram_gb": 1.14
       },
       {
         "t": 8312,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
+        "cpu_pct": 0,
+        "ram_gb": 1.14
       },
       {
         "t": 8342,
         "cpu_pct": 0,
-        "ram_gb": 0.89
+        "ram_gb": 0.88
       },
       {
         "t": 8372,
-        "cpu_pct": 1,
-        "ram_gb": 0.89
+        "cpu_pct": 0,
+        "ram_gb": 0.95
       },
       {
         "t": 8402,
         "cpu_pct": 0,
-        "ram_gb": 0.89
+        "ram_gb": 1.11
       },
       {
         "t": 8432,
-        "cpu_pct": 1,
+        "cpu_pct": 0,
         "ram_gb": 0.89
       },
       {
         "t": 8462,
-        "cpu_pct": 1,
+        "cpu_pct": 0,
         "ram_gb": 0.89
       },
       {
@@ -1447,12 +1450,12 @@
       },
       {
         "t": 8522,
-        "cpu_pct": 1,
+        "cpu_pct": 0,
         "ram_gb": 0.89
       },
       {
         "t": 8552,
-        "cpu_pct": 1,
+        "cpu_pct": 0,
         "ram_gb": 0.89
       },
       {
@@ -1462,12 +1465,12 @@
       },
       {
         "t": 8612,
-        "cpu_pct": 1,
+        "cpu_pct": 0,
         "ram_gb": 0.89
       },
       {
         "t": 8642,
-        "cpu_pct": 1,
+        "cpu_pct": 0,
         "ram_gb": 0.89
       },
       {
@@ -1477,12 +1480,12 @@
       },
       {
         "t": 8702,
-        "cpu_pct": 1,
+        "cpu_pct": 0,
         "ram_gb": 0.89
       },
       {
         "t": 8732,
-        "cpu_pct": 1,
+        "cpu_pct": 0,
         "ram_gb": 0.89
       },
       {
@@ -1492,408 +1495,408 @@
       },
       {
         "t": 8792,
-        "cpu_pct": 1,
-        "ram_gb": 0.89
+        "cpu_pct": 0,
+        "ram_gb": 0.94
       },
       {
         "t": 8822,
         "cpu_pct": 0,
-        "ram_gb": 0.9
+        "ram_gb": 1.13
       },
       {
         "t": 8852,
-        "cpu_pct": 1,
-        "ram_gb": 0.91
+        "cpu_pct": 0,
+        "ram_gb": 1.13
       },
       {
         "t": 8882,
-        "cpu_pct": 1,
-        "ram_gb": 0.94
+        "cpu_pct": 0,
+        "ram_gb": 1.13
       },
       {
         "t": 8912,
         "cpu_pct": 0,
-        "ram_gb": 0.98
+        "ram_gb": 1.13
       },
       {
         "t": 8942,
-        "cpu_pct": 1,
-        "ram_gb": 1.05
+        "cpu_pct": 0,
+        "ram_gb": 1.13
       },
       {
         "t": 8972,
         "cpu_pct": 0,
-        "ram_gb": 1.15
+        "ram_gb": 1.13
       },
       {
         "t": 9002,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
+        "cpu_pct": 0,
+        "ram_gb": 1.13
       },
       {
         "t": 9032,
-        "cpu_pct": 1,
-        "ram_gb": 0.91
-      },
-      {
-        "t": 9062,
-        "cpu_pct": 0,
-        "ram_gb": 0.91
-      },
-      {
-        "t": 9092,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
-      },
-      {
-        "t": 9122,
-        "cpu_pct": 0,
-        "ram_gb": 0.9
-      },
-      {
-        "t": 9152,
-        "cpu_pct": 0,
-        "ram_gb": 0.9
-      },
-      {
-        "t": 9182,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
-      },
-      {
-        "t": 9212,
-        "cpu_pct": 0,
-        "ram_gb": 0.91
-      },
-      {
-        "t": 9242,
-        "cpu_pct": 0,
-        "ram_gb": 0.91
-      },
-      {
-        "t": 9272,
-        "cpu_pct": 0,
-        "ram_gb": 0.9
-      },
-      {
-        "t": 9302,
-        "cpu_pct": 1,
-        "ram_gb": 0.91
-      },
-      {
-        "t": 9332,
-        "cpu_pct": 1,
-        "ram_gb": 0.91
-      },
-      {
-        "t": 9362,
-        "cpu_pct": 0,
-        "ram_gb": 0.91
-      },
-      {
-        "t": 9392,
-        "cpu_pct": 1,
-        "ram_gb": 0.91
-      },
-      {
-        "t": 9422,
-        "cpu_pct": 0,
-        "ram_gb": 0.91
-      },
-      {
-        "t": 9452,
-        "cpu_pct": 0,
-        "ram_gb": 0.91
-      },
-      {
-        "t": 9482,
-        "cpu_pct": 0,
-        "ram_gb": 0.91
-      },
-      {
-        "t": 9512,
-        "cpu_pct": 0,
-        "ram_gb": 0.91
-      },
-      {
-        "t": 9542,
-        "cpu_pct": 1,
-        "ram_gb": 0.91
-      },
-      {
-        "t": 9572,
-        "cpu_pct": 0,
-        "ram_gb": 0.91
-      },
-      {
-        "t": 9602,
-        "cpu_pct": 1,
-        "ram_gb": 0.91
-      },
-      {
-        "t": 9632,
-        "cpu_pct": 0,
-        "ram_gb": 0.91
-      },
-      {
-        "t": 9662,
-        "cpu_pct": 1,
-        "ram_gb": 0.91
-      },
-      {
-        "t": 9693,
-        "cpu_pct": 1,
-        "ram_gb": 0.91
-      },
-      {
-        "t": 9723,
-        "cpu_pct": 0,
-        "ram_gb": 0.91
-      },
-      {
-        "t": 9753,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
-      },
-      {
-        "t": 9783,
-        "cpu_pct": 0,
-        "ram_gb": 0.9
-      },
-      {
-        "t": 9813,
-        "cpu_pct": 1,
-        "ram_gb": 0.89
-      },
-      {
-        "t": 9843,
-        "cpu_pct": 0,
-        "ram_gb": 0.89
-      },
-      {
-        "t": 9873,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
-      },
-      {
-        "t": 9903,
-        "cpu_pct": 0,
-        "ram_gb": 0.9
-      },
-      {
-        "t": 9933,
-        "cpu_pct": 1,
-        "ram_gb": 0.93
-      },
-      {
-        "t": 9963,
-        "cpu_pct": 0,
-        "ram_gb": 0.97
-      },
-      {
-        "t": 9993,
-        "cpu_pct": 1,
-        "ram_gb": 1.03
-      },
-      {
-        "t": 10023,
-        "cpu_pct": 1,
-        "ram_gb": 1.08
-      },
-      {
-        "t": 10053,
-        "cpu_pct": 0,
-        "ram_gb": 1.13
-      },
-      {
-        "t": 10083,
-        "cpu_pct": 1,
-        "ram_gb": 1.13
-      },
-      {
-        "t": 10113,
-        "cpu_pct": 0,
-        "ram_gb": 1.13
-      },
-      {
-        "t": 10143,
-        "cpu_pct": 1,
-        "ram_gb": 1.13
-      },
-      {
-        "t": 10173,
-        "cpu_pct": 0,
-        "ram_gb": 1.12
-      },
-      {
-        "t": 10203,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
-      },
-      {
-        "t": 10233,
-        "cpu_pct": 0,
-        "ram_gb": 0.9
-      },
-      {
-        "t": 10263,
-        "cpu_pct": 0,
-        "ram_gb": 0.9
-      },
-      {
-        "t": 10293,
-        "cpu_pct": 0,
-        "ram_gb": 0.9
-      },
-      {
-        "t": 10323,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
-      },
-      {
-        "t": 10353,
-        "cpu_pct": 0,
-        "ram_gb": 0.9
-      },
-      {
-        "t": 10383,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
-      },
-      {
-        "t": 10413,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
-      },
-      {
-        "t": 10443,
-        "cpu_pct": 0,
-        "ram_gb": 0.9
-      },
-      {
-        "t": 10473,
-        "cpu_pct": 0,
-        "ram_gb": 0.9
-      },
-      {
-        "t": 10503,
-        "cpu_pct": 0,
-        "ram_gb": 0.9
-      },
-      {
-        "t": 10533,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
-      },
-      {
-        "t": 10563,
-        "cpu_pct": 0,
-        "ram_gb": 0.9
-      },
-      {
-        "t": 10593,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
-      },
-      {
-        "t": 10623,
-        "cpu_pct": 0,
-        "ram_gb": 0.9
-      },
-      {
-        "t": 10653,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
-      },
-      {
-        "t": 10683,
-        "cpu_pct": 0,
-        "ram_gb": 0.89
-      },
-      {
-        "t": 10713,
-        "cpu_pct": 1,
-        "ram_gb": 0.89
-      },
-      {
-        "t": 10743,
-        "cpu_pct": 0,
-        "ram_gb": 0.89
-      },
-      {
-        "t": 10773,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
-      },
-      {
-        "t": 10803,
-        "cpu_pct": 0,
-        "ram_gb": 0.9
-      },
-      {
-        "t": 10833,
-        "cpu_pct": 1,
-        "ram_gb": 0.9
-      },
-      {
-        "t": 10863,
-        "cpu_pct": 0,
-        "ram_gb": 0.9
-      },
-      {
-        "t": 10893,
-        "cpu_pct": 1,
-        "ram_gb": 0.96
-      },
-      {
-        "t": 10923,
-        "cpu_pct": 0,
-        "ram_gb": 0.99
-      },
-      {
-        "t": 10953,
-        "cpu_pct": 1,
-        "ram_gb": 1.01
-      },
-      {
-        "t": 10983,
-        "cpu_pct": 0,
-        "ram_gb": 1.04
-      },
-      {
-        "t": 11013,
-        "cpu_pct": 1,
-        "ram_gb": 1.08
-      },
-      {
-        "t": 11043,
         "cpu_pct": 0,
         "ram_gb": 1.14
       },
       {
-        "t": 11073,
-        "cpu_pct": 1,
+        "t": 9062,
+        "cpu_pct": 0,
+        "ram_gb": 0.89
+      },
+      {
+        "t": 9092,
+        "cpu_pct": 0,
+        "ram_gb": 0.99
+      },
+      {
+        "t": 9122,
+        "cpu_pct": 0,
+        "ram_gb": 1.13
+      },
+      {
+        "t": 9152,
+        "cpu_pct": 0,
+        "ram_gb": 1.14
+      },
+      {
+        "t": 9182,
+        "cpu_pct": 0,
+        "ram_gb": 1.14
+      },
+      {
+        "t": 9212,
+        "cpu_pct": 0,
+        "ram_gb": 1.13
+      },
+      {
+        "t": 9242,
+        "cpu_pct": 0,
+        "ram_gb": 1.14
+      },
+      {
+        "t": 9272,
+        "cpu_pct": 0,
+        "ram_gb": 1.14
+      },
+      {
+        "t": 9302,
+        "cpu_pct": 0,
+        "ram_gb": 1.14
+      },
+      {
+        "t": 9332,
+        "cpu_pct": 0,
+        "ram_gb": 1.14
+      },
+      {
+        "t": 9362,
+        "cpu_pct": 0,
+        "ram_gb": 1.14
+      },
+      {
+        "t": 9392,
+        "cpu_pct": 0,
+        "ram_gb": 1.14
+      },
+      {
+        "t": 9422,
+        "cpu_pct": 0,
+        "ram_gb": 1.14
+      },
+      {
+        "t": 9452,
+        "cpu_pct": 0,
+        "ram_gb": 1.14
+      },
+      {
+        "t": 9482,
+        "cpu_pct": 0,
+        "ram_gb": 1.14
+      },
+      {
+        "t": 9512,
+        "cpu_pct": 0,
+        "ram_gb": 1.14
+      },
+      {
+        "t": 9542,
+        "cpu_pct": 0,
+        "ram_gb": 1.14
+      },
+      {
+        "t": 9572,
+        "cpu_pct": 0,
+        "ram_gb": 1.14
+      },
+      {
+        "t": 9602,
+        "cpu_pct": 0,
+        "ram_gb": 1.14
+      },
+      {
+        "t": 9632,
+        "cpu_pct": 0,
+        "ram_gb": 1.14
+      },
+      {
+        "t": 9662,
+        "cpu_pct": 0,
+        "ram_gb": 1.14
+      },
+      {
+        "t": 9692,
+        "cpu_pct": 0,
+        "ram_gb": 1.14
+      },
+      {
+        "t": 9722,
+        "cpu_pct": 0,
+        "ram_gb": 1.14
+      },
+      {
+        "t": 9752,
+        "cpu_pct": 0,
+        "ram_gb": 1.14
+      },
+      {
+        "t": 9782,
+        "cpu_pct": 0,
+        "ram_gb": 1.14
+      },
+      {
+        "t": 9812,
+        "cpu_pct": 0,
+        "ram_gb": 1.14
+      },
+      {
+        "t": 9842,
+        "cpu_pct": 0,
+        "ram_gb": 1.14
+      },
+      {
+        "t": 9872,
+        "cpu_pct": 0,
+        "ram_gb": 1.14
+      },
+      {
+        "t": 9902,
+        "cpu_pct": 0,
+        "ram_gb": 1.15
+      },
+      {
+        "t": 9932,
+        "cpu_pct": 0,
+        "ram_gb": 1.15
+      },
+      {
+        "t": 9962,
+        "cpu_pct": 0,
+        "ram_gb": 1.14
+      },
+      {
+        "t": 9992,
+        "cpu_pct": 0,
+        "ram_gb": 1.14
+      },
+      {
+        "t": 10022,
+        "cpu_pct": 0,
+        "ram_gb": 1.14
+      },
+      {
+        "t": 10052,
+        "cpu_pct": 0,
+        "ram_gb": 1.14
+      },
+      {
+        "t": 10082,
+        "cpu_pct": 0,
+        "ram_gb": 1.14
+      },
+      {
+        "t": 10112,
+        "cpu_pct": 0,
+        "ram_gb": 1.15
+      },
+      {
+        "t": 10142,
+        "cpu_pct": 0,
+        "ram_gb": 1.14
+      },
+      {
+        "t": 10172,
+        "cpu_pct": 0,
+        "ram_gb": 1.15
+      },
+      {
+        "t": 10202,
+        "cpu_pct": 0,
+        "ram_gb": 0.9
+      },
+      {
+        "t": 10232,
+        "cpu_pct": 0,
+        "ram_gb": 0.99
+      },
+      {
+        "t": 10262,
+        "cpu_pct": 0,
+        "ram_gb": 1.13
+      },
+      {
+        "t": 10292,
+        "cpu_pct": 0,
+        "ram_gb": 1.14
+      },
+      {
+        "t": 10322,
+        "cpu_pct": 0,
+        "ram_gb": 1.15
+      },
+      {
+        "t": 10352,
+        "cpu_pct": 0,
+        "ram_gb": 1.15
+      },
+      {
+        "t": 10382,
+        "cpu_pct": 0,
+        "ram_gb": 1.14
+      },
+      {
+        "t": 10412,
+        "cpu_pct": 0,
+        "ram_gb": 1.14
+      },
+      {
+        "t": 10442,
+        "cpu_pct": 0,
+        "ram_gb": 1.14
+      },
+      {
+        "t": 10472,
+        "cpu_pct": 0,
+        "ram_gb": 1.14
+      },
+      {
+        "t": 10502,
+        "cpu_pct": 0,
+        "ram_gb": 1.14
+      },
+      {
+        "t": 10532,
+        "cpu_pct": 0,
+        "ram_gb": 1.14
+      },
+      {
+        "t": 10562,
+        "cpu_pct": 0,
+        "ram_gb": 1.14
+      },
+      {
+        "t": 10592,
+        "cpu_pct": 0,
+        "ram_gb": 1.14
+      },
+      {
+        "t": 10622,
+        "cpu_pct": 0,
+        "ram_gb": 1.14
+      },
+      {
+        "t": 10652,
+        "cpu_pct": 0,
+        "ram_gb": 1.15
+      },
+      {
+        "t": 10682,
+        "cpu_pct": 0,
+        "ram_gb": 1.14
+      },
+      {
+        "t": 10712,
+        "cpu_pct": 0,
+        "ram_gb": 1.15
+      },
+      {
+        "t": 10742,
+        "cpu_pct": 0,
+        "ram_gb": 1.15
+      },
+      {
+        "t": 10772,
+        "cpu_pct": 0,
+        "ram_gb": 1.15
+      },
+      {
+        "t": 10802,
+        "cpu_pct": 0,
+        "ram_gb": 1.13
+      },
+      {
+        "t": 10832,
+        "cpu_pct": 0,
+        "ram_gb": 1.15
+      },
+      {
+        "t": 10862,
+        "cpu_pct": 0,
+        "ram_gb": 1.15
+      },
+      {
+        "t": 10892,
+        "cpu_pct": 0,
+        "ram_gb": 1.15
+      },
+      {
+        "t": 10922,
+        "cpu_pct": 0,
+        "ram_gb": 1.14
+      },
+      {
+        "t": 10952,
+        "cpu_pct": 0,
+        "ram_gb": 1.14
+      },
+      {
+        "t": 10982,
+        "cpu_pct": 0,
+        "ram_gb": 1.14
+      },
+      {
+        "t": 11012,
+        "cpu_pct": 0,
+        "ram_gb": 1.14
+      },
+      {
+        "t": 11042,
+        "cpu_pct": 0,
+        "ram_gb": 1.14
+      },
+      {
+        "t": 11072,
+        "cpu_pct": 0,
         "ram_gb": 1.14
       },
       {
         "t": 11103,
         "cpu_pct": 0,
-        "ram_gb": 1.15
+        "ram_gb": 1.14
       },
       {
         "t": 11133,
         "cpu_pct": 0,
-        "ram_gb": 1.15
+        "ram_gb": 1.14
       },
       {
         "t": 11163,
         "cpu_pct": 0,
-        "ram_gb": 0.88
+        "ram_gb": 1.14
       },
       {
         "t": 11193,
         "cpu_pct": 0,
-        "ram_gb": 0.89
+        "ram_gb": 1.14
       },
       {
         "t": 11223,
@@ -1902,43 +1905,43 @@
       },
       {
         "t": 11253,
-        "cpu_pct": 1,
-        "ram_gb": 0.92
+        "cpu_pct": 0,
+        "ram_gb": 1
       },
       {
         "t": 11283,
-        "cpu_pct": 1,
-        "ram_gb": 0.92
+        "cpu_pct": 0,
+        "ram_gb": 1.15
       },
       {
         "t": 11313,
-        "cpu_pct": 1,
-        "ram_gb": 1.07
+        "cpu_pct": 0,
+        "ram_gb": 1.15
       },
       {
         "t": 11343,
-        "cpu_pct": 1,
-        "ram_gb": 0.89
+        "cpu_pct": 0,
+        "ram_gb": 0.97
       },
       {
         "t": 11373,
         "cpu_pct": 1,
-        "ram_gb": 1.17
+        "ram_gb": 1.13
       },
       {
         "t": 11403,
-        "cpu_pct": 1,
-        "ram_gb": 1.15
+        "cpu_pct": 0,
+        "ram_gb": 1.01
       },
       {
         "t": 11433,
         "cpu_pct": 1,
-        "ram_gb": 1.18
+        "ram_gb": 1.13
       },
       {
         "t": 11463,
         "cpu_pct": 1,
-        "ram_gb": 1.14
+        "ram_gb": 1.15
       },
       {
         "t": 11493,
@@ -1947,315 +1950,320 @@
       },
       {
         "t": 11523,
-        "cpu_pct": 1,
-        "ram_gb": 1.14
+        "cpu_pct": 0,
+        "ram_gb": 1.12
       },
       {
         "t": 11553,
         "cpu_pct": 1,
-        "ram_gb": 1
+        "ram_gb": 0.9
       },
       {
         "t": 11583,
         "cpu_pct": 1,
-        "ram_gb": 1.16
+        "ram_gb": 1.13
       },
       {
         "t": 11613,
-        "cpu_pct": 1,
-        "ram_gb": 1.06
+        "cpu_pct": 0,
+        "ram_gb": 0.89
       },
       {
         "t": 11643,
-        "cpu_pct": 2,
-        "ram_gb": 1.08
+        "cpu_pct": 1,
+        "ram_gb": 0.89
       },
       {
         "t": 11673,
-        "cpu_pct": 1,
-        "ram_gb": 0.96
+        "cpu_pct": 0,
+        "ram_gb": 0.89
       },
       {
         "t": 11703,
         "cpu_pct": 1,
-        "ram_gb": 1.14
+        "ram_gb": 0.9
       },
       {
         "t": 11733,
         "cpu_pct": 1,
-        "ram_gb": 1.16
+        "ram_gb": 0.9
       },
       {
         "t": 11763,
         "cpu_pct": 1,
-        "ram_gb": 0.93
+        "ram_gb": 0.89
       },
       {
         "t": 11793,
-        "cpu_pct": 0,
-        "ram_gb": 0.93
+        "cpu_pct": 1,
+        "ram_gb": 1.13
       },
       {
         "t": 11823,
-        "cpu_pct": 0,
-        "ram_gb": 0.93
+        "cpu_pct": 1,
+        "ram_gb": 1.13
       },
       {
         "t": 11853,
-        "cpu_pct": 3,
-        "ram_gb": 0.91
+        "cpu_pct": 0,
+        "ram_gb": 1.13
       },
       {
         "t": 11883,
-        "cpu_pct": 2,
-        "ram_gb": 0.7
+        "cpu_pct": 0,
+        "ram_gb": 1.13
+      },
+      {
+        "t": 11913,
+        "cpu_pct": 0,
+        "ram_gb": 1.13
       }
     ],
     "server": [
       {
         "t": 30,
         "cpu_pct": 0,
-        "ram_gb": 0.62
+        "ram_gb": 0.6
       },
       {
         "t": 60,
         "cpu_pct": 0,
-        "ram_gb": 0.62
+        "ram_gb": 0.6
       },
       {
         "t": 90,
         "cpu_pct": 0,
-        "ram_gb": 0.62
+        "ram_gb": 0.6
       },
       {
         "t": 120,
         "cpu_pct": 0,
-        "ram_gb": 0.62
+        "ram_gb": 0.6
       },
       {
         "t": 150,
         "cpu_pct": 0,
-        "ram_gb": 0.62
+        "ram_gb": 0.6
       },
       {
         "t": 180,
         "cpu_pct": 0,
-        "ram_gb": 0.62
+        "ram_gb": 0.6
       },
       {
         "t": 210,
         "cpu_pct": 0,
-        "ram_gb": 0.62
+        "ram_gb": 0.61
       },
       {
         "t": 240,
         "cpu_pct": 0,
-        "ram_gb": 0.62
+        "ram_gb": 0.61
       },
       {
         "t": 270,
         "cpu_pct": 0,
-        "ram_gb": 0.63
+        "ram_gb": 0.61
       },
       {
         "t": 300,
         "cpu_pct": 0,
-        "ram_gb": 0.63
+        "ram_gb": 0.61
       },
       {
         "t": 330,
         "cpu_pct": 0,
-        "ram_gb": 0.63
+        "ram_gb": 0.61
       },
       {
         "t": 360,
         "cpu_pct": 0,
-        "ram_gb": 0.63
+        "ram_gb": 0.61
       },
       {
         "t": 390,
         "cpu_pct": 0,
-        "ram_gb": 0.63
+        "ram_gb": 0.6
       },
       {
         "t": 420,
         "cpu_pct": 0,
-        "ram_gb": 0.63
+        "ram_gb": 0.6
       },
       {
         "t": 450,
         "cpu_pct": 0,
-        "ram_gb": 0.63
+        "ram_gb": 0.61
       },
       {
         "t": 480,
         "cpu_pct": 0,
-        "ram_gb": 0.63
+        "ram_gb": 0.61
       },
       {
         "t": 510,
         "cpu_pct": 0,
-        "ram_gb": 0.63
+        "ram_gb": 0.61
       },
       {
         "t": 540,
         "cpu_pct": 0,
-        "ram_gb": 0.63
+        "ram_gb": 0.61
       },
       {
         "t": 570,
         "cpu_pct": 0,
-        "ram_gb": 0.63
+        "ram_gb": 0.61
       },
       {
         "t": 600,
         "cpu_pct": 0,
-        "ram_gb": 0.62
+        "ram_gb": 0.61
       },
       {
         "t": 630,
         "cpu_pct": 0,
-        "ram_gb": 0.62
+        "ram_gb": 0.61
       },
       {
         "t": 660,
         "cpu_pct": 0,
-        "ram_gb": 0.62
+        "ram_gb": 0.61
       },
       {
         "t": 690,
         "cpu_pct": 0,
-        "ram_gb": 0.62
+        "ram_gb": 0.61
       },
       {
         "t": 720,
         "cpu_pct": 0,
-        "ram_gb": 0.62
+        "ram_gb": 0.61
       },
       {
         "t": 750,
         "cpu_pct": 0,
-        "ram_gb": 0.63
-      },
-      {
-        "t": 780,
-        "cpu_pct": 0,
-        "ram_gb": 0.63
-      },
-      {
-        "t": 810,
-        "cpu_pct": 0,
-        "ram_gb": 0.63
-      },
-      {
-        "t": 840,
-        "cpu_pct": 0,
-        "ram_gb": 0.63
-      },
-      {
-        "t": 870,
-        "cpu_pct": 0,
-        "ram_gb": 0.63
-      },
-      {
-        "t": 900,
-        "cpu_pct": 0,
-        "ram_gb": 0.63
-      },
-      {
-        "t": 930,
-        "cpu_pct": 0,
-        "ram_gb": 0.63
-      },
-      {
-        "t": 960,
-        "cpu_pct": 0,
-        "ram_gb": 0.62
-      },
-      {
-        "t": 990,
-        "cpu_pct": 0,
         "ram_gb": 0.61
       },
       {
-        "t": 1020,
-        "cpu_pct": 0,
-        "ram_gb": 0.59
+        "t": 780,
+        "cpu_pct": 69,
+        "ram_gb": 0.64
       },
       {
-        "t": 1050,
-        "cpu_pct": 0,
-        "ram_gb": 0.6
-      },
-      {
-        "t": 1080,
-        "cpu_pct": 65,
-        "ram_gb": 0.65
-      },
-      {
-        "t": 1110,
+        "t": 810,
         "cpu_pct": 81,
         "ram_gb": 0.68
       },
       {
-        "t": 1140,
+        "t": 840,
         "cpu_pct": 81,
+        "ram_gb": 0.7
+      },
+      {
+        "t": 870,
+        "cpu_pct": 76,
+        "ram_gb": 0.71
+      },
+      {
+        "t": 900,
+        "cpu_pct": 81,
+        "ram_gb": 0.71
+      },
+      {
+        "t": 930,
+        "cpu_pct": 79,
+        "ram_gb": 0.71
+      },
+      {
+        "t": 960,
+        "cpu_pct": 76,
         "ram_gb": 0.72
       },
       {
-        "t": 1171,
-        "cpu_pct": 82,
-        "ram_gb": 0.74
-      },
-      {
-        "t": 1201,
-        "cpu_pct": 79,
-        "ram_gb": 0.76
-      },
-      {
-        "t": 1231,
-        "cpu_pct": 81,
-        "ram_gb": 0.74
-      },
-      {
-        "t": 1261,
-        "cpu_pct": 78,
-        "ram_gb": 0.75
-      },
-      {
-        "t": 1291,
-        "cpu_pct": 81,
-        "ram_gb": 0.76
-      },
-      {
-        "t": 1321,
+        "t": 990,
         "cpu_pct": 80,
-        "ram_gb": 0.75
+        "ram_gb": 0.72
       },
       {
-        "t": 1351,
-        "cpu_pct": 81,
-        "ram_gb": 0.76
-      },
-      {
-        "t": 1381,
+        "t": 1020,
         "cpu_pct": 81,
         "ram_gb": 0.73
       },
       {
-        "t": 1411,
+        "t": 1050,
         "cpu_pct": 83,
+        "ram_gb": 0.72
+      },
+      {
+        "t": 1080,
+        "cpu_pct": 81,
+        "ram_gb": 0.71
+      },
+      {
+        "t": 1110,
+        "cpu_pct": 82,
+        "ram_gb": 0.72
+      },
+      {
+        "t": 1140,
+        "cpu_pct": 73,
+        "ram_gb": 0.76
+      },
+      {
+        "t": 1171,
+        "cpu_pct": 69,
         "ram_gb": 0.74
+      },
+      {
+        "t": 1201,
+        "cpu_pct": 84,
+        "ram_gb": 0.74
+      },
+      {
+        "t": 1231,
+        "cpu_pct": 78,
+        "ram_gb": 0.74
+      },
+      {
+        "t": 1261,
+        "cpu_pct": 83,
+        "ram_gb": 0.75
+      },
+      {
+        "t": 1291,
+        "cpu_pct": 74,
+        "ram_gb": 0.73
+      },
+      {
+        "t": 1321,
+        "cpu_pct": 82,
+        "ram_gb": 0.73
+      },
+      {
+        "t": 1351,
+        "cpu_pct": 83,
+        "ram_gb": 0.73
+      },
+      {
+        "t": 1381,
+        "cpu_pct": 82,
+        "ram_gb": 0.73
+      },
+      {
+        "t": 1411,
+        "cpu_pct": 77,
+        "ram_gb": 0.73
       },
       {
         "t": 1441,
-        "cpu_pct": 69,
-        "ram_gb": 0.77
+        "cpu_pct": 75,
+        "ram_gb": 0.74
       },
       {
         "t": 1471,
-        "cpu_pct": 77,
-        "ram_gb": 0.74
+        "cpu_pct": 76,
+        "ram_gb": 0.73
       },
       {
         "t": 1501,
@@ -2264,17 +2272,17 @@
       },
       {
         "t": 1531,
-        "cpu_pct": 80,
-        "ram_gb": 0.73
+        "cpu_pct": 82,
+        "ram_gb": 0.75
       },
       {
         "t": 1561,
-        "cpu_pct": 82,
-        "ram_gb": 0.74
+        "cpu_pct": 75,
+        "ram_gb": 0.73
       },
       {
         "t": 1591,
-        "cpu_pct": 76,
+        "cpu_pct": 82,
         "ram_gb": 0.74
       },
       {
@@ -2284,38 +2292,38 @@
       },
       {
         "t": 1651,
+        "cpu_pct": 76,
+        "ram_gb": 0.74
+      },
+      {
+        "t": 1681,
         "cpu_pct": 83,
         "ram_gb": 0.75
       },
       {
-        "t": 1681,
-        "cpu_pct": 77,
-        "ram_gb": 0.74
-      },
-      {
         "t": 1711,
-        "cpu_pct": 76,
+        "cpu_pct": 79,
         "ram_gb": 0.74
       },
       {
         "t": 1741,
         "cpu_pct": 83,
-        "ram_gb": 0.74
+        "ram_gb": 0.75
       },
       {
         "t": 1771,
-        "cpu_pct": 81,
-        "ram_gb": 0.74
+        "cpu_pct": 79,
+        "ram_gb": 0.75
       },
       {
         "t": 1801,
-        "cpu_pct": 80,
-        "ram_gb": 0.74
+        "cpu_pct": 75,
+        "ram_gb": 0.73
       },
       {
         "t": 1831,
-        "cpu_pct": 82,
-        "ram_gb": 0.74
+        "cpu_pct": 81,
+        "ram_gb": 0.75
       },
       {
         "t": 1861,
@@ -2324,22 +2332,22 @@
       },
       {
         "t": 1891,
-        "cpu_pct": 83,
+        "cpu_pct": 69,
         "ram_gb": 0.74
       },
       {
         "t": 1921,
-        "cpu_pct": 75,
-        "ram_gb": 0.74
+        "cpu_pct": 82,
+        "ram_gb": 0.73
       },
       {
         "t": 1951,
-        "cpu_pct": 81,
-        "ram_gb": 0.74
+        "cpu_pct": 78,
+        "ram_gb": 0.75
       },
       {
         "t": 1981,
-        "cpu_pct": 80,
+        "cpu_pct": 77,
         "ram_gb": 0.74
       },
       {
@@ -2349,128 +2357,128 @@
       },
       {
         "t": 2041,
-        "cpu_pct": 76,
-        "ram_gb": 0.74
-      },
-      {
-        "t": 2071,
-        "cpu_pct": 82,
-        "ram_gb": 0.74
-      },
-      {
-        "t": 2101,
-        "cpu_pct": 79,
-        "ram_gb": 0.74
-      },
-      {
-        "t": 2131,
-        "cpu_pct": 76,
-        "ram_gb": 0.74
-      },
-      {
-        "t": 2161,
-        "cpu_pct": 79,
-        "ram_gb": 0.74
-      },
-      {
-        "t": 2191,
-        "cpu_pct": 75,
-        "ram_gb": 0.74
-      },
-      {
-        "t": 2221,
-        "cpu_pct": 83,
-        "ram_gb": 0.74
-      },
-      {
-        "t": 2251,
-        "cpu_pct": 77,
-        "ram_gb": 0.74
-      },
-      {
-        "t": 2281,
-        "cpu_pct": 80,
-        "ram_gb": 0.74
-      },
-      {
-        "t": 2311,
-        "cpu_pct": 83,
-        "ram_gb": 0.74
-      },
-      {
-        "t": 2341,
-        "cpu_pct": 79,
-        "ram_gb": 0.74
-      },
-      {
-        "t": 2371,
-        "cpu_pct": 80,
-        "ram_gb": 0.74
-      },
-      {
-        "t": 2401,
-        "cpu_pct": 82,
-        "ram_gb": 0.74
-      },
-      {
-        "t": 2431,
-        "cpu_pct": 82,
-        "ram_gb": 0.74
-      },
-      {
-        "t": 2461,
-        "cpu_pct": 84,
-        "ram_gb": 0.74
-      },
-      {
-        "t": 2491,
         "cpu_pct": 81,
         "ram_gb": 0.74
       },
       {
-        "t": 2521,
-        "cpu_pct": 82,
+        "t": 2071,
+        "cpu_pct": 78,
+        "ram_gb": 0.75
+      },
+      {
+        "t": 2101,
+        "cpu_pct": 80,
         "ram_gb": 0.74
       },
       {
-        "t": 2551,
+        "t": 2131,
+        "cpu_pct": 83,
+        "ram_gb": 0.74
+      },
+      {
+        "t": 2161,
+        "cpu_pct": 83,
+        "ram_gb": 0.73
+      },
+      {
+        "t": 2191,
         "cpu_pct": 82,
+        "ram_gb": 0.73
+      },
+      {
+        "t": 2221,
+        "cpu_pct": 83,
+        "ram_gb": 0.73
+      },
+      {
+        "t": 2251,
+        "cpu_pct": 81,
+        "ram_gb": 0.74
+      },
+      {
+        "t": 2281,
+        "cpu_pct": 82,
+        "ram_gb": 0.73
+      },
+      {
+        "t": 2311,
+        "cpu_pct": 82,
+        "ram_gb": 0.73
+      },
+      {
+        "t": 2341,
+        "cpu_pct": 82,
+        "ram_gb": 0.73
+      },
+      {
+        "t": 2371,
+        "cpu_pct": 82,
+        "ram_gb": 0.73
+      },
+      {
+        "t": 2401,
+        "cpu_pct": 82,
+        "ram_gb": 0.73
+      },
+      {
+        "t": 2431,
+        "cpu_pct": 82,
+        "ram_gb": 0.73
+      },
+      {
+        "t": 2461,
+        "cpu_pct": 83,
+        "ram_gb": 0.73
+      },
+      {
+        "t": 2491,
+        "cpu_pct": 80,
+        "ram_gb": 0.73
+      },
+      {
+        "t": 2521,
+        "cpu_pct": 82,
+        "ram_gb": 0.73
+      },
+      {
+        "t": 2551,
+        "cpu_pct": 81,
         "ram_gb": 0.74
       },
       {
         "t": 2581,
         "cpu_pct": 82,
-        "ram_gb": 0.74
+        "ram_gb": 0.73
       },
       {
         "t": 2611,
         "cpu_pct": 82,
-        "ram_gb": 0.74
+        "ram_gb": 0.73
       },
       {
         "t": 2641,
         "cpu_pct": 82,
-        "ram_gb": 0.74
+        "ram_gb": 0.73
       },
       {
         "t": 2671,
-        "cpu_pct": 82,
-        "ram_gb": 0.74
+        "cpu_pct": 83,
+        "ram_gb": 0.73
       },
       {
         "t": 2701,
-        "cpu_pct": 82,
+        "cpu_pct": 81,
         "ram_gb": 0.74
       },
       {
         "t": 2731,
         "cpu_pct": 82,
-        "ram_gb": 0.74
+        "ram_gb": 0.73
       },
       {
         "t": 2761,
-        "cpu_pct": 82,
-        "ram_gb": 0.74
+        "cpu_pct": 83,
+        "ram_gb": 0.73
       },
       {
         "t": 2791,
@@ -2485,11 +2493,11 @@
       {
         "t": 2851,
         "cpu_pct": 82,
-        "ram_gb": 0.74
+        "ram_gb": 0.73
       },
       {
         "t": 2881,
-        "cpu_pct": 83,
+        "cpu_pct": 82,
         "ram_gb": 0.74
       },
       {
@@ -2499,12 +2507,12 @@
       },
       {
         "t": 2941,
-        "cpu_pct": 82,
+        "cpu_pct": 81,
         "ram_gb": 0.74
       },
       {
         "t": 2971,
-        "cpu_pct": 82,
+        "cpu_pct": 83,
         "ram_gb": 0.74
       },
       {
@@ -2514,12 +2522,12 @@
       },
       {
         "t": 3031,
-        "cpu_pct": 82,
+        "cpu_pct": 81,
         "ram_gb": 0.74
       },
       {
         "t": 3061,
-        "cpu_pct": 82,
+        "cpu_pct": 83,
         "ram_gb": 0.74
       },
       {
@@ -2529,7 +2537,7 @@
       },
       {
         "t": 3121,
-        "cpu_pct": 81,
+        "cpu_pct": 84,
         "ram_gb": 0.74
       },
       {
@@ -2564,17 +2572,17 @@
       },
       {
         "t": 3331,
-        "cpu_pct": 82,
-        "ram_gb": 0.74
-      },
-      {
-        "t": 3361,
         "cpu_pct": 81,
         "ram_gb": 0.74
       },
       {
-        "t": 3391,
+        "t": 3361,
         "cpu_pct": 83,
+        "ram_gb": 0.74
+      },
+      {
+        "t": 3391,
+        "cpu_pct": 82,
         "ram_gb": 0.74
       },
       {
@@ -2584,7 +2592,7 @@
       },
       {
         "t": 3451,
-        "cpu_pct": 81,
+        "cpu_pct": 82,
         "ram_gb": 0.74
       },
       {
@@ -2594,7 +2602,7 @@
       },
       {
         "t": 3511,
-        "cpu_pct": 82,
+        "cpu_pct": 83,
         "ram_gb": 0.74
       },
       {
@@ -2604,12 +2612,12 @@
       },
       {
         "t": 3572,
-        "cpu_pct": 83,
+        "cpu_pct": 81,
         "ram_gb": 0.74
       },
       {
         "t": 3602,
-        "cpu_pct": 83,
+        "cpu_pct": 82,
         "ram_gb": 0.74
       },
       {
@@ -2619,12 +2627,12 @@
       },
       {
         "t": 3662,
-        "cpu_pct": 81,
+        "cpu_pct": 82,
         "ram_gb": 0.74
       },
       {
         "t": 3692,
-        "cpu_pct": 82,
+        "cpu_pct": 83,
         "ram_gb": 0.74
       },
       {
@@ -2635,36 +2643,36 @@
       {
         "t": 3752,
         "cpu_pct": 82,
-        "ram_gb": 0.75
+        "ram_gb": 0.74
       },
       {
         "t": 3782,
-        "cpu_pct": 82,
-        "ram_gb": 0.74
-      },
-      {
-        "t": 3812,
-        "cpu_pct": 81,
-        "ram_gb": 0.74
-      },
-      {
-        "t": 3842,
-        "cpu_pct": 81,
-        "ram_gb": 0.75
-      },
-      {
-        "t": 3872,
-        "cpu_pct": 77,
-        "ram_gb": 0.74
-      },
-      {
-        "t": 3902,
         "cpu_pct": 83,
         "ram_gb": 0.74
       },
       {
+        "t": 3812,
+        "cpu_pct": 82,
+        "ram_gb": 0.74
+      },
+      {
+        "t": 3842,
+        "cpu_pct": 83,
+        "ram_gb": 0.74
+      },
+      {
+        "t": 3872,
+        "cpu_pct": 82,
+        "ram_gb": 0.74
+      },
+      {
+        "t": 3902,
+        "cpu_pct": 82,
+        "ram_gb": 0.74
+      },
+      {
         "t": 3932,
-        "cpu_pct": 79,
+        "cpu_pct": 83,
         "ram_gb": 0.74
       },
       {
@@ -2679,28 +2687,28 @@
       },
       {
         "t": 4022,
-        "cpu_pct": 83,
+        "cpu_pct": 81,
         "ram_gb": 0.74
       },
       {
         "t": 4052,
-        "cpu_pct": 81,
-        "ram_gb": 0.75
+        "cpu_pct": 83,
+        "ram_gb": 0.74
       },
       {
         "t": 4082,
-        "cpu_pct": 82,
-        "ram_gb": 0.75
+        "cpu_pct": 83,
+        "ram_gb": 0.74
       },
       {
         "t": 4112,
-        "cpu_pct": 83,
-        "ram_gb": 0.75
+        "cpu_pct": 82,
+        "ram_gb": 0.74
       },
       {
         "t": 4142,
-        "cpu_pct": 83,
-        "ram_gb": 0.75
+        "cpu_pct": 82,
+        "ram_gb": 0.74
       },
       {
         "t": 4172,
@@ -2709,87 +2717,87 @@
       },
       {
         "t": 4202,
-        "cpu_pct": 83,
-        "ram_gb": 0.75
+        "cpu_pct": 81,
+        "ram_gb": 0.74
       },
       {
         "t": 4232,
         "cpu_pct": 82,
-        "ram_gb": 0.75
+        "ram_gb": 0.74
       },
       {
         "t": 4262,
-        "cpu_pct": 82,
-        "ram_gb": 0.75
+        "cpu_pct": 80,
+        "ram_gb": 0.74
       },
       {
         "t": 4292,
         "cpu_pct": 82,
-        "ram_gb": 0.75
+        "ram_gb": 0.74
       },
       {
         "t": 4322,
-        "cpu_pct": 83,
-        "ram_gb": 0.75
+        "cpu_pct": 84,
+        "ram_gb": 0.74
       },
       {
         "t": 4352,
-        "cpu_pct": 81,
-        "ram_gb": 0.75
+        "cpu_pct": 82,
+        "ram_gb": 0.74
       },
       {
         "t": 4382,
         "cpu_pct": 82,
-        "ram_gb": 0.75
+        "ram_gb": 0.74
       },
       {
         "t": 4412,
-        "cpu_pct": 81,
-        "ram_gb": 0.75
+        "cpu_pct": 82,
+        "ram_gb": 0.74
       },
       {
         "t": 4442,
-        "cpu_pct": 82,
-        "ram_gb": 0.75
+        "cpu_pct": 83,
+        "ram_gb": 0.74
       },
       {
         "t": 4472,
         "cpu_pct": 82,
-        "ram_gb": 0.75
+        "ram_gb": 0.74
       },
       {
         "t": 4502,
         "cpu_pct": 82,
-        "ram_gb": 0.75
+        "ram_gb": 0.74
       },
       {
         "t": 4532,
         "cpu_pct": 83,
-        "ram_gb": 0.79
+        "ram_gb": 0.74
       },
       {
         "t": 4562,
-        "cpu_pct": 81,
-        "ram_gb": 0.78
+        "cpu_pct": 84,
+        "ram_gb": 0.74
       },
       {
         "t": 4592,
-        "cpu_pct": 82,
-        "ram_gb": 0.78
+        "cpu_pct": 81,
+        "ram_gb": 0.74
       },
       {
         "t": 4622,
-        "cpu_pct": 81,
-        "ram_gb": 0.78
+        "cpu_pct": 83,
+        "ram_gb": 0.74
       },
       {
         "t": 4652,
-        "cpu_pct": 81,
+        "cpu_pct": 84,
         "ram_gb": 0.77
       },
       {
         "t": 4682,
-        "cpu_pct": 81,
+        "cpu_pct": 82,
         "ram_gb": 0.77
       },
       {
@@ -2799,8 +2807,8 @@
       },
       {
         "t": 4742,
-        "cpu_pct": 80,
-        "ram_gb": 0.76
+        "cpu_pct": 81,
+        "ram_gb": 0.77
       },
       {
         "t": 4772,
@@ -2815,77 +2823,77 @@
       {
         "t": 4832,
         "cpu_pct": 81,
-        "ram_gb": 0.76
+        "ram_gb": 0.75
       },
       {
         "t": 4862,
-        "cpu_pct": 82,
-        "ram_gb": 0.76
+        "cpu_pct": 81,
+        "ram_gb": 0.75
       },
       {
         "t": 4892,
-        "cpu_pct": 82,
-        "ram_gb": 0.76
+        "cpu_pct": 83,
+        "ram_gb": 0.75
       },
       {
         "t": 4922,
         "cpu_pct": 82,
-        "ram_gb": 0.76
+        "ram_gb": 0.75
       },
       {
         "t": 4952,
         "cpu_pct": 82,
-        "ram_gb": 0.76
+        "ram_gb": 0.75
       },
       {
         "t": 4982,
-        "cpu_pct": 82,
-        "ram_gb": 0.76
+        "cpu_pct": 83,
+        "ram_gb": 0.75
       },
       {
         "t": 5012,
-        "cpu_pct": 83,
-        "ram_gb": 0.76
+        "cpu_pct": 81,
+        "ram_gb": 0.75
       },
       {
         "t": 5042,
         "cpu_pct": 82,
-        "ram_gb": 0.76
+        "ram_gb": 0.75
       },
       {
         "t": 5072,
         "cpu_pct": 82,
-        "ram_gb": 0.76
+        "ram_gb": 0.75
       },
       {
         "t": 5102,
-        "cpu_pct": 81,
-        "ram_gb": 0.76
+        "cpu_pct": 83,
+        "ram_gb": 0.75
       },
       {
         "t": 5132,
-        "cpu_pct": 80,
-        "ram_gb": 0.76
+        "cpu_pct": 83,
+        "ram_gb": 0.75
       },
       {
         "t": 5162,
         "cpu_pct": 82,
-        "ram_gb": 0.76
+        "ram_gb": 0.75
       },
       {
         "t": 5192,
         "cpu_pct": 82,
-        "ram_gb": 0.76
+        "ram_gb": 0.75
       },
       {
         "t": 5222,
-        "cpu_pct": 83,
-        "ram_gb": 0.76
+        "cpu_pct": 82,
+        "ram_gb": 0.75
       },
       {
         "t": 5252,
         "cpu_pct": 82,
-        "ram_gb": 0.76
+        "ram_gb": 0.75
       },
       {
         "t": 5282,
@@ -2894,103 +2902,103 @@
       },
       {
         "t": 5312,
-        "cpu_pct": 83,
-        "ram_gb": 0.76
+        "cpu_pct": 82,
+        "ram_gb": 0.75
       },
       {
         "t": 5342,
         "cpu_pct": 81,
-        "ram_gb": 0.76
+        "ram_gb": 0.75
       },
       {
         "t": 5372,
-        "cpu_pct": 81,
-        "ram_gb": 0.76
-      },
-      {
-        "t": 5402,
-        "cpu_pct": 80,
-        "ram_gb": 0.76
-      },
-      {
-        "t": 5432,
-        "cpu_pct": 82,
-        "ram_gb": 0.76
-      },
-      {
-        "t": 5462,
-        "cpu_pct": 82,
-        "ram_gb": 0.76
-      },
-      {
-        "t": 5492,
-        "cpu_pct": 81,
-        "ram_gb": 0.76
-      },
-      {
-        "t": 5522,
-        "cpu_pct": 81,
-        "ram_gb": 0.76
-      },
-      {
-        "t": 5552,
-        "cpu_pct": 82,
-        "ram_gb": 0.76
-      },
-      {
-        "t": 5582,
         "cpu_pct": 83,
         "ram_gb": 0.76
       },
       {
+        "t": 5402,
+        "cpu_pct": 82,
+        "ram_gb": 0.75
+      },
+      {
+        "t": 5432,
+        "cpu_pct": 82,
+        "ram_gb": 0.75
+      },
+      {
+        "t": 5462,
+        "cpu_pct": 83,
+        "ram_gb": 0.75
+      },
+      {
+        "t": 5492,
+        "cpu_pct": 83,
+        "ram_gb": 0.75
+      },
+      {
+        "t": 5522,
+        "cpu_pct": 82,
+        "ram_gb": 0.75
+      },
+      {
+        "t": 5552,
+        "cpu_pct": 82,
+        "ram_gb": 0.75
+      },
+      {
+        "t": 5582,
+        "cpu_pct": 83,
+        "ram_gb": 0.75
+      },
+      {
         "t": 5612,
-        "cpu_pct": 81,
-        "ram_gb": 0.76
+        "cpu_pct": 82,
+        "ram_gb": 0.75
       },
       {
         "t": 5642,
-        "cpu_pct": 82,
-        "ram_gb": 0.76
+        "cpu_pct": 83,
+        "ram_gb": 0.75
       },
       {
         "t": 5672,
         "cpu_pct": 82,
-        "ram_gb": 0.76
+        "ram_gb": 0.75
       },
       {
         "t": 5702,
         "cpu_pct": 82,
-        "ram_gb": 0.76
+        "ram_gb": 0.75
       },
       {
         "t": 5732,
         "cpu_pct": 82,
-        "ram_gb": 0.76
+        "ram_gb": 0.75
       },
       {
         "t": 5762,
         "cpu_pct": 82,
-        "ram_gb": 0.76
+        "ram_gb": 0.75
       },
       {
         "t": 5792,
         "cpu_pct": 82,
-        "ram_gb": 0.76
+        "ram_gb": 0.75
       },
       {
         "t": 5822,
         "cpu_pct": 82,
-        "ram_gb": 0.76
+        "ram_gb": 0.75
       },
       {
         "t": 5852,
-        "cpu_pct": 81,
-        "ram_gb": 0.76
+        "cpu_pct": 82,
+        "ram_gb": 0.75
       },
       {
         "t": 5882,
-        "cpu_pct": 82,
-        "ram_gb": 0.76
+        "cpu_pct": 83,
+        "ram_gb": 0.75
       },
       {
         "t": 5912,
@@ -2998,64 +3006,64 @@
         "ram_gb": 0.76
       },
       {
-        "t": 5942,
+        "t": 5943,
+        "cpu_pct": 81,
+        "ram_gb": 0.75
+      },
+      {
+        "t": 5973,
+        "cpu_pct": 82,
+        "ram_gb": 0.75
+      },
+      {
+        "t": 6003,
+        "cpu_pct": 83,
+        "ram_gb": 0.75
+      },
+      {
+        "t": 6033,
+        "cpu_pct": 82,
+        "ram_gb": 0.76
+      },
+      {
+        "t": 6063,
         "cpu_pct": 83,
         "ram_gb": 0.76
       },
       {
-        "t": 5972,
-        "cpu_pct": 80,
-        "ram_gb": 0.76
-      },
-      {
-        "t": 6002,
-        "cpu_pct": 82,
-        "ram_gb": 0.76
-      },
-      {
-        "t": 6032,
-        "cpu_pct": 82,
-        "ram_gb": 0.77
-      },
-      {
-        "t": 6062,
+        "t": 6093,
         "cpu_pct": 81,
         "ram_gb": 0.76
       },
       {
-        "t": 6092,
-        "cpu_pct": 81,
-        "ram_gb": 0.77
-      },
-      {
-        "t": 6122,
-        "cpu_pct": 82,
-        "ram_gb": 0.77
+        "t": 6123,
+        "cpu_pct": 83,
+        "ram_gb": 0.76
       },
       {
         "t": 6153,
-        "cpu_pct": 82,
+        "cpu_pct": 84,
         "ram_gb": 0.76
       },
       {
         "t": 6183,
-        "cpu_pct": 82,
-        "ram_gb": 0.77
+        "cpu_pct": 81,
+        "ram_gb": 0.76
       },
       {
         "t": 6213,
-        "cpu_pct": 80,
-        "ram_gb": 0.77
+        "cpu_pct": 83,
+        "ram_gb": 0.76
       },
       {
         "t": 6243,
-        "cpu_pct": 82,
-        "ram_gb": 0.77
+        "cpu_pct": 83,
+        "ram_gb": 0.76
       },
       {
         "t": 6273,
         "cpu_pct": 82,
-        "ram_gb": 0.77
+        "ram_gb": 0.76
       },
       {
         "t": 6303,
@@ -3064,78 +3072,78 @@
       },
       {
         "t": 6333,
-        "cpu_pct": 82,
-        "ram_gb": 0.76
+        "cpu_pct": 83,
+        "ram_gb": 0.75
       },
       {
         "t": 6363,
         "cpu_pct": 81,
-        "ram_gb": 0.76
+        "ram_gb": 0.75
       },
       {
         "t": 6393,
-        "cpu_pct": 81,
-        "ram_gb": 0.76
+        "cpu_pct": 83,
+        "ram_gb": 0.75
       },
       {
         "t": 6423,
+        "cpu_pct": 83,
+        "ram_gb": 0.75
+      },
+      {
+        "t": 6453,
         "cpu_pct": 82,
         "ram_gb": 0.76
       },
       {
-        "t": 6453,
-        "cpu_pct": 80,
-        "ram_gb": 0.77
-      },
-      {
         "t": 6483,
-        "cpu_pct": 81,
-        "ram_gb": 0.77
+        "cpu_pct": 83,
+        "ram_gb": 0.75
       },
       {
         "t": 6513,
-        "cpu_pct": 82,
-        "ram_gb": 0.77
+        "cpu_pct": 81,
+        "ram_gb": 0.76
       },
       {
         "t": 6543,
-        "cpu_pct": 82,
-        "ram_gb": 0.77
+        "cpu_pct": 83,
+        "ram_gb": 0.76
       },
       {
         "t": 6573,
         "cpu_pct": 83,
-        "ram_gb": 0.76
+        "ram_gb": 0.75
       },
       {
         "t": 6603,
         "cpu_pct": 82,
-        "ram_gb": 0.76
+        "ram_gb": 0.75
       },
       {
         "t": 6633,
-        "cpu_pct": 82,
-        "ram_gb": 0.76
-      },
-      {
-        "t": 6663,
-        "cpu_pct": 82,
-        "ram_gb": 0.76
-      },
-      {
-        "t": 6693,
         "cpu_pct": 83,
         "ram_gb": 0.76
       },
       {
-        "t": 6723,
-        "cpu_pct": 82,
+        "t": 6663,
+        "cpu_pct": 83,
+        "ram_gb": 0.75
+      },
+      {
+        "t": 6693,
+        "cpu_pct": 81,
         "ram_gb": 0.76
+      },
+      {
+        "t": 6723,
+        "cpu_pct": 83,
+        "ram_gb": 0.75
       },
       {
         "t": 6753,
         "cpu_pct": 82,
-        "ram_gb": 0.77
+        "ram_gb": 0.76
       },
       {
         "t": 6783,
@@ -3144,193 +3152,193 @@
       },
       {
         "t": 6813,
-        "cpu_pct": 83,
+        "cpu_pct": 82,
         "ram_gb": 0.76
       },
       {
         "t": 6843,
-        "cpu_pct": 83,
+        "cpu_pct": 81,
         "ram_gb": 0.76
       },
       {
         "t": 6873,
-        "cpu_pct": 83,
+        "cpu_pct": 81,
         "ram_gb": 0.76
       },
       {
         "t": 6903,
-        "cpu_pct": 81,
-        "ram_gb": 0.77
+        "cpu_pct": 82,
+        "ram_gb": 0.75
       },
       {
         "t": 6933,
-        "cpu_pct": 83,
-        "ram_gb": 0.77
+        "cpu_pct": 81,
+        "ram_gb": 0.76
       },
       {
         "t": 6963,
-        "cpu_pct": 83,
-        "ram_gb": 0.77
+        "cpu_pct": 82,
+        "ram_gb": 0.76
       },
       {
         "t": 6993,
-        "cpu_pct": 82,
-        "ram_gb": 0.77
+        "cpu_pct": 81,
+        "ram_gb": 0.76
       },
       {
         "t": 7023,
-        "cpu_pct": 82,
-        "ram_gb": 0.77
+        "cpu_pct": 81,
+        "ram_gb": 0.76
       },
       {
         "t": 7053,
         "cpu_pct": 82,
-        "ram_gb": 0.77
+        "ram_gb": 0.76
       },
       {
         "t": 7083,
         "cpu_pct": 82,
-        "ram_gb": 0.77
+        "ram_gb": 0.76
       },
       {
         "t": 7113,
         "cpu_pct": 82,
-        "ram_gb": 0.77
+        "ram_gb": 0.76
       },
       {
         "t": 7143,
         "cpu_pct": 82,
-        "ram_gb": 0.77
+        "ram_gb": 0.76
       },
       {
         "t": 7173,
-        "cpu_pct": 83,
-        "ram_gb": 0.77
+        "cpu_pct": 82,
+        "ram_gb": 0.76
       },
       {
         "t": 7203,
-        "cpu_pct": 82,
-        "ram_gb": 0.77
+        "cpu_pct": 83,
+        "ram_gb": 0.76
       },
       {
         "t": 7233,
-        "cpu_pct": 83,
-        "ram_gb": 0.77
+        "cpu_pct": 82,
+        "ram_gb": 0.76
       },
       {
         "t": 7263,
-        "cpu_pct": 82,
-        "ram_gb": 0.77
+        "cpu_pct": 81,
+        "ram_gb": 0.76
       },
       {
         "t": 7293,
         "cpu_pct": 82,
-        "ram_gb": 0.77
+        "ram_gb": 0.76
       },
       {
         "t": 7323,
         "cpu_pct": 82,
-        "ram_gb": 0.77
+        "ram_gb": 0.76
       },
       {
         "t": 7353,
-        "cpu_pct": 80,
-        "ram_gb": 0.77
+        "cpu_pct": 82,
+        "ram_gb": 0.76
       },
       {
         "t": 7383,
         "cpu_pct": 82,
-        "ram_gb": 0.77
+        "ram_gb": 0.76
       },
       {
         "t": 7413,
         "cpu_pct": 82,
-        "ram_gb": 0.77
+        "ram_gb": 0.76
       },
       {
         "t": 7443,
-        "cpu_pct": 82,
-        "ram_gb": 0.77
+        "cpu_pct": 81,
+        "ram_gb": 0.76
       },
       {
         "t": 7473,
         "cpu_pct": 83,
-        "ram_gb": 0.77
+        "ram_gb": 0.76
       },
       {
         "t": 7503,
         "cpu_pct": 82,
-        "ram_gb": 0.77
+        "ram_gb": 0.76
       },
       {
         "t": 7533,
-        "cpu_pct": 81,
-        "ram_gb": 0.77
+        "cpu_pct": 82,
+        "ram_gb": 0.76
       },
       {
         "t": 7563,
-        "cpu_pct": 81,
-        "ram_gb": 0.77
+        "cpu_pct": 83,
+        "ram_gb": 0.76
       },
       {
         "t": 7593,
-        "cpu_pct": 83,
-        "ram_gb": 0.77
+        "cpu_pct": 82,
+        "ram_gb": 0.76
       },
       {
         "t": 7623,
         "cpu_pct": 82,
-        "ram_gb": 0.77
+        "ram_gb": 0.76
       },
       {
         "t": 7653,
         "cpu_pct": 83,
-        "ram_gb": 0.77
+        "ram_gb": 0.76
       },
       {
         "t": 7683,
         "cpu_pct": 82,
-        "ram_gb": 0.77
+        "ram_gb": 0.76
       },
       {
         "t": 7713,
         "cpu_pct": 83,
-        "ram_gb": 0.77
+        "ram_gb": 0.76
       },
       {
         "t": 7743,
-        "cpu_pct": 82,
-        "ram_gb": 0.77
+        "cpu_pct": 84,
+        "ram_gb": 0.76
       },
       {
         "t": 7773,
-        "cpu_pct": 82,
-        "ram_gb": 0.77
+        "cpu_pct": 81,
+        "ram_gb": 0.76
       },
       {
         "t": 7803,
         "cpu_pct": 83,
-        "ram_gb": 0.77
+        "ram_gb": 0.76
       },
       {
         "t": 7833,
         "cpu_pct": 83,
-        "ram_gb": 0.77
+        "ram_gb": 0.76
       },
       {
         "t": 7863,
         "cpu_pct": 82,
-        "ram_gb": 0.77
+        "ram_gb": 0.76
       },
       {
         "t": 7893,
         "cpu_pct": 83,
-        "ram_gb": 0.77
+        "ram_gb": 0.76
       },
       {
         "t": 7923,
-        "cpu_pct": 82,
-        "ram_gb": 0.77
+        "cpu_pct": 83,
+        "ram_gb": 0.76
       },
       {
         "t": 7953,
@@ -3339,28 +3347,28 @@
       },
       {
         "t": 7983,
-        "cpu_pct": 82,
-        "ram_gb": 0.77
+        "cpu_pct": 83,
+        "ram_gb": 0.76
       },
       {
         "t": 8013,
         "cpu_pct": 82,
-        "ram_gb": 0.77
+        "ram_gb": 0.76
       },
       {
         "t": 8043,
-        "cpu_pct": 82,
-        "ram_gb": 0.77
+        "cpu_pct": 83,
+        "ram_gb": 0.76
       },
       {
         "t": 8073,
-        "cpu_pct": 82,
-        "ram_gb": 0.77
+        "cpu_pct": 83,
+        "ram_gb": 0.76
       },
       {
         "t": 8103,
-        "cpu_pct": 83,
-        "ram_gb": 0.77
+        "cpu_pct": 82,
+        "ram_gb": 0.76
       },
       {
         "t": 8133,
@@ -3370,132 +3378,132 @@
       {
         "t": 8163,
         "cpu_pct": 82,
-        "ram_gb": 0.77
+        "ram_gb": 0.76
       },
       {
         "t": 8193,
         "cpu_pct": 82,
-        "ram_gb": 0.77
+        "ram_gb": 0.76
       },
       {
         "t": 8223,
         "cpu_pct": 83,
-        "ram_gb": 0.77
+        "ram_gb": 0.76
       },
       {
         "t": 8253,
-        "cpu_pct": 82,
-        "ram_gb": 0.77
+        "cpu_pct": 83,
+        "ram_gb": 0.76
       },
       {
         "t": 8283,
-        "cpu_pct": 83,
-        "ram_gb": 0.77
-      },
-      {
-        "t": 8313,
-        "cpu_pct": 82,
-        "ram_gb": 0.77
-      },
-      {
-        "t": 8343,
-        "cpu_pct": 82,
-        "ram_gb": 0.77
-      },
-      {
-        "t": 8373,
-        "cpu_pct": 82,
-        "ram_gb": 0.77
-      },
-      {
-        "t": 8403,
-        "cpu_pct": 83,
-        "ram_gb": 0.77
-      },
-      {
-        "t": 8433,
-        "cpu_pct": 82,
-        "ram_gb": 0.77
-      },
-      {
-        "t": 8463,
         "cpu_pct": 81,
-        "ram_gb": 0.77
+        "ram_gb": 0.76
       },
       {
-        "t": 8493,
+        "t": 8314,
         "cpu_pct": 82,
-        "ram_gb": 0.77
+        "ram_gb": 0.76
       },
       {
-        "t": 8523,
+        "t": 8344,
+        "cpu_pct": 83,
+        "ram_gb": 0.76
+      },
+      {
+        "t": 8374,
+        "cpu_pct": 81,
+        "ram_gb": 0.76
+      },
+      {
+        "t": 8404,
         "cpu_pct": 83,
         "ram_gb": 0.77
       },
       {
-        "t": 8553,
+        "t": 8434,
         "cpu_pct": 82,
         "ram_gb": 0.77
       },
       {
-        "t": 8583,
+        "t": 8464,
+        "cpu_pct": 81,
+        "ram_gb": 0.78
+      },
+      {
+        "t": 8494,
+        "cpu_pct": 82,
+        "ram_gb": 0.77
+      },
+      {
+        "t": 8524,
+        "cpu_pct": 82,
+        "ram_gb": 0.76
+      },
+      {
+        "t": 8554,
+        "cpu_pct": 82,
+        "ram_gb": 0.76
+      },
+      {
+        "t": 8584,
         "cpu_pct": 83,
-        "ram_gb": 0.77
+        "ram_gb": 0.76
       },
       {
-        "t": 8613,
+        "t": 8614,
         "cpu_pct": 82,
-        "ram_gb": 0.77
+        "ram_gb": 0.76
       },
       {
-        "t": 8643,
+        "t": 8644,
         "cpu_pct": 82,
-        "ram_gb": 0.77
+        "ram_gb": 0.76
       },
       {
         "t": 8674,
         "cpu_pct": 82,
-        "ram_gb": 0.77
+        "ram_gb": 0.76
       },
       {
         "t": 8704,
-        "cpu_pct": 82,
-        "ram_gb": 0.77
+        "cpu_pct": 83,
+        "ram_gb": 0.76
       },
       {
         "t": 8734,
         "cpu_pct": 82,
-        "ram_gb": 0.77
+        "ram_gb": 0.76
       },
       {
         "t": 8764,
-        "cpu_pct": 82,
-        "ram_gb": 0.77
+        "cpu_pct": 84,
+        "ram_gb": 0.76
       },
       {
         "t": 8794,
-        "cpu_pct": 82,
-        "ram_gb": 0.77
+        "cpu_pct": 84,
+        "ram_gb": 0.76
       },
       {
         "t": 8824,
         "cpu_pct": 82,
-        "ram_gb": 0.77
+        "ram_gb": 0.76
       },
       {
         "t": 8854,
-        "cpu_pct": 82,
-        "ram_gb": 0.77
+        "cpu_pct": 83,
+        "ram_gb": 0.76
       },
       {
         "t": 8884,
-        "cpu_pct": 82,
-        "ram_gb": 0.77
+        "cpu_pct": 83,
+        "ram_gb": 0.76
       },
       {
         "t": 8914,
         "cpu_pct": 82,
-        "ram_gb": 0.77
+        "ram_gb": 0.76
       },
       {
         "t": 8944,
@@ -3504,92 +3512,92 @@
       },
       {
         "t": 8974,
-        "cpu_pct": 83,
-        "ram_gb": 0.77
+        "cpu_pct": 82,
+        "ram_gb": 0.76
       },
       {
         "t": 9004,
-        "cpu_pct": 83,
+        "cpu_pct": 82,
         "ram_gb": 0.77
       },
       {
         "t": 9034,
-        "cpu_pct": 82,
+        "cpu_pct": 83,
         "ram_gb": 0.77
       },
       {
         "t": 9064,
-        "cpu_pct": 81,
-        "ram_gb": 0.77
+        "cpu_pct": 83,
+        "ram_gb": 0.76
       },
       {
         "t": 9094,
-        "cpu_pct": 82,
-        "ram_gb": 0.77
+        "cpu_pct": 81,
+        "ram_gb": 0.76
       },
       {
         "t": 9124,
-        "cpu_pct": 82,
-        "ram_gb": 0.78
+        "cpu_pct": 84,
+        "ram_gb": 0.76
       },
       {
         "t": 9154,
         "cpu_pct": 82,
-        "ram_gb": 0.78
+        "ram_gb": 0.76
       },
       {
         "t": 9184,
         "cpu_pct": 82,
-        "ram_gb": 0.78
+        "ram_gb": 0.76
       },
       {
         "t": 9214,
-        "cpu_pct": 82,
-        "ram_gb": 0.77
+        "cpu_pct": 83,
+        "ram_gb": 0.76
       },
       {
         "t": 9244,
-        "cpu_pct": 82,
-        "ram_gb": 0.77
+        "cpu_pct": 83,
+        "ram_gb": 0.76
       },
       {
         "t": 9274,
         "cpu_pct": 82,
-        "ram_gb": 0.77
+        "ram_gb": 0.76
       },
       {
         "t": 9304,
-        "cpu_pct": 82,
-        "ram_gb": 0.77
+        "cpu_pct": 84,
+        "ram_gb": 0.76
       },
       {
         "t": 9334,
-        "cpu_pct": 81,
-        "ram_gb": 0.77
+        "cpu_pct": 82,
+        "ram_gb": 0.76
       },
       {
         "t": 9364,
         "cpu_pct": 83,
-        "ram_gb": 0.77
+        "ram_gb": 0.76
       },
       {
         "t": 9394,
         "cpu_pct": 83,
-        "ram_gb": 0.77
+        "ram_gb": 0.76
       },
       {
         "t": 9424,
-        "cpu_pct": 82,
-        "ram_gb": 0.77
+        "cpu_pct": 83,
+        "ram_gb": 0.76
       },
       {
         "t": 9454,
         "cpu_pct": 82,
-        "ram_gb": 0.77
+        "ram_gb": 0.76
       },
       {
         "t": 9484,
-        "cpu_pct": 82,
+        "cpu_pct": 83,
         "ram_gb": 0.77
       },
       {
@@ -3599,28 +3607,28 @@
       },
       {
         "t": 9544,
-        "cpu_pct": 82,
-        "ram_gb": 0.77
-      },
-      {
-        "t": 9574,
-        "cpu_pct": 82,
-        "ram_gb": 0.77
-      },
-      {
-        "t": 9604,
-        "cpu_pct": 82,
-        "ram_gb": 0.77
-      },
-      {
-        "t": 9634,
         "cpu_pct": 83,
         "ram_gb": 0.77
       },
       {
+        "t": 9574,
+        "cpu_pct": 83,
+        "ram_gb": 0.78
+      },
+      {
+        "t": 9604,
+        "cpu_pct": 83,
+        "ram_gb": 0.78
+      },
+      {
+        "t": 9634,
+        "cpu_pct": 84,
+        "ram_gb": 0.76
+      },
+      {
         "t": 9664,
-        "cpu_pct": 81,
-        "ram_gb": 0.77
+        "cpu_pct": 82,
+        "ram_gb": 0.76
       },
       {
         "t": 9694,
@@ -3629,7 +3637,7 @@
       },
       {
         "t": 9724,
-        "cpu_pct": 82,
+        "cpu_pct": 84,
         "ram_gb": 0.77
       },
       {
@@ -3639,58 +3647,58 @@
       },
       {
         "t": 9784,
-        "cpu_pct": 82,
+        "cpu_pct": 83,
         "ram_gb": 0.77
       },
       {
         "t": 9814,
-        "cpu_pct": 82,
-        "ram_gb": 0.78
+        "cpu_pct": 83,
+        "ram_gb": 0.76
       },
       {
         "t": 9844,
         "cpu_pct": 82,
-        "ram_gb": 0.78
+        "ram_gb": 0.76
       },
       {
         "t": 9874,
-        "cpu_pct": 82,
-        "ram_gb": 0.78
+        "cpu_pct": 83,
+        "ram_gb": 0.76
       },
       {
         "t": 9904,
-        "cpu_pct": 81,
-        "ram_gb": 0.78
+        "cpu_pct": 84,
+        "ram_gb": 0.76
       },
       {
         "t": 9934,
-        "cpu_pct": 82,
-        "ram_gb": 0.78
+        "cpu_pct": 83,
+        "ram_gb": 0.76
       },
       {
         "t": 9964,
-        "cpu_pct": 81,
+        "cpu_pct": 84,
         "ram_gb": 0.77
       },
       {
         "t": 9994,
-        "cpu_pct": 83,
+        "cpu_pct": 82,
         "ram_gb": 0.77
       },
       {
         "t": 10024,
         "cpu_pct": 82,
-        "ram_gb": 0.77
+        "ram_gb": 0.76
       },
       {
         "t": 10054,
-        "cpu_pct": 82,
+        "cpu_pct": 83,
         "ram_gb": 0.77
       },
       {
         "t": 10084,
-        "cpu_pct": 81,
-        "ram_gb": 0.77
+        "cpu_pct": 83,
+        "ram_gb": 0.76
       },
       {
         "t": 10114,
@@ -3699,67 +3707,67 @@
       },
       {
         "t": 10144,
-        "cpu_pct": 83,
+        "cpu_pct": 82,
         "ram_gb": 0.77
       },
       {
         "t": 10174,
-        "cpu_pct": 81,
-        "ram_gb": 0.77
+        "cpu_pct": 82,
+        "ram_gb": 0.78
       },
       {
         "t": 10204,
-        "cpu_pct": 82,
+        "cpu_pct": 83,
         "ram_gb": 0.77
       },
       {
         "t": 10234,
-        "cpu_pct": 82,
+        "cpu_pct": 83,
         "ram_gb": 0.77
       },
       {
         "t": 10264,
-        "cpu_pct": 81,
-        "ram_gb": 0.78
+        "cpu_pct": 82,
+        "ram_gb": 0.77
       },
       {
         "t": 10294,
-        "cpu_pct": 82,
+        "cpu_pct": 84,
         "ram_gb": 0.77
       },
       {
         "t": 10324,
         "cpu_pct": 83,
-        "ram_gb": 0.77
+        "ram_gb": 0.76
       },
       {
         "t": 10354,
-        "cpu_pct": 82,
-        "ram_gb": 0.78
+        "cpu_pct": 83,
+        "ram_gb": 0.76
       },
       {
         "t": 10384,
-        "cpu_pct": 82,
-        "ram_gb": 0.78
+        "cpu_pct": 83,
+        "ram_gb": 0.77
       },
       {
         "t": 10414,
         "cpu_pct": 83,
-        "ram_gb": 0.78
+        "ram_gb": 0.77
       },
       {
         "t": 10444,
         "cpu_pct": 82,
-        "ram_gb": 0.78
+        "ram_gb": 0.77
       },
       {
         "t": 10474,
-        "cpu_pct": 81,
+        "cpu_pct": 84,
         "ram_gb": 0.77
       },
       {
         "t": 10504,
-        "cpu_pct": 81,
+        "cpu_pct": 82,
         "ram_gb": 0.77
       },
       {
@@ -3769,158 +3777,158 @@
       },
       {
         "t": 10564,
-        "cpu_pct": 82,
-        "ram_gb": 0.78
+        "cpu_pct": 84,
+        "ram_gb": 0.76
       },
       {
         "t": 10594,
-        "cpu_pct": 82,
-        "ram_gb": 0.78
+        "cpu_pct": 83,
+        "ram_gb": 0.77
       },
       {
         "t": 10624,
         "cpu_pct": 82,
-        "ram_gb": 0.78
+        "ram_gb": 0.77
       },
       {
         "t": 10654,
-        "cpu_pct": 82,
-        "ram_gb": 0.78
-      },
-      {
-        "t": 10684,
-        "cpu_pct": 83,
+        "cpu_pct": 84,
         "ram_gb": 0.77
       },
       {
-        "t": 10714,
+        "t": 10685,
         "cpu_pct": 82,
         "ram_gb": 0.77
       },
       {
-        "t": 10744,
-        "cpu_pct": 83,
-        "ram_gb": 0.78
-      },
-      {
-        "t": 10774,
-        "cpu_pct": 83,
-        "ram_gb": 0.78
-      },
-      {
-        "t": 10804,
-        "cpu_pct": 83,
-        "ram_gb": 0.78
-      },
-      {
-        "t": 10834,
-        "cpu_pct": 83,
-        "ram_gb": 0.78
-      },
-      {
-        "t": 10864,
-        "cpu_pct": 83,
-        "ram_gb": 0.78
-      },
-      {
-        "t": 10894,
-        "cpu_pct": 83,
-        "ram_gb": 0.78
-      },
-      {
-        "t": 10924,
-        "cpu_pct": 83,
-        "ram_gb": 0.78
-      },
-      {
-        "t": 10954,
+        "t": 10715,
         "cpu_pct": 83,
         "ram_gb": 0.77
       },
       {
-        "t": 10984,
+        "t": 10745,
+        "cpu_pct": 84,
+        "ram_gb": 0.77
+      },
+      {
+        "t": 10775,
         "cpu_pct": 82,
-        "ram_gb": 0.78
+        "ram_gb": 0.77
       },
       {
-        "t": 11014,
-        "cpu_pct": 83,
-        "ram_gb": 0.78
+        "t": 10805,
+        "cpu_pct": 84,
+        "ram_gb": 0.77
       },
       {
-        "t": 11044,
-        "cpu_pct": 83,
-        "ram_gb": 0.78
+        "t": 10835,
+        "cpu_pct": 84,
+        "ram_gb": 0.77
       },
       {
-        "t": 11074,
-        "cpu_pct": 83,
-        "ram_gb": 0.78
-      },
-      {
-        "t": 11104,
+        "t": 10865,
         "cpu_pct": 82,
-        "ram_gb": 0.78
+        "ram_gb": 0.77
       },
       {
-        "t": 11134,
-        "cpu_pct": 82,
-        "ram_gb": 0.78
+        "t": 10895,
+        "cpu_pct": 84,
+        "ram_gb": 0.77
       },
       {
-        "t": 11164,
+        "t": 10925,
+        "cpu_pct": 84,
+        "ram_gb": 0.77
+      },
+      {
+        "t": 10955,
+        "cpu_pct": 83,
+        "ram_gb": 0.77
+      },
+      {
+        "t": 10985,
         "cpu_pct": 83,
         "ram_gb": 0.78
       },
       {
-        "t": 11194,
+        "t": 11015,
         "cpu_pct": 83,
-        "ram_gb": 0.78
+        "ram_gb": 0.77
       },
       {
-        "t": 11224,
+        "t": 11045,
         "cpu_pct": 83,
-        "ram_gb": 0.78
+        "ram_gb": 0.77
       },
       {
-        "t": 11254,
-        "cpu_pct": 81,
-        "ram_gb": 0.78
+        "t": 11075,
+        "cpu_pct": 83,
+        "ram_gb": 0.77
+      },
+      {
+        "t": 11105,
+        "cpu_pct": 83,
+        "ram_gb": 0.77
+      },
+      {
+        "t": 11135,
+        "cpu_pct": 84,
+        "ram_gb": 0.77
+      },
+      {
+        "t": 11165,
+        "cpu_pct": 83,
+        "ram_gb": 0.77
+      },
+      {
+        "t": 11195,
+        "cpu_pct": 83,
+        "ram_gb": 0.77
+      },
+      {
+        "t": 11225,
+        "cpu_pct": 83,
+        "ram_gb": 0.77
+      },
+      {
+        "t": 11255,
+        "cpu_pct": 84,
+        "ram_gb": 0.77
       },
       {
         "t": 11285,
         "cpu_pct": 83,
-        "ram_gb": 0.78
+        "ram_gb": 0.77
       },
       {
         "t": 11315,
-        "cpu_pct": 82,
-        "ram_gb": 0.78
+        "cpu_pct": 84,
+        "ram_gb": 0.77
       },
       {
         "t": 11345,
-        "cpu_pct": 82,
-        "ram_gb": 0.78
+        "cpu_pct": 84,
+        "ram_gb": 0.77
       },
       {
         "t": 11375,
-        "cpu_pct": 83,
+        "cpu_pct": 82,
         "ram_gb": 0.78
       },
       {
         "t": 11405,
-        "cpu_pct": 82,
+        "cpu_pct": 83,
         "ram_gb": 0.78
       },
       {
         "t": 11435,
-        "cpu_pct": 82,
-        "ram_gb": 0.78
+        "cpu_pct": 83,
+        "ram_gb": 0.79
       },
       {
         "t": 11465,
-        "cpu_pct": 82,
-        "ram_gb": 0.78
+        "cpu_pct": 84,
+        "ram_gb": 0.79
       },
       {
         "t": 11495,
@@ -3929,7 +3937,7 @@
       },
       {
         "t": 11525,
-        "cpu_pct": 83,
+        "cpu_pct": 82,
         "ram_gb": 0.78
       },
       {
@@ -3944,23 +3952,23 @@
       },
       {
         "t": 11615,
-        "cpu_pct": 83,
+        "cpu_pct": 82,
         "ram_gb": 0.78
       },
       {
         "t": 11645,
-        "cpu_pct": 83,
-        "ram_gb": 0.78
+        "cpu_pct": 84,
+        "ram_gb": 0.77
       },
       {
         "t": 11675,
-        "cpu_pct": 83,
-        "ram_gb": 0.78
+        "cpu_pct": 82,
+        "ram_gb": 0.77
       },
       {
         "t": 11705,
         "cpu_pct": 83,
-        "ram_gb": 0.78
+        "ram_gb": 0.77
       },
       {
         "t": 11735,
@@ -3969,7 +3977,7 @@
       },
       {
         "t": 11765,
-        "cpu_pct": 82,
+        "cpu_pct": 81,
         "ram_gb": 0.78
       },
       {
@@ -3979,24 +3987,392 @@
       },
       {
         "t": 11825,
+        "cpu_pct": 83,
+        "ram_gb": 0.77
+      },
+      {
+        "t": 11855,
         "cpu_pct": 82,
         "ram_gb": 0.78
       },
       {
-        "t": 11855,
-        "cpu_pct": 33,
+        "t": 11885,
+        "cpu_pct": 83,
+        "ram_gb": 0.77
+      },
+      {
+        "t": 11915,
+        "cpu_pct": 81,
+        "ram_gb": 0.79
+      }
+    ]
+  },
+  "pull_resources": {
+    "interval_s": 30,
+    "label_every": "minute",
+    "client": [
+      {
+        "t": 30,
+        "cpu_pct": 61,
+        "ram_gb": 1.07
+      },
+      {
+        "t": 60,
+        "cpu_pct": 76,
+        "ram_gb": 1.01
+      },
+      {
+        "t": 90,
+        "cpu_pct": 80,
+        "ram_gb": 1.28
+      },
+      {
+        "t": 120,
+        "cpu_pct": 75,
+        "ram_gb": 1.1
+      },
+      {
+        "t": 150,
+        "cpu_pct": 73,
+        "ram_gb": 1.12
+      },
+      {
+        "t": 180,
+        "cpu_pct": 76,
+        "ram_gb": 1.12
+      },
+      {
+        "t": 210,
+        "cpu_pct": 75,
+        "ram_gb": 1.09
+      },
+      {
+        "t": 240,
+        "cpu_pct": 47,
+        "ram_gb": 1.18
+      },
+      {
+        "t": 270,
+        "cpu_pct": 42,
+        "ram_gb": 1.1
+      },
+      {
+        "t": 300,
+        "cpu_pct": 37,
+        "ram_gb": 1.14
+      },
+      {
+        "t": 330,
+        "cpu_pct": 38,
+        "ram_gb": 1.17
+      },
+      {
+        "t": 360,
+        "cpu_pct": 37,
+        "ram_gb": 1.12
+      },
+      {
+        "t": 390,
+        "cpu_pct": 37,
+        "ram_gb": 1.13
+      },
+      {
+        "t": 420,
+        "cpu_pct": 37,
+        "ram_gb": 1.27
+      },
+      {
+        "t": 450,
+        "cpu_pct": 37,
+        "ram_gb": 1.16
+      },
+      {
+        "t": 480,
+        "cpu_pct": 35,
+        "ram_gb": 1.18
+      },
+      {
+        "t": 511,
+        "cpu_pct": 45,
+        "ram_gb": 1.14
+      },
+      {
+        "t": 541,
+        "cpu_pct": 51,
+        "ram_gb": 1.18
+      },
+      {
+        "t": 571,
+        "cpu_pct": 25,
+        "ram_gb": 1.17
+      },
+      {
+        "t": 601,
+        "cpu_pct": 25,
+        "ram_gb": 1.34
+      },
+      {
+        "t": 631,
+        "cpu_pct": 25,
+        "ram_gb": 1.13
+      },
+      {
+        "t": 661,
+        "cpu_pct": 24,
+        "ram_gb": 1.13
+      },
+      {
+        "t": 691,
+        "cpu_pct": 24,
+        "ram_gb": 1.14
+      },
+      {
+        "t": 721,
+        "cpu_pct": 25,
+        "ram_gb": 1.12
+      },
+      {
+        "t": 751,
+        "cpu_pct": 25,
+        "ram_gb": 1.14
+      },
+      {
+        "t": 781,
+        "cpu_pct": 25,
+        "ram_gb": 1.16
+      },
+      {
+        "t": 811,
+        "cpu_pct": 24,
+        "ram_gb": 1.16
+      },
+      {
+        "t": 841,
+        "cpu_pct": 24,
+        "ram_gb": 1.13
+      },
+      {
+        "t": 871,
+        "cpu_pct": 25,
+        "ram_gb": 1.15
+      },
+      {
+        "t": 901,
+        "cpu_pct": 25,
+        "ram_gb": 1.15
+      },
+      {
+        "t": 931,
+        "cpu_pct": 24,
+        "ram_gb": 1.17
+      },
+      {
+        "t": 961,
+        "cpu_pct": 25,
+        "ram_gb": 1.19
+      },
+      {
+        "t": 991,
+        "cpu_pct": 24,
+        "ram_gb": 1.18
+      },
+      {
+        "t": 1021,
+        "cpu_pct": 25,
+        "ram_gb": 1.23
+      },
+      {
+        "t": 1051,
+        "cpu_pct": 24,
+        "ram_gb": 1.24
+      }
+    ],
+    "server": [
+      {
+        "t": 30,
+        "cpu_pct": 46,
+        "ram_gb": 0.95
+      },
+      {
+        "t": 60,
+        "cpu_pct": 45,
+        "ram_gb": 0.99
+      },
+      {
+        "t": 90,
+        "cpu_pct": 44,
+        "ram_gb": 0.98
+      },
+      {
+        "t": 120,
+        "cpu_pct": 27,
+        "ram_gb": 0.79
+      },
+      {
+        "t": 150,
+        "cpu_pct": 26,
+        "ram_gb": 0.82
+      },
+      {
+        "t": 180,
+        "cpu_pct": 24,
+        "ram_gb": 0.8
+      },
+      {
+        "t": 210,
+        "cpu_pct": 25,
+        "ram_gb": 0.81
+      },
+      {
+        "t": 240,
+        "cpu_pct": 56,
+        "ram_gb": 0.79
+      },
+      {
+        "t": 270,
+        "cpu_pct": 60,
         "ram_gb": 0.78
       },
       {
-        "t": 11885,
+        "t": 300,
+        "cpu_pct": 62,
+        "ram_gb": 0.78
+      },
+      {
+        "t": 330,
+        "cpu_pct": 64,
+        "ram_gb": 0.78
+      },
+      {
+        "t": 360,
+        "cpu_pct": 64,
+        "ram_gb": 0.79
+      },
+      {
+        "t": 390,
+        "cpu_pct": 64,
+        "ram_gb": 0.8
+      },
+      {
+        "t": 420,
+        "cpu_pct": 66,
+        "ram_gb": 0.79
+      },
+      {
+        "t": 450,
+        "cpu_pct": 66,
+        "ram_gb": 0.8
+      },
+      {
+        "t": 480,
+        "cpu_pct": 68,
+        "ram_gb": 0.79
+      },
+      {
+        "t": 510,
+        "cpu_pct": 61,
+        "ram_gb": 0.79
+      },
+      {
+        "t": 540,
+        "cpu_pct": 33,
+        "ram_gb": 0.79
+      },
+      {
+        "t": 570,
+        "cpu_pct": 0,
+        "ram_gb": 0.79
+      },
+      {
+        "t": 600,
+        "cpu_pct": 0,
+        "ram_gb": 0.79
+      },
+      {
+        "t": 630,
+        "cpu_pct": 0,
+        "ram_gb": 0.79
+      },
+      {
+        "t": 660,
         "cpu_pct": 0,
         "ram_gb": 0.78
+      },
+      {
+        "t": 690,
+        "cpu_pct": 0,
+        "ram_gb": 0.78
+      },
+      {
+        "t": 720,
+        "cpu_pct": 0,
+        "ram_gb": 0.77
+      },
+      {
+        "t": 750,
+        "cpu_pct": 0,
+        "ram_gb": 0.75
+      },
+      {
+        "t": 780,
+        "cpu_pct": 0,
+        "ram_gb": 0.75
+      },
+      {
+        "t": 810,
+        "cpu_pct": 0,
+        "ram_gb": 0.75
+      },
+      {
+        "t": 840,
+        "cpu_pct": 0,
+        "ram_gb": 0.75
+      },
+      {
+        "t": 870,
+        "cpu_pct": 0,
+        "ram_gb": 0.75
+      },
+      {
+        "t": 900,
+        "cpu_pct": 0,
+        "ram_gb": 0.75
+      },
+      {
+        "t": 930,
+        "cpu_pct": 0,
+        "ram_gb": 0.75
+      },
+      {
+        "t": 960,
+        "cpu_pct": 0,
+        "ram_gb": 0.75
+      },
+      {
+        "t": 990,
+        "cpu_pct": 0,
+        "ram_gb": 0.75
+      },
+      {
+        "t": 1020,
+        "cpu_pct": 0,
+        "ram_gb": 0.74
+      },
+      {
+        "t": 1050,
+        "cpu_pct": 0,
+        "ram_gb": 0.75
       }
     ]
   },
   "verify": {
     "pull_manifest_sha256": "590c96bd2caf88ba471f5e6712e6b033b252259c26daac24ef41fd74e7b3efaf",
     "pull_file_count": 193925,
-    "pull_bytes": 52816906788
+    "pull_bytes": 52816906788,
+    "content_status": "MATCH",
+    "content_source_sha256": "8f43907757c33f89b7ac76e9a020883ee6e20587dad54f795b17314e6ad35a92",
+    "content_pull_sha256": "8f43907757c33f89b7ac76e9a020883ee6e20587dad54f795b17314e6ad35a92",
+    "content_file_count": 193923,
+    "content_differing_entries": 0
   }
 }
