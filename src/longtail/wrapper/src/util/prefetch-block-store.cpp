@@ -29,6 +29,8 @@ namespace {
 constexpr uint64_t kNever = std::numeric_limits<uint64_t>::max();
 // How far past the start of a run, in plan positions, the read-ahead looks.
 constexpr uint32_t kMaxDepth = 4096;
+// The least the blocks waiting to be written may take, whatever the budget.
+constexpr uint64_t kMinSpillQueueBytes = 16ull << 20;
 
 // A block that this store and the requests it was handed to share. The last
 // holder to let go disposes it.
@@ -279,6 +281,13 @@ bool SpillOn(PrefetchBlockStore* s) {
   return !s->m_SpillDir.empty() && !s->m_SpillBroken;
 }
 
+// Whether a block of `bytes` fits among those waiting to be written: as many
+// bytes as the budget, and at least kMinSpillQueueBytes so a small budget
+// still spills more than one block at a time.
+bool SpillRoom(PrefetchBlockStore* s, uint64_t bytes) {
+  return s->m_SpillingBytes + bytes <= std::max(s->m_Budget, kMinSpillQueueBytes);
+}
+
 void DropSpillFile(PrefetchBlockStore* s, Entry& e, uint64_t hash) {
   if (!e.on_disk) return;
   e.on_disk = false;
@@ -406,8 +415,8 @@ void Evict(PrefetchBlockStore* s, Entry& e, uint64_t hash) {
     return;
   }
   s->m_Stats.evicted++;
-  // Blocks waiting to be written stay within the budget too.
-  if (!e.on_disk && SpillOn(s) && s->m_SpillingBytes + e.bytes <= s->m_Budget) {
+  // Blocks waiting to be written stay within a bound of their own.
+  if (!e.on_disk && SpillOn(s) && SpillRoom(s, e.bytes)) {
     QueueSpill(s, e, hash, shared);
     return;
   }
@@ -743,7 +752,7 @@ int GetStoredBlock(struct Longtail_BlockStoreAPI* api, uint64_t block_hash, stru
     // there yet and the blocks waiting to be written fit in the budget too.
     const uint64_t bytes = BlockBytes(block);
     const bool keep = e.waiters > 0 || MakeRoom(store, bytes, Distance(store, e));
-    const bool spill = !keep && !e.on_disk && SpillOn(store) && store->m_SpillingBytes + bytes <= store->m_Budget;
+    const bool spill = !keep && !e.on_disk && SpillOn(store) && SpillRoom(store, bytes);
     if (keep || spill) {
       SharedBlock* shared = NewShared(block);
       struct Longtail_StoredBlock* ref = shared ? NewRef(shared) : nullptr;
@@ -827,6 +836,13 @@ struct Longtail_BlockStoreAPI* CreatePrefetchBlockStoreAPI(
       PruneBlocks,
       GetStats,
       Flush);
+}
+
+uint64_t PrefetchBudgetBytes() {
+  // UINT32_MAX marks the finer setting as unset.
+  const uint32_t kib = CheckpointEnvUint32("CHECKPOINT_PULL_PREFETCH_KIB", UINT32_MAX, 0, 1u << 26);
+  if (kib != UINT32_MAX) return (uint64_t)kib << 10;
+  return (uint64_t)CheckpointEnvUint32("CHECKPOINT_PULL_PREFETCH_MIB", 512, 0, 1u << 16) << 20;
 }
 
 std::string PrefetchSpillRoot(const char* local_root) {

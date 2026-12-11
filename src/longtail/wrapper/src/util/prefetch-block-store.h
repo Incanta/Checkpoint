@@ -34,10 +34,10 @@
 // directory, once, and read back from there instead of downloaded again; its
 // file is deleted after its last read. A block read back soon after it was
 // written usually comes from the OS file cache. Blocks waiting to be written
-// are bounded by the budget as well, so memory stays under twice the budget
-// (plus loads in progress). Without a spill directory, after a spill write
-// fails, or while the blocks waiting to be written fill the budget, such a
-// block is downloaded again.
+// take at most as many bytes as the budget, or 16 MiB if that is more, so
+// memory stays under the budget plus that (plus loads in progress). Without a
+// spill directory, after a spill write fails, or while the blocks waiting to
+// be written fill that bound, such a block is downloaded again.
 //
 // A request for a block that is not in memory is loaded on the caller's
 // thread; one being loaded is waited for. Blocks outside the plan go straight
@@ -73,6 +73,10 @@ struct Longtail_BlockStoreAPI* CreatePrefetchBlockStoreAPI(
     uint64_t budget_bytes,
     uint32_t thread_count,
     const char* optional_spill_root);
+
+// The read-ahead's budget in bytes: CHECKPOINT_PULL_PREFETCH_KIB when set,
+// else CHECKPOINT_PULL_PREFETCH_MIB (default 512). 0 turns the read-ahead off.
+uint64_t PrefetchBudgetBytes();
 
 // The spill root for a pull into `local_root`: in the workspace's .checkpoint
 // directory, which scans skip, on the disk the files are written to. Empty

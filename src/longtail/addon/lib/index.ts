@@ -230,7 +230,8 @@ export interface PullAsyncOptions extends StorageOptions {
  * `prefetchDirect`, `prefetchRefetched`, `prefetchEvicted`, `prefetchStreams`,
  * `prefetchUnused`, `prefetchPeakMiB`, `prefetchSpilled`, `prefetchSpillLoads`,
  * `prefetchSpillFailed`, `prefetchSpillPeakMiB`). The read-ahead is
- * set by CHECKPOINT_PULL_PREFETCH_MIB (default 512, 0 turns it off) and
+ * set by CHECKPOINT_PULL_PREFETCH_MIB (default 512, 0 turns it off; or
+ * CHECKPOINT_PULL_PREFETCH_KIB, which wins when set) and
  * CHECKPOINT_PULL_PREFETCH_THREADS (default 8). A block it must take out of
  * memory before its last read is written under `<localRootPath>/.checkpoint/pull-spill`
  * and read back from there; CHECKPOINT_PULL_PREFETCH_SPILL=0 downloads it

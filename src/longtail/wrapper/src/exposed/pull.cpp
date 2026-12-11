@@ -188,8 +188,7 @@ int PullSync(
   // are asked for.
   struct Longtail_BlockStoreAPI* prefetch_block_store_api = 0;
   {
-    const uint64_t prefetch_budget =
-        (uint64_t)CheckpointEnvUint32("CHECKPOINT_PULL_PREFETCH_MIB", 512, 0, 1u << 16) << 20;
+    const uint64_t prefetch_budget = PrefetchBudgetBytes();
     const uint32_t prefetch_threads = CheckpointEnvUint32("CHECKPOINT_PULL_PREFETCH_THREADS", 8, 1, 64);
     if (prefetch_budget > 0) {
       prefetch_block_store_api = CreatePrefetchBlockStoreAPI(

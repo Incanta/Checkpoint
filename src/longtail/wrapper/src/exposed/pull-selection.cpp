@@ -124,7 +124,6 @@ struct Longtail_FileInfos* MakeFileInfos(
   return infos;
 }
 
-constexpr uint32_t DEFAULT_PULL_PREFETCH_MIB = 512;
 constexpr uint32_t DEFAULT_PULL_PREFETCH_THREADS = 8;
 
 std::string BlockMapPathFor(const std::string& remoteBasePath, const std::string& versionIndex) {
@@ -194,8 +193,7 @@ int PullSelectionSync(
   // read reaches it, and above decompression, so its threads decompress too.
   // CHECKPOINT_PULL_PREFETCH_MIB of 0 turns it off; then an LRU of recent
   // blocks and a share store take its place.
-  const uint64_t prefetch_budget =
-      (uint64_t)CheckpointEnvUint32("CHECKPOINT_PULL_PREFETCH_MIB", DEFAULT_PULL_PREFETCH_MIB, 0, 1u << 16) << 20;
+  const uint64_t prefetch_budget = PrefetchBudgetBytes();
   const uint32_t prefetch_threads =
       CheckpointEnvUint32("CHECKPOINT_PULL_PREFETCH_THREADS", DEFAULT_PULL_PREFETCH_THREADS, 1, 64);
   if (prefetch_budget > 0) {
