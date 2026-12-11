@@ -301,6 +301,7 @@ jobs:
         run: yarn install --mode=update-lockfile
 
       - name: Commit and push
+        id: commit
         if: inputs.commit
         env:
           # release.yaml calls this with a SHA, and checking out a SHA leaves
@@ -318,6 +319,9 @@ jobs:
             exit 0
           fi
           git commit -m "chore: release @checkpointvcs/longtail-addon v${{ inputs.version }}"
+          # The commit holding exactly the sources that were published, before
+          # the rebase below can pull in anyone else's changes.
+          echo "built=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
           # The rebase below refuses to run over a dirty tree, which surfaces
           # only as three opaque failed push attempts. If set-addon-version.js
@@ -350,6 +354,34 @@ jobs:
             echo "v${{ inputs.version }} IS published to npm; the bump needs applying by hand."
             exit 1
           fi
+          echo "pushed=true" >> "$GITHUB_OUTPUT"
+
+      # CD's change detection diffs the addon against this marker. Moving it
+      # here, rather than only in CD's finalize job, keeps a release published
+      # by dispatching this workflow directly from showing up as unbuilt
+      # changes on every later CD run.
+      - name: Move the addon's CD marker tag
+        if: >-
+          steps.commit.outputs.pushed == 'true'
+          && github.ref_name == github.event.repository.default_branch
+        env:
+          BUILT: ${{ steps.commit.outputs.built }}
+        run: |
+          marker="$(jq -r '.components["longtail-addon"].marker' .github/release-config.json)"
+          mapfile -t paths < <(jq -r '.components["longtail-addon"].paths[] | ":(glob)" + .' .github/release-config.json)
+
+          # The rebase may have brought in addon changes pushed while this run
+          # built. Those were not published, so the marker must stay behind them.
+          if ! git diff --quiet "$BUILT" HEAD -- "${paths[@]}"; then
+            echo "::warning::Addon sources changed on the branch during this run; leaving $marker where it is so CD still builds them."
+            git diff --stat "$BUILT" HEAD -- "${paths[@]}"
+            exit 0
+          fi
+
+          sha="$(git rev-parse HEAD)"
+          echo "Marking longtail-addon built at $sha ($marker)"
+          git tag -f "$marker" "$sha"
+          git push -f origin "refs/tags/$marker"
 
       - name: Record head commit
         id: head
