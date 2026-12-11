@@ -190,16 +190,19 @@ describe.skipIf(!enabled)("native pull: download read-ahead", () => {
   it("finishes with a budget smaller than one block and one thread", async () => {
     setEnv("CHECKPOINT_PULL_PREFETCH_MIB", "1");
     setEnv("CHECKPOINT_PULL_PREFETCH_THREADS", "1");
+    // Each job thread waiting for a block another one is fetching keeps that
+    // block in memory, so the peak below depends on how many there are.
+    setEnv("CHECKPOINT_PULL_JOB_THREADS", "2");
     const root = await freshTarget();
     const outcome = await nativePull(ctx, root, selection());
     expectSucceeded(outcome);
     await expectAllFiles(root);
     expect(Number(outcome.result!["prefetchThreads"])).toBe(1);
-    // Two blocks at most (up to 8 MiB each here): the one held, which fills
-    // the budget, and one a request fetched while another request waited for
-    // it, kept until that request takes it. A block larger than the budget is
-    // not queued to be spilled.
-    expect(Number(outcome.result!["prefetchPeakMiB"])).toBeLessThan(24);
+    // Three blocks at most (up to 8 MiB each here): the one held, which fills
+    // the budget; one a request fetched while the other job thread waited for
+    // it, kept until that request takes it; and one waiting to be written to
+    // the spill directory (16 MiB of those at most).
+    expect(Number(outcome.result!["prefetchPeakMiB"])).toBeLessThan(32);
   }, 120_000);
 
   it("downloads blocks in parallel on a slow link", async () => {
