@@ -2,7 +2,11 @@ import { CreateApiClientAuth } from "@checkpointvcs/common";
 
 import type { Workspace } from "../types/index.js";
 import { DaemonConfig } from "../daemon-config.js";
-import { saveWorkspaceConfig } from "./util.js";
+import {
+  saveWorkspaceConfig,
+  type WorkspaceTeamSyncSettings,
+  type WorktreeInfo,
+} from "./util.js";
 
 /** The part of the daemon manager creating a workspace needs. */
 export interface WorkspaceRegistrar {
@@ -28,6 +32,13 @@ export async function createAndRegisterWorkspace(
      * loaded it at start, and a resident daemon may have saved since.
      */
     reloadConfig?: boolean;
+    /**
+     * Feature branches active from the start, ancestor first. Set before the
+     * workspace is registered, because registering reports them to the server.
+     */
+    activeBranches?: string[];
+    teamSync?: WorkspaceTeamSyncSettings;
+    worktree?: WorktreeInfo;
   },
 ): Promise<Workspace> {
   const client = await CreateApiClientAuth(input.daemonId);
@@ -43,7 +54,7 @@ export async function createAndRegisterWorkspace(
     localPath: input.path.replace(/\\/g, "/"),
     daemonId: input.daemonId,
     domainBranchName: input.defaultBranchName,
-    activeBranches: [],
+    activeBranches: input.activeBranches ?? [],
   };
 
   if (input.reloadConfig) await DaemonConfig.Load();
@@ -55,10 +66,12 @@ export async function createAndRegisterWorkspace(
     id: newWorkspace.id,
     repoId: newWorkspace.repoId,
     domainBranchName: newWorkspace.domainBranchName,
-    activeBranches: [],
+    activeBranches: newWorkspace.activeBranches,
     workspaceName: newWorkspace.name,
     localPath: newWorkspace.localPath,
     daemonId: newWorkspace.daemonId,
+    ...(input.teamSync && { teamSync: input.teamSync }),
+    ...(input.worktree && { worktree: input.worktree }),
   });
 
   // Registering (rather than pushing onto manager.workspaces directly)

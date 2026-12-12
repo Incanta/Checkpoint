@@ -2717,6 +2717,183 @@ inline int cmdUnlink() {
 }
 
 // ═════════════════════════════════════════════════════════════════
+//  COMMAND: worktree (workspaces cloned from this one)
+// ═════════════════════════════════════════════════════════════════
+
+/** The absolute, normalized form of a folder the user typed. */
+inline fs::path worktreeFolder(const std::string& input) {
+  fs::path folder = fs::absolute(fs::path(input)).lexically_normal();
+  // A trailing separator leaves an empty last component.
+  return folder.has_filename() ? folder : folder.parent_path();
+}
+
+inline std::string formatGigabytes(double bytes) {
+  char text[32];
+  if (bytes < 1024.0 * 1024.0 * 1024.0) {
+    std::snprintf(text, sizeof(text), "%.1f MB", bytes / (1024.0 * 1024.0));
+  } else {
+    std::snprintf(text, sizeof(text), "%.1f GB",
+                  bytes / (1024.0 * 1024.0 * 1024.0));
+  }
+  return text;
+}
+
+inline int cmdWorktreeAdd(const std::string& path, const std::string& branch,
+                          const std::string& newBranch,
+                          const std::string& name,
+                          const std::vector<std::string>& include,
+                          const std::vector<std::string>& exclude,
+                          bool noProgress) {
+  auto ctx = getWorkspaceContext();
+  fs::path folder = worktreeFolder(path);
+
+  nlohmann::json input = {
+      {"daemonId", ctx.workspace.daemonId},
+      {"workspaceId", ctx.workspace.id},
+      {"path", folder.generic_string()},
+      {"include", include},
+      {"exclude", exclude},
+  };
+  if (!branch.empty()) input["branch"] = branch;
+  if (!newBranch.empty()) input["newBranch"] = newBranch;
+  if (!name.empty()) input["name"] = name;
+
+  auto started = ctx.client.mutate("workspaces.worktrees.create", input);
+  auto job = pollJob(ctx.client, started["jobId"].get<std::string>(),
+                     !noProgress);
+  if (job.status != "completed") {
+    std::cerr << color::red() << "error: " << job.error << color::reset()
+              << std::endl;
+    return 1;
+  }
+
+  const auto& r = job.result;
+  bool shares = r.value("sharesStorage", false);
+  std::cout << color::green() << "Worktree created: " << color::reset()
+            << folder.string() << std::endl;
+  std::cout << "  On " << r.value("branchName", "") << " at CL #"
+            << r.value("changelistNumber", 0) << ". "
+            << r.value("clonedFiles", 0) << " file(s) "
+            << (shares ? "cloned" : "copied") << " ("
+            << formatGigabytes(r.value("clonedBytes", 0.0))
+            << (shares ? ", sharing disk space until changed), " : "), ")
+            << r.value("pulledFiles", 0) << " pulled." << std::endl;
+  return 0;
+}
+
+inline int cmdWorktreeInclude(const std::vector<std::string>& rules,
+                              bool noProgress) {
+  auto ctx = getWorkspaceContext();
+  nlohmann::json input = {
+      {"daemonId", ctx.workspace.daemonId},
+      {"workspaceId", ctx.workspace.id},
+      {"include", rules},
+  };
+  auto started = ctx.client.mutate("workspaces.worktrees.include", input);
+  auto job = pollJob(ctx.client, started["jobId"].get<std::string>(),
+                     !noProgress);
+  if (job.status != "completed") {
+    std::cerr << color::red() << "error: " << job.error << color::reset()
+              << std::endl;
+    return 1;
+  }
+
+  const auto& r = job.result;
+  int cloned = r.value("clonedFiles", 0);
+  int pulled = r.value("pulledFiles", 0);
+  if (cloned + pulled == 0) {
+    std::cout << "This worktree already has every file those rules match."
+              << std::endl;
+  } else {
+    bool shares = r.value("sharesStorage", false);
+    std::cout << color::green() << "Added " << cloned + pulled
+              << " file(s): " << color::reset() << cloned
+              << (shares ? " cloned (" : " copied (")
+              << formatGigabytes(r.value("clonedBytes", 0.0))
+              << (shares ? ", sharing disk space until changed), " : "), ")
+              << pulled << " pulled." << std::endl;
+  }
+  int leftOut = r.value("stillLeftOut", 0);
+  if (leftOut > 0) {
+    std::cout << "  " << leftOut << " matching file(s) are still left out by "
+              << "this worktree's other rules." << std::endl;
+  }
+  if (r.contains("setAside")) {
+    for (const auto& f : r["setAside"]) {
+      std::cout << color::yellow() << "  Your local " << f.value("relativePath", "")
+                << " was in the way; it is kept at "
+                << f.value("backupPath", "") << color::reset() << std::endl;
+    }
+  }
+  return 0;
+}
+
+inline int cmdWorktreeList() {
+  auto ctx = getWorkspaceContext();
+  nlohmann::json input = {{"daemonId", ctx.workspace.daemonId}};
+  auto result = ctx.client.query("workspaces.worktrees.list", input);
+  if (result["worktrees"].empty()) {
+    std::cout << "No worktrees." << std::endl;
+    return 0;
+  }
+  for (const auto& w : result["worktrees"]) {
+    std::cout << w.value("localPath", "") << "  " << color::cyan()
+              << w.value("branchName", "") << color::reset() << color::dim()
+              << "  (from " << w.value("sourcePath", "") << ")"
+              << color::reset() << std::endl;
+  }
+  return 0;
+}
+
+inline int cmdWorktreeRemove(const std::string& path, bool force) {
+  fs::path folder = worktreeFolder(path);
+  if (!fs::exists(folder / ".checkpoint" / "workspace.json")) {
+    std::cerr << color::red() << "error: there is no worktree at "
+              << folder.string() << color::reset() << std::endl;
+    return 1;
+  }
+  WorkspaceConfig ws = readWorkspaceConfig(folder);
+
+  // The current directory, and an ephemeral daemon's log, would keep files in
+  // the worktree open, so neither may be inside it.
+  fs::path current = fs::current_path();
+  fs::path root;
+  try {
+    root = findWorkspaceRoot(current);
+  } catch (const std::exception&) {
+    // Not in a workspace: any daemon can remove it.
+  }
+  std::error_code ec;
+  if (!root.empty() && fs::equivalent(root, folder, ec)) {
+    std::cerr << color::red()
+              << "error: you are inside this worktree. Run this from another "
+                 "folder."
+              << color::reset() << std::endl;
+    return 1;
+  }
+
+  DaemonClient client(resolveDaemonBaseUrl(root));
+  nlohmann::json input = {
+      {"daemonId", ws.daemonId}, {"workspaceId", ws.id}, {"force", force}};
+  auto result = client.mutate("workspaces.worktrees.remove", input);
+
+  if (result.contains("folderError")) {
+    std::cerr << color::yellow() << "warning: the worktree is gone from "
+              << "Checkpoint, but its folder could not be deleted: "
+              << result.value("folderError", "") << color::reset()
+              << std::endl;
+    return 1;
+  }
+  std::cout << color::green() << "Worktree removed: " << color::reset()
+            << folder.string() << std::endl;
+  int released = result.value("releasedClaims", 0);
+  if (released > 0) {
+    std::cout << "  Released " << released << " checkout(s)." << std::endl;
+  }
+  return 0;
+}
+
+// ═════════════════════════════════════════════════════════════════
 //  COMMAND: update check
 // ═════════════════════════════════════════════════════════════════
 

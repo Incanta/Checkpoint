@@ -7,12 +7,12 @@ import { DaemonConfig } from "../../../daemon-config.js";
 import {
   getBinaryExtensions,
   isBinaryFile,
-  pull,
   getWorkspaceConfig,
   resolveBranchChain,
   saveWorkspaceConfig,
   type Workspace as UtilWorkspace,
 } from "../../../util/index.js";
+import { pullFiltered } from "../../../util/team-sync/sync-pipeline.js";
 import { TRPCError } from "@trpc/server";
 
 /**
@@ -323,7 +323,7 @@ export const branchesRouter = router({
       if (repo) {
         manager.beginVcsOperation(workspace.id);
         try {
-          await pull(
+          await pullFiltered(
             {
               id: workspace.id,
               repoId: workspace.repoId,
@@ -334,8 +334,7 @@ export const branchesRouter = router({
               daemonId: workspace.daemonId,
             },
             repo.orgId,
-            null,
-            null,
+            { changelistId: null, filePaths: null },
           );
         } finally {
           await manager.endVcsOperation(workspace.id);
@@ -420,7 +419,7 @@ export const branchesRouter = router({
       if (repo) {
         manager.beginVcsOperation(workspace.id);
         try {
-          await pull(
+          await pullFiltered(
             {
               id: workspace.id,
               repoId: workspace.repoId,
@@ -432,8 +431,7 @@ export const branchesRouter = router({
               daemonId: workspace.daemonId,
             },
             repo.orgId,
-            null,
-            null,
+            { changelistId: null, filePaths: null },
           );
         } finally {
           await manager.endVcsOperation(workspace.id);
@@ -612,7 +610,7 @@ export const branchesRouter = router({
         if (repo) {
           manager.beginVcsOperation(workspace.id);
           try {
-            await pull(
+            await pullFiltered(
               {
                 id: workspace.id,
                 repoId: workspace.repoId,
@@ -623,8 +621,7 @@ export const branchesRouter = router({
                 daemonId: workspace.daemonId,
               },
               repo.orgId,
-              null,
-              null,
+              { changelistId: null, filePaths: null },
             );
           } finally {
             await manager.endVcsOperation(workspace.id);
@@ -696,7 +693,7 @@ export const branchesRouter = router({
       if (repo) {
         manager.beginVcsOperation(workspace.id);
         try {
-          await pull(
+          await pullFiltered(
             {
               id: workspace.id,
               repoId: workspace.repoId,
@@ -707,9 +704,7 @@ export const branchesRouter = router({
               daemonId: workspace.daemonId,
             },
             repo.orgId,
-            null,
-            null,
-            "off",
+            { changelistId: null, filePaths: null, logLevel: "off" },
           );
         } finally {
           await manager.endVcsOperation(workspace.id);

@@ -8,6 +8,7 @@ import { labelsRouter } from "./labels.js";
 import { opsRouter } from "./ops.js";
 import { pendingRouter } from "./pending.js";
 import { syncRouter } from "./sync.js";
+import { worktreesRouter } from "./worktrees.js";
 
 export const workspacesRouter = router({
   artifacts: artifactsRouter,
@@ -19,4 +20,5 @@ export const workspacesRouter = router({
   ops: opsRouter,
   pending: pendingRouter,
   sync: syncRouter,
+  worktrees: worktreesRouter,
 });

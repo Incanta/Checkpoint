@@ -120,6 +120,57 @@ Rename the workspace in the current directory. The new name (at most 100 charact
 
 Pick a workspace (interactively) and stop the daemon tracking it. The files and the `.checkpoint` folder stay on disk.
 
+#### `chk worktree add <path> [branch]`
+
+Create a worktree: a second workspace on the same repository, in a new folder, cloned from the one you are in. Each worktree has its own files, pending changes, and checkouts, so several people's agents (or several tasks of yours) can work at once without touching each other's files.
+
+```bash
+chk worktree add ../agent1 -b feature/agent1                        # a new feature branch
+chk worktree add ../agent2 -b feature/agent2 --include "Source/**"  # code only
+```
+
+A worktree starts at the changelist your workspace is synced to, or at the head of `branch` when you name a different one. It gets the submitted version of every file: local changes, untracked files, and build output stay where they are. Files come from your workspace on disk rather than the server wherever possible.
+
+| Option | Description |
+| --- | --- |
+| `-b`, `--new-branch <name>` | Create this feature branch where your workspace is, and put the worktree on it. |
+| `-i`, `--include <rule>` | Only take files matching this [ignore-style](../guides/ignoring-files.md) rule. Repeat for several. Later pulls keep to it. |
+| `-e`, `--exclude <rule>` | Leave out files matching this rule. Repeat for several. |
+| `--name <name>` | Workspace name. Defaults to the folder's name. |
+| `--no-progress` | Hide the progress bar. |
+
+**Disk space.** On a drive with copy-on-write clones, a worktree shares its files' disk space with the original until either one changes them, so even a very large worktree takes little room. That means a [Dev Drive](https://learn.microsoft.com/windows/dev-drive/) on Windows 11 24H2 or later, APFS on macOS, and btrfs or XFS on Linux. The worktree must be on the same drive as the original. Anywhere else, including ordinary NTFS drives, the files are copied in full.
+
+Exclusive checkouts work between worktrees as they do between people: a binary file checked out in one cannot be checked out in another.
+
+Include and exclude rules only decide which files are synced. They are not a security boundary: anything working in the worktree can still create and submit files outside them, or add to them.
+
+#### `chk worktree include <rule...>`
+
+Bring more files into the worktree you are in, when it was created with `--include` or `--exclude`. The [ignore-style](../guides/ignoring-files.md) rules are added to the ones it has, and later pulls and branch switches keep to the wider set.
+
+```bash
+chk worktree include "Content/Maps/**"
+```
+
+The files come at the changelist the worktree is synced to, cloned from the original workspace where it has the same version. A local file that is in the way is kept as a backup, and the command says where. To lift an exclude rule, include that rule exactly as you wrote it.
+
+| Option | Description |
+| --- | --- |
+| `--no-progress` | Hide the progress bar. |
+
+#### `chk worktree list`
+
+List the worktrees on this machine, with their branches and the workspace each came from.
+
+#### `chk worktree remove <path>`
+
+Delete a worktree and its folder, and release the files it had checked out. Its branch stays, so anything it submitted can still be merged. Run it from outside the worktree. It is refused while the worktree has changes that were never submitted.
+
+| Option | Description |
+| --- | --- |
+| `-f`, `--force` | Remove it anyway, discarding unsubmitted changes. |
+
 #### `chk login`
 
 Sign in to a Checkpoint server. See [Sign in](#sign-in).

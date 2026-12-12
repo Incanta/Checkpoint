@@ -98,6 +98,19 @@ export function unsupportedNameReason(
   return null;
 }
 
+/** Whether one folder is, contains, or is inside the other. */
+export function pathsOverlap(a: string, b: string): boolean {
+  const caseless =
+    process.platform === "win32" || process.platform === "darwin";
+  const norm = (p: string) => {
+    const resolved = path.resolve(p).replace(/\\/g, "/").replace(/\/+$/, "");
+    return caseless ? resolved.toLowerCase() : resolved;
+  };
+  const na = norm(a);
+  const nb = norm(b);
+  return na === nb || na.startsWith(`${nb}/`) || nb.startsWith(`${na}/`);
+}
+
 /** A repo-relative path from an OS path relative to the workspace root. */
 export function toRelativeRepoPath(osRelativePath: string): string {
   return process.platform === "win32"

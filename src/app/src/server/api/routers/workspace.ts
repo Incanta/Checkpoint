@@ -7,6 +7,7 @@ import {
   getUserAndRepoWithAccess,
 } from "../auth-utils";
 import { ClaimState, RepoAccess } from "@prisma/client";
+import { releaseClaim } from "~/server/claims/claims";
 import { resolveDomainBranchName } from "~/server/claims/domain";
 
 export const workspaceRouter = createTRPCRouter({
@@ -61,6 +62,40 @@ export const workspaceRouter = createTRPCRouter({
         where: { id: input.workspaceId },
         data: { name: input.name },
       });
+    }),
+
+  /**
+   * Retires a workspace whose files are going away. Its OPEN claims are
+   * released, since nobody can finish that work. SUBMITTED claims stay: they
+   * guard work already on a feature branch, and end when that branch merges
+   * or is deleted.
+   */
+  delete: protectedProcedure
+    .input(z.object({ workspaceId: z.string() }))
+    .output(z.object({ releasedClaims: z.number() }))
+    .mutation(async ({ ctx, input }) => {
+      await assertWorkspaceOwnership(ctx, input.workspaceId);
+
+      const open = await ctx.db.fileClaim.findMany({
+        where: {
+          workspaceId: input.workspaceId,
+          releasedAt: null,
+          state: ClaimState.OPEN,
+        },
+      });
+      for (const claim of open) {
+        await releaseClaim(ctx.db, claim, {
+          userId: ctx.session.user.id,
+          workspaceId: input.workspaceId,
+        });
+      }
+
+      await ctx.db.workspace.update({
+        where: { id: input.workspaceId },
+        data: { deletedAt: new Date() },
+      });
+
+      return { releasedClaims: open.length };
     }),
 
   /**

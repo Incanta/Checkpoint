@@ -9,7 +9,9 @@ export type JobType =
   | "generate-project-files"
   | "artifact-apply"
   | "clean-preview"
-  | "scheduled-sync";
+  | "scheduled-sync"
+  | "worktree-create"
+  | "worktree-include";
 export type JobStatus =
   | "pending"
   | "running"

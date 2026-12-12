@@ -25,6 +25,8 @@
  *   diff <file>                   Show diff for a file
  *   init [orgName/repoName]       Initialize a workspace in the current directory
  *   unlink                        Unlink a workspace from the daemon
+ *   worktree <action>             Workspaces cloned from this one (add, list,
+ *                                 remove)
  *   accounts                      List authenticated accounts
  *   login [--endpoint URL]        Authenticate with a Checkpoint server
  *   logout                        Remove authentication for a Checkpoint server
@@ -45,6 +47,35 @@
 #include "argparse.hpp"
 #include "commands.hpp"
 
+#ifdef _WIN32
+#include <shellapi.h>
+#pragma comment(lib, "shell32.lib")
+
+/**
+ * The arguments as typed. The C runtime may have expanded wildcards in argv
+ * into the names of matching files, which suits commands that take files but
+ * not ones that take patterns.
+ */
+static std::vector<std::string> unexpandedArgs() {
+  std::vector<std::string> args;
+  int count = 0;
+  LPWSTR* wide = CommandLineToArgvW(GetCommandLineW(), &count);
+  if (wide == nullptr) return args;
+  for (int i = 0; i < count; ++i) {
+    int size = WideCharToMultiByte(CP_ACP, 0, wide[i], -1, nullptr, 0, nullptr,
+                                   nullptr);
+    std::string arg(size > 0 ? size - 1 : 0, '\0');
+    if (size > 1) {
+      WideCharToMultiByte(CP_ACP, 0, wide[i], -1, arg.data(), size, nullptr,
+                          nullptr);
+    }
+    args.push_back(std::move(arg));
+  }
+  LocalFree(wide);
+  return args;
+}
+#endif
+
 // Pending changelist ids start at 1; the commands take 0 to mean "none".
 static bool checkChangelistArg(const std::optional<int>& id) {
   if (id.has_value() && *id <= 0) {
@@ -63,6 +94,21 @@ int main(int argc, char** argv) {
   std::vector<std::string> argStorage;
   bool seenLog = false;
   bool seenCommand = false;
+#ifdef _WIN32
+  // `worktree` takes include and exclude patterns, never file arguments.
+  std::vector<std::string> rawArgs;
+  std::vector<char*> rawArgv;
+  for (int i = 1; i < argc; ++i) {
+    if (argv[i][0] == '-') continue;
+    if (std::string(argv[i]) == "worktree") rawArgs = unexpandedArgs();
+    break;
+  }
+  if (!rawArgs.empty()) {
+    for (auto& s : rawArgs) rawArgv.push_back(s.data());
+    argc = static_cast<int>(rawArgv.size());
+    argv = rawArgv.data();
+  }
+#endif
   for (int i = 0; i < argc; ++i) {
     std::string arg = argv[i];
     if (i > 0 && !seenCommand && !arg.empty() && arg[0] != '-') {
@@ -436,6 +482,68 @@ int main(int argc, char** argv) {
   changelistCmd.add_subparser(clEditCmd);
   changelistCmd.add_subparser(clDeleteCmd);
 
+  // worktree, with its own sub-commands
+  argparse::ArgumentParser worktreeCmd("worktree");
+  worktreeCmd.add_description(
+      "Manage worktrees: separate workspaces cloned from this one, for working "
+      "on several things at once");
+
+  argparse::ArgumentParser wtAddCmd("add");
+  wtAddCmd.add_description(
+      "Create a worktree of the current workspace in a new folder");
+  wtAddCmd.add_argument("path").help("Folder to create");
+  wtAddCmd.add_argument("branch")
+      .help("Existing branch to put it on (default: this workspace's)")
+      .default_value(std::string(""))
+      .nargs(argparse::nargs_pattern::optional);
+  wtAddCmd.add_argument("--new-branch", "-b")
+      .help("Create this feature branch where this workspace is, and use it")
+      .default_value(std::string(""));
+  wtAddCmd.add_argument("--name")
+      .help("Workspace name (default: the folder's name)")
+      .default_value(std::string(""));
+  wtAddCmd.add_argument("--include", "-i")
+      .help("Only take files matching this gitignore-style rule (repeatable)")
+      .default_value(std::vector<std::string>{})
+      .append();
+  wtAddCmd.add_argument("--exclude", "-e")
+      .help("Leave out files matching this gitignore-style rule (repeatable)")
+      .default_value(std::vector<std::string>{})
+      .append();
+  wtAddCmd.add_argument("--no-progress")
+      .help("Disable progress output")
+      .default_value(false)
+      .implicit_value(true);
+
+  argparse::ArgumentParser wtIncludeCmd("include");
+  wtIncludeCmd.add_description(
+      "Bring more files into the sparse worktree you are in");
+  wtIncludeCmd.add_argument("rules")
+      .help("Gitignore-style rules for the files to add")
+      .nargs(argparse::nargs_pattern::at_least_one);
+  wtIncludeCmd.add_argument("--no-progress")
+      .help("Disable progress output")
+      .default_value(false)
+      .implicit_value(true);
+
+  argparse::ArgumentParser wtListCmd("list");
+  wtListCmd.add_description("List worktrees on this machine");
+
+  argparse::ArgumentParser wtRemoveCmd("remove");
+  wtRemoveCmd.add_description(
+      "Delete a worktree and its folder, releasing its checkouts");
+  wtRemoveCmd.add_argument("path").help("The worktree's folder");
+  wtRemoveCmd.add_argument("--force", "-f")
+      .help("Remove it even with changes that were never submitted")
+      .default_value(false)
+      .implicit_value(true);
+
+  worktreeCmd.add_subparser(wtAddCmd);
+  worktreeCmd.add_subparser(wtIncludeCmd);
+  worktreeCmd.add_subparser(wtListCmd);
+  worktreeCmd.add_subparser(wtRemoveCmd);
+
+  program.add_subparser(worktreeCmd);
   program.add_subparser(addCmd);
   program.add_subparser(moveCmd);
   program.add_subparser(changelistCmd);
@@ -494,6 +602,15 @@ int main(int argc, char** argv) {
           std::cerr << clDeleteCmd;
         } else {
           std::cerr << changelistCmd;
+        }
+      } else if (cmd == "worktree") {
+        std::string action = argc >= 3 ? argv[2] : "";
+        if (action == "add") {
+          std::cerr << wtAddCmd;
+        } else if (action == "remove") {
+          std::cerr << wtRemoveCmd;
+        } else {
+          std::cerr << worktreeCmd;
         }
       } else if (cmd == "restore") {
         std::cerr << restoreCmd;
@@ -567,6 +684,36 @@ int main(int argc, char** argv) {
 
     if (program.is_subcommand_used(statusCmd)) {
       return checkpoint::cmdStatus();
+    }
+
+    if (program.is_subcommand_used(worktreeCmd)) {
+      if (worktreeCmd.is_subcommand_used(wtAddCmd)) {
+        auto branch = wtAddCmd.get<std::string>("branch");
+        auto newBranch = wtAddCmd.get<std::string>("--new-branch");
+        if (!branch.empty() && !newBranch.empty()) {
+          std::cerr << "error: name an existing branch or use -b to create "
+                    << "one, not both." << std::endl;
+          return 1;
+        }
+        return checkpoint::cmdWorktreeAdd(
+            wtAddCmd.get<std::string>("path"), branch, newBranch,
+            wtAddCmd.get<std::string>("--name"),
+            wtAddCmd.get<std::vector<std::string>>("--include"),
+            wtAddCmd.get<std::vector<std::string>>("--exclude"),
+            wtAddCmd.get<bool>("--no-progress"));
+      }
+      if (worktreeCmd.is_subcommand_used(wtIncludeCmd)) {
+        return checkpoint::cmdWorktreeInclude(
+            wtIncludeCmd.get<std::vector<std::string>>("rules"),
+            wtIncludeCmd.get<bool>("--no-progress"));
+      }
+      if (worktreeCmd.is_subcommand_used(wtRemoveCmd)) {
+        return checkpoint::cmdWorktreeRemove(
+            wtRemoveCmd.get<std::string>("path"),
+            wtRemoveCmd.get<bool>("--force"));
+      }
+      // `list`, or no action at all, lists.
+      return checkpoint::cmdWorktreeList();
     }
 
     if (program.is_subcommand_used(moveCmd)) {

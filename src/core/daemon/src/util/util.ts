@@ -263,6 +263,15 @@ export interface WorkspaceConfig {
    */
   lastSyncStatusRemoteHead?: number | null;
   teamSync?: WorkspaceTeamSyncSettings;
+  /** Set on a worktree: the workspace its files were cloned from. */
+  worktree?: WorktreeInfo;
+}
+
+/** Where a worktree came from (see worktree.ts). */
+export interface WorktreeInfo {
+  sourceWorkspaceId: string;
+  sourcePath: string;
+  createdAt: string;
 }
 
 export interface WorkspaceScheduledSyncSettings {

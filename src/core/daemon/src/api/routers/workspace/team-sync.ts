@@ -20,6 +20,7 @@ import {
 } from "../../../util/util.js";
 import { DaemonConfig } from "../../../daemon-config.js";
 import { createAndRegisterWorkspace } from "../../../util/workspace-create.js";
+import { pathsOverlap } from "../../../util/workspace-path.js";
 import { getProjectInfo } from "../../../util/unreal/index.js";
 import { compileFilter } from "../../../util/team-sync/filter.js";
 import { previewClean, executeClean } from "../../../util/team-sync/clean.js";
@@ -122,19 +123,6 @@ async function linkedArtifactTypesOf(
     if (types.length > 0) result[repo] = types;
   }
   return result;
-}
-
-/** Whether one folder is, contains, or is inside the other. */
-function pathsOverlap(a: string, b: string): boolean {
-  const caseless =
-    process.platform === "win32" || process.platform === "darwin";
-  const norm = (p: string) => {
-    const resolved = path.resolve(p).replace(/\\/g, "/").replace(/\/+$/, "");
-    return caseless ? resolved.toLowerCase() : resolved;
-  };
-  const na = norm(a);
-  const nb = norm(b);
-  return na === nb || na.startsWith(`${nb}/`) || nb.startsWith(`${na}/`);
 }
 
 const settingsInput = z.object({

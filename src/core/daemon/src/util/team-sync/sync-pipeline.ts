@@ -23,12 +23,26 @@ import { isSafeWorkspacePath, resolveInWorkspace } from "../workspace-path.js";
 import { hasLocalChanges } from "../pull-local-changes.js";
 import { ownerOf } from "../../file-status.js";
 
-export interface SyncPipelineOptions {
+export interface FilteredPullOptions {
   changelistId: number | null;
   filePaths: string[] | null;
-  reportProgress: boolean;
+  logLevel?: Parameters<typeof pull>[4];
   onStep?: (step: string) => void;
   onProgress?: (step: string, done: number, total: number) => void;
+  /**
+   * Files the target has and the workspace should, but does not track (see
+   * `pull`). Replaces the default, which looks only after a filter change and
+   * carries on without them when the server cannot be asked. Throw to stop
+   * the sync.
+   */
+  resolveMissing?: (
+    changelistNumber: number,
+    tracked: ReadonlySet<string>,
+  ) => Promise<{ path: string; cl: number; fileId: string }[]>;
+}
+
+export interface SyncPipelineOptions extends FilteredPullOptions {
+  reportProgress: boolean;
 }
 
 export interface SyncPipelineResult {
@@ -42,6 +56,60 @@ export interface SyncPipelineResult {
   filterKept: string[];
   /** Excluded files the reconcile could not remove. */
   filterFailed: { path: string; error: string }[];
+}
+
+/**
+ * Pulls what the workspace's sync filter includes. Anything that moves a
+ * workspace to another changelist or branch goes through here rather than
+ * `pull`, which knows nothing of the filter and would bring in every file.
+ */
+export async function pullFiltered(
+  workspace: Workspace,
+  orgId: string,
+  options: FilteredPullOptions,
+): Promise<{ mergeResult: PullMergeResult; reconcile: ReconcileResult }> {
+  const { onStep, onProgress } = options;
+
+  const mergeResult = await pull(
+    workspace,
+    orgId,
+    options.changelistId,
+    options.filePaths,
+    options.logLevel,
+    onStep,
+    onProgress,
+    (changelistNumber) =>
+      resolveNativeIncludeRules(workspace, changelistNumber),
+    options.resolveMissing ??
+      ((changelistNumber, tracked) =>
+        resolveNewlyIncluded(workspace, changelistNumber, tracked)),
+  );
+
+  const backend = (await DaemonConfig.Get()).stateBackend;
+  const state = await getWorkspaceState(workspace.localPath, backend);
+
+  // Reconcile the sync filter: remove files that the current filter excludes
+  // and record the applied filter hash. Files a wider filter now includes were
+  // brought in by the pull itself (resolveNewlyIncluded), since no diff would
+  // mention them again unless they changed upstream.
+  //
+  // The pull above already skips most excluded files natively, so this usually
+  // has nothing to delete. It still runs unconditionally, because it is the
+  // authority: it applies the exclude rules the native filter is never given,
+  // it covers files left over from an earlier, wider filter, and it handles the
+  // syncs where native filtering was declined outright.
+  const reconcile = await reconcileSyncFilter(
+    workspace,
+    orgId,
+    state.changelistNumber,
+    backend,
+    onStep,
+    mergeResult.pulledPaths,
+  );
+  if (reconcile.mountPaths) {
+    await recordMountPaths(workspace, reconcile.mountPaths, backend);
+  }
+  return { mergeResult, reconcile };
 }
 
 /**
@@ -60,18 +128,10 @@ export async function runSyncPipeline(
 ): Promise<SyncPipelineResult> {
   const { onStep, onProgress } = options;
 
-  const mergeResult = await pull(
+  const { mergeResult, reconcile } = await pullFiltered(
     workspace,
     orgId,
-    options.changelistId,
-    options.filePaths,
-    undefined,
-    onStep,
-    onProgress,
-    (changelistNumber) =>
-      resolveNativeIncludeRules(workspace, changelistNumber),
-    (changelistNumber, tracked) =>
-      resolveNewlyIncluded(workspace, changelistNumber, tracked),
+    options,
   );
 
   const backend = (await DaemonConfig.Get()).stateBackend;
@@ -80,28 +140,6 @@ export async function runSyncPipeline(
 
   const config = await getWorkspaceConfig(workspace.localPath);
   const settings = config?.teamSync;
-
-  // Reconcile the sync filter: remove files that the current filter excludes
-  // and record the applied filter hash. Files a wider filter now includes were
-  // brought in by the pull itself (resolveNewlyIncluded), since no diff would
-  // mention them again unless they changed upstream.
-  //
-  // The pull above already skips most excluded files natively, so this usually
-  // has nothing to delete. It still runs unconditionally, because it is the
-  // authority: it applies the exclude rules the native filter is never given,
-  // it covers files left over from an earlier, wider filter, and it handles the
-  // syncs where native filtering was declined outright.
-  const reconcile = await reconcileSyncFilter(
-    workspace,
-    orgId,
-    syncedChangelistNumber,
-    backend,
-    onStep,
-    mergeResult.pulledPaths,
-  );
-  if (reconcile.mountPaths) {
-    await recordMountPaths(workspace, reconcile.mountPaths, backend);
-  }
 
   let appliedArtifacts: AppliedArtifactSummary[] = [];
   let missingArtifactTypes: string[] = [];
@@ -163,8 +201,8 @@ export async function runSyncPipeline(
  * one; `repoConfigResolved` reports whether that happened, and nothing may
  * delete files by such a filter.
  */
-async function resolveSyncFilter(
-  workspace: Workspace,
+export async function resolveSyncFilter(
+  workspace: Pick<Workspace, "localPath" | "daemonId" | "repoId">,
   changelistNumber: number,
 ): Promise<{
   filter: CompiledSyncFilter;
