@@ -56,6 +56,7 @@ import {
   detachSeat,
   exists,
   fileIn,
+  holdOpen,
   makeScene,
   backupsContaining,
   overrides,
@@ -284,6 +285,23 @@ describe("worktrees", { timeout: 120_000 }, () => {
     expect(await at("main")).toBe("a v1");
   });
 
+  it("is watched once its files are in place, after creating and after widening", async () => {
+    const { DaemonManager } =
+      await import("../../../core/daemon/src/daemon-manager.js");
+    const manager = DaemonManager.Get();
+    const { seat } = await create(scene.alice, "wt", {
+      include: ["/Source/"],
+    });
+    expect(manager.isWatching(seat.workspace.id)).toBe(true);
+    expect(await pendingChanges(seat)).toEqual({});
+
+    await include(seat, "/Content/");
+
+    expect(manager.isWatching(seat.workspace.id)).toBe(true);
+    await put(seat, "Source/a.cpp", "edited");
+    expect(Object.keys(await pendingChanges(seat))).toEqual(["Source/a.cpp"]);
+  });
+
   it("goes to an existing branch's head", async () => {
     const { alice } = scene;
     const first = await create(alice, "wt1", { newBranch: "agent" });
@@ -474,6 +492,31 @@ describe("worktrees", { timeout: 120_000 }, () => {
     await remove(seat, true);
     expect(existsSync(seat.root)).toBe(false);
   });
+
+  it.runIf(process.platform === "win32")(
+    "says so soon when a program has one of its files open",
+    async () => {
+      const { alice } = scene;
+      const { seat } = await create(alice, "wt");
+      await put(seat, "Source/deep/er/still/open.txt", "held");
+      const release = await holdOpen(
+        fileIn(seat, "Source/deep/er/still/open.txt"),
+        "none",
+      );
+      try {
+        const started = Date.now();
+        const result = await remove(seat, true);
+        expect(result.folderError).toMatch(/EBUSY|EPERM|ENOTEMPTY/);
+        expect(Date.now() - started).toBeLessThan(15_000);
+      } finally {
+        await release();
+      }
+      const { worktrees } = await (
+        await daemonApi()
+      ).workspaces.worktrees.list({ daemonId: alice.workspace.daemonId });
+      expect(worktrees).toEqual([]);
+    },
+  );
 
   it("never removes a workspace that is not a worktree", async () => {
     await expect(remove(scene.alice, true)).rejects.toThrow(/not a worktree/);

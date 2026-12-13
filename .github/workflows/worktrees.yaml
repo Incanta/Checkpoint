@@ -1,0 +1,237 @@
+# `chk worktree` on a real project (Lyra), on every OS Checkpoint runs on.
+#
+# The fast tests cover the worktree logic with the native addon faked. This
+# covers what depends on the machine: copy-on-write clones on each OS's
+# filesystem, the source-built addon and CLI, MCP, and headless mode. See
+# scripts/ci/worktree-check.mjs for what is checked.
+#
+# Run by hand, since it downloads over 1 GB and builds the CLI and addon on
+# three OSes. GitHub's own runners are enough: it checks behavior, and the
+# times it reports are for context, not comparison (the benchmark workflow is
+# for that).
+#
+# The project is the benchmark's Lyra tarball, from the private Spaces bucket
+# named in benchmark/config.lyra.json. This repo is public, and so are its
+# caches and artifacts, so the tarball and its contents must never go in either.
+
+name: Worktrees
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  worktrees:
+    name: worktrees (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Enable Corepack
+        run: |
+          # See the note on the same step in test.yaml.
+          yarn_path=$(command -v yarn || true)
+          if [ -n "$yarn_path" ]; then
+            corepack enable --install-directory "$(dirname "$yarn_path")"
+          else
+            corepack enable
+          fi
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+
+      - name: Install dependencies
+        run: yarn install
+
+      - name: Build services
+        run: yarn build
+
+      # ----------------------------------------------------------------
+      # The addon and the CLI from this commit's sources. The addon's cache
+      # key is the one test.yaml uses (see the notes there), so on Linux and
+      # Windows the build is usually already in the cache.
+      # ----------------------------------------------------------------
+      - name: Install native build dependencies
+        run: |
+          case "$RUNNER_OS" in
+            Linux)
+              sudo apt-get -o Acquire::Retries=5 update
+              sudo apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
+                cmake g++ libcurl4-openssl-dev libssl-dev nlohmann-json3-dev \
+                btrfs-progs xfsprogs
+              ;;
+            Windows) vcpkg install curl nlohmann-json --triplet x64-windows-static ;;
+            macOS) brew install nlohmann-json ;;
+          esac
+
+      - name: Fingerprint the addon sources
+        id: addon-fp
+        run: |
+          fingerprint=$(node scripts/addon-source-fingerprint.js)
+          echo "Addon source fingerprint: ${fingerprint}"
+
+      - name: Restore source-built longtail addon
+        id: addon-cache
+        uses: actions/cache@v6
+        with:
+          path: .ci/longtail-addon
+          key: longtail-addon-${{ runner.os }}-${{ runner.arch }}-node24-build1-${{ steps.addon-fp.outputs.fingerprint }}
+
+      - name: Build longtail addon from source
+        if: steps.addon-cache.outputs.cache-hit != 'true'
+        run: node scripts/ci/build-longtail-addon.mjs
+
+      - name: Use the source-built longtail addon
+        run: node scripts/ci/install-local-addon.mjs
+
+      - name: Build CLI
+        run: |
+          flags=(-DCMAKE_BUILD_TYPE=Release)
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            flags=(
+              -A x64
+              -DCMAKE_TOOLCHAIN_FILE="$VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
+              -DVCPKG_TARGET_TRIPLET=x64-windows-static
+              -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+            )
+          fi
+          cmake -S src/clients/cli -B src/clients/cli/build "${flags[@]}"
+          cmake --build src/clients/cli/build --config Release --target chk --parallel
+          # Visual Studio puts each configuration in a folder of its own.
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            cp src/clients/cli/build/Release/chk.exe src/clients/cli/build/
+          fi
+          src/clients/cli/build/chk --help > /dev/null
+
+      # ----------------------------------------------------------------
+      # Volumes to test on. Only macOS's own filesystem makes copy-on-write
+      # clones, so Linux and Windows get virtual disks that do, and then run
+      # again on the runner's own disk, where worktrees are plain copies.
+      # ----------------------------------------------------------------
+      - name: Prepare volumes (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          for fs in btrfs xfs; do
+            image="$RUNNER_TEMP/$fs.img"
+            mount="/mnt/worktrees-$fs"
+            truncate -s 40G "$image"
+            "mkfs.$fs" -q "$image"
+            sudo mkdir -p "$mount"
+            # discard: files deleted inside give their space back to the disk.
+            sudo mount -o loop,discard "$image" "$mount"
+            sudo chown "$(id -u):$(id -g)" "$mount"
+          done
+          echo "VOLUMES=clone:btrfs:/mnt/worktrees-btrfs/check clone:XFS:/mnt/worktrees-xfs/check copy:ext4:$RUNNER_TEMP/check" >> "$GITHUB_ENV"
+          df -hT
+
+      - name: Prepare volumes (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $image = "$env:SystemDrive\worktrees.vhdx"
+          # diskpart rather than New-VHD, which needs the Hyper-V module.
+          $script = "$env:RUNNER_TEMP\vhdx.txt"
+          @(
+            "create vdisk file=`"$image`" maximum=40960 type=expandable"
+            "select vdisk file=`"$image`""
+            "attach vdisk"
+          ) | Set-Content -Encoding ascii $script
+          diskpart /s $script
+          if ($LASTEXITCODE -ne 0) { throw "diskpart failed ($LASTEXITCODE)" }
+
+          $number = (Get-DiskImage -ImagePath $image).Number
+          Initialize-Disk -Number $number -PartitionStyle GPT
+          New-Partition -DiskNumber $number -UseMaximumSize -DriveLetter W |
+            Format-Volume -FileSystem ReFS -Confirm:$false | Out-Null
+
+          Get-Volume | Format-Table DriveLetter, FileSystemType, SizeRemaining, Size
+          "VOLUMES=clone:ReFS:W:/check copy:NTFS:$env:SystemDrive/worktrees-check" >> $env:GITHUB_ENV
+
+      - name: Prepare volumes (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          echo "VOLUMES=clone:APFS:$RUNNER_TEMP/check" >> "$GITHUB_ENV"
+          df -h "$RUNNER_TEMP"
+
+      - name: Download the project
+        env:
+          SPACES_ACCESS_KEY_ID: ${{ secrets.SPACES_ACCESS_KEY_ID }}
+          SPACES_SECRET_ACCESS_KEY: ${{ secrets.SPACES_SECRET_ACCESS_KEY }}
+        run: |
+          url=$(node -p 'require("./benchmark/config.lyra.json").tarball_url')
+          region=$(node -p 'new URL(process.argv[1]).hostname.split(".").at(-3)' "$url")
+          # The keys go in on stdin, so they are never on a command line.
+          printf 'user = "%s:%s"\n' "$SPACES_ACCESS_KEY_ID" "$SPACES_SECRET_ACCESS_KEY" |
+            curl -K - -fsS --retry 5 --retry-all-errors --retry-delay 10 \
+              --aws-sigv4 "aws:amz:${region}:s3" \
+              -o "$RUNNER_TEMP/project.tar.gz" "$url"
+          ls -lh "$RUNNER_TEMP/project.tar.gz"
+
+      - name: Start services
+        run: yarn dev --background
+
+      - name: Wait for the app and the server
+        run: |
+          for port in 13000 13001; do
+            for i in $(seq 1 90); do
+              if curl -sf "http://localhost:$port" > /dev/null 2>&1; then
+                echo "Port $port is reachable"
+                break
+              fi
+              echo "  Waiting for port $port... ($i/90)"
+              sleep 2
+            done
+          done
+
+      - name: Create dev user and authenticate
+        id: auth
+        run: node scripts/ci/dev-login.mjs
+
+      - name: Check worktrees
+        env:
+          DAEMON_ID: ${{ steps.auth.outputs.DAEMON_ID }}
+          API_TOKEN: ${{ steps.auth.outputs.API_TOKEN }}
+        run: |
+          exe=""
+          if [ "$RUNNER_OS" = "Windows" ]; then exe=".exe"; fi
+          volumes=()
+          for volume in $VOLUMES; do volumes+=(--volume "$volume"); done
+          # Git Bash would otherwise rewrite the colon-separated volumes.
+          MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' \
+            node scripts/ci/worktree-check.mjs \
+            --chk "src/clients/cli/build/chk$exe" \
+            --tarball "$RUNNER_TEMP/project.tar.gz" \
+            --daemon-id "$DAEMON_ID" --token "$API_TOKEN" \
+            "${volumes[@]}"
+
+      - name: Show disk space
+        if: always()
+        run: df -h
+
+      - name: Stop services
+        if: always()
+        run: yarn dev stop || true
+
+      - name: Show logs on failure
+        if: failure()
+        run: |
+          for log in logs/*.log; do
+            if [ -f "$log" ]; then
+              echo "::group::$log"
+              tail -n 2000 "$log"
+              echo "::endgroup::"
+            fi
+          done

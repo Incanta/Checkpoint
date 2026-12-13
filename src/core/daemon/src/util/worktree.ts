@@ -66,6 +66,9 @@ const CLONE_CONCURRENCY = 16;
 /** How long changing a worktree waits for an operation in it to finish. */
 const BUSY_WAIT_MS = 5000;
 
+/** How long deleting a folder waits for programs to let go of its files. */
+const DELETE_WAIT_MS = 3000;
+
 /** The first Windows build whose CopyFile clones blocks on ReFS (24H2). */
 const WINDOWS_CLONING_BUILD = 26100;
 
@@ -576,13 +579,15 @@ async function createWorktreeIn(
       );
       await checkRoom(input.path, clonable, baselines, sharing);
       progress.onStep?.("Cloning files");
-      const cloned = await cloneFiles(
-        source.localPath,
-        input.path,
-        clonable,
-        baselines,
-        activeBranches,
-        progress,
+      const cloned = await manager.withoutWatching(workspace, () =>
+        cloneFiles(
+          source.localPath,
+          input.path,
+          clonable,
+          baselines,
+          activeBranches,
+          progress,
+        ),
       );
       await updateWorkspaceState(
         workspace,
@@ -661,13 +666,19 @@ function gigabytes(bytes: number): string {
 }
 
 async function removeFolder(folder: string): Promise<void> {
-  // Retries cover a watcher or virus scanner letting go of a file late.
-  await fs.rm(folder, {
-    recursive: true,
-    force: true,
-    maxRetries: 5,
-    retryDelay: 200,
-  });
+  // Retries cover a watcher or virus scanner letting go of a file late. Not
+  // fs.rm's own: it retries in every folder above a file that stays open, so
+  // one such file holds it up for minutes.
+  const deadline = Date.now() + DELETE_WAIT_MS;
+  for (;;) {
+    try {
+      await fs.rm(folder, { recursive: true, force: true });
+      return;
+    } catch (err) {
+      if (Date.now() >= deadline) throw err;
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+  }
 }
 
 async function unregister(
@@ -850,13 +861,15 @@ async function includeRules(
       );
       await checkRoom(workspace.localPath, clonable, baselines, sharing);
       progress.onStep?.("Cloning files");
-      cloned = await cloneFiles(
-        source.localPath,
-        workspace.localPath,
-        clonable,
-        baselines,
-        config.activeBranches ?? [],
-        progress,
+      cloned = await manager.withoutWatching(workspace, () =>
+        cloneFiles(
+          source.localPath,
+          workspace.localPath,
+          clonable,
+          baselines,
+          config.activeBranches ?? [],
+          progress,
+        ),
       );
       await updateWorkspaceState(
         workspace,

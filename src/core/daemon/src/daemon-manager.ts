@@ -2214,6 +2214,33 @@ export class DaemonManager {
   }
 
   /**
+   * Runs `work` with the workspace's watcher stopped, for work that writes
+   * many files from this process: on Windows, reporting each one to a watcher
+   * here holds up the writes themselves, by about 20 times on NTFS. Changes
+   * made meanwhile are found by the full scan that restarting one causes, and
+   * ignore files written meanwhile are read here.
+   */
+  public async withoutWatching<T>(
+    workspace: Workspace,
+    work: () => Promise<T>,
+  ): Promise<T> {
+    const watcher = this.watchers.get(workspace.id);
+    if (!watcher) return work();
+    this.watchers.delete(workspace.id);
+    watcher.close();
+    try {
+      return await work();
+    } finally {
+      this.watchWorkspace(workspace);
+      await this.scanIgnoreFiles(workspace).catch((err) =>
+        Logger.warn(
+          `[DaemonManager] Could not read the ignore files in ${workspace.name}: ${(err as Error).message}`,
+        ),
+      );
+    }
+  }
+
+  /**
    * Applies one filesystem watcher event: marks the path dirty for the next
    * incremental refresh, buffers it during a VCS operation, or drops the
    * cached pending list when the event says changes went unreported.
@@ -2980,7 +3007,9 @@ export class DaemonManager {
         let orgId = workspace.orgId;
         if (!orgId) {
           const client = await CreateApiClientAuth(workspace.daemonId);
-          const repo = await client.repo.getRepo.query({ id: workspace.repoId });
+          const repo = await client.repo.getRepo.query({
+            id: workspace.repoId,
+          });
           orgId = repo?.orgId ?? "";
         }
         await applyArtifacts(
