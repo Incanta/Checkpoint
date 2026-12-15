@@ -54,7 +54,19 @@ REM Remove the 'v' prefix
 set "NODE_VER=!NODE_VER:~1!"
 echo Node.js version: !NODE_VER!
 
-set "CMAKE_JS_DIR=%USERPROFILE%\.cmake-js\node-x64\v!NODE_VER!"
+REM cmake-js 9+ caches headers under %LOCALAPPDATA%\cmake-js\Cache (or CMAKE_JS_CACHE_DIR).
+REM Older versions used %USERPROFILE%\.cmake-js; fall back to it if present.
+if defined CMAKE_JS_CACHE_DIR (
+    set "CMAKE_JS_CACHE=%CMAKE_JS_CACHE_DIR%"
+) else (
+    set "CMAKE_JS_CACHE=%LOCALAPPDATA%\cmake-js\Cache"
+)
+set "CMAKE_JS_DIR=!CMAKE_JS_CACHE!\node-x64\v!NODE_VER!"
+if not exist "!CMAKE_JS_DIR!\include\node\node_api.h" (
+    if exist "%USERPROFILE%\.cmake-js\node-x64\v!NODE_VER!\include\node\node_api.h" (
+        set "CMAKE_JS_DIR=%USERPROFILE%\.cmake-js\node-x64\v!NODE_VER!"
+    )
+)
 set "NODE_INC=!CMAKE_JS_DIR!\include\node"
 set "NODE_LIB=!CMAKE_JS_DIR!\win-x64\node.lib"
 
