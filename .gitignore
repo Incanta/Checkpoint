@@ -10,3 +10,4 @@ dev-shadow.db
 *.tsbuildinfo
 # Source-built longtail addon staged by scripts/ci/build-longtail-addon.mjs
 .ci/
+.claude
