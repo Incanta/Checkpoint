@@ -53,6 +53,12 @@ const faqs: {
         We chose this dual licensing approach to prevent the large hosting
         providers from financially benefiting from Checkpoint without
         significantly contributing back to the community.
+        <br />
+        <br />
+        The clients (the desktop app, CLI, Unreal plugin, Horde plugin, and VS
+        Code extension) are MIT-licensed instead, so you can modify them and
+        build them into your own engine, editor, or tools without any copyleft
+        obligations.
       </span>
     ),
   },

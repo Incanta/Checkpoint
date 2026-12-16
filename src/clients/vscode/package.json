@@ -11,7 +11,7 @@
   "homepage": "https://checkpointvcs.com",
   "private": true,
   "version": "0.5.2",
-  "license": "(Elastic-2.0 OR AGPL-3.0)",
+  "license": "MIT",
   "author": {
     "name": "Incanta LLC",
     "email": "support@incanta.dev",

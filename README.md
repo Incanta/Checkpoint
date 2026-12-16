@@ -370,6 +370,8 @@ For a self-hosted server's app and storage server logs, see [Collecting server l
 
 Checkpoint is dual-licensed under the [Elastic License 2.0](./LICENSE.elastic) or [AGPLv3](./LICENSE.agpl). This means you can choose which license you want to operate under.
 
+The client code in [`src/clients`](./src/clients) (the desktop app, CLI, tray, Unreal plugin, Horde plugin, and VS Code extension) is instead licensed under the [MIT License](./src/clients/LICENSE), so you can modify the clients, and build them into your own editors and tools, without copyleft obligations. The vendored Longtail library in [`src/longtail/library`](./src/longtail/library) keeps its original MIT license, with Incanta's modifications under the dual license. The daemon, server, and everything else are dual-licensed. See [LICENSE.md](./LICENSE.md) for how the licenses apply by directory.
+
 ### Which license is best for me?
 
 ⚠️ **This is not legal advice; please seek your own legal counsel.** ⚠️
