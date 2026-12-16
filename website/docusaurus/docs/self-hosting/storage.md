@@ -174,4 +174,20 @@ Leave it at `"storage"` unless you have a reason to change it, and remember that
 
 ## How much disk to plan for
 
-Disk use depends on your content. Checkpoint stores only chunks it has not seen before and compresses them, so repeated or lightly changed files cost less than their full size, but there is no fixed ratio. Content is only ever added (until a repository is deleted), so storage grows with history. Start with generous headroom and watch the `storage-data` volume, or your bucket's usage, as your team works.
+Disk use depends on your content. Checkpoint stores only chunks it has not seen before and compresses them, so repeated or lightly changed files cost less than their full size, but there is no fixed ratio. Content is only ever added, and deleting a repository does not free its space (see [Deleted repositories](#deleted-repositories)), so storage grows with history. Start with generous headroom and watch the `storage-data` volume, or your bucket's usage, as your team works.
+
+## Deleted repositories
+
+Deleting a repository hides it but keeps its stored content, so a mistaken delete can be undone. Instance admins (users with `checkpointAdmin` set) manage deleted repositories under **Admin > Deleted repos**:
+
+- **Restore** brings a repository back under its original name, as long as its content has not been purged and no live repository in the organization has taken the name.
+- **Purge content** permanently deletes the repository's stored content. It is allowed only once the retention period has passed since the deletion, and asks you to type the repository's name. Nothing purges content automatically.
+
+The retention period is set in `config/app/storage.yaml`:
+
+```yaml
+deletion:
+  retention-days: 30
+```
+
+In `r2` mode, Cloudflare only deletes empty buckets. To purge a repository with content, empty its bucket first (for example with an object lifecycle rule in the Cloudflare dashboard), then purge it.

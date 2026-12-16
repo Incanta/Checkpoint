@@ -12,8 +12,42 @@ import {
   getCreditBalance,
 } from "~/server/billing/credits";
 import { Logger } from "~/server/logging";
+import {
+  getRetentionDays,
+  listDeletedRepos,
+  purgeDeletedRepoStorage,
+  restoreDeletedRepo,
+} from "~/server/repo-retention";
 
 export const adminRouter = createTRPCRouter({
+  /**
+   * Deleted repos on this instance, newest first, with whether each one's
+   * stored content can be purged yet. Every checkpoint admin, so self-hosted
+   * instances and the license manager share one review queue.
+   */
+  listDeletedRepos: adminProcedure.query(async ({ ctx }) => ({
+    retentionDays: getRetentionDays(),
+    repos: await listDeletedRepos(ctx.db),
+  })),
+
+  restoreDeletedRepo: adminProcedure
+    .input(z.object({ repoId: z.string() }))
+    .mutation(async ({ ctx, input }) => {
+      const repo = await restoreDeletedRepo(ctx.db, input.repoId);
+      return { id: repo.id, name: repo.name };
+    }),
+
+  purgeDeletedRepoStorage: adminProcedure
+    .input(z.object({ repoId: z.string(), confirmName: z.string() }))
+    .mutation(async ({ ctx, input }) => {
+      const repo = await purgeDeletedRepoStorage(ctx.db, {
+        repoId: input.repoId,
+        confirmName: input.confirmName,
+        actorId: ctx.session.user.id,
+      });
+      return { id: repo.id, storagePurgedAt: repo.storagePurgedAt };
+    }),
+
   /**
    * Instance-wide counts for the admin dashboard.
    *

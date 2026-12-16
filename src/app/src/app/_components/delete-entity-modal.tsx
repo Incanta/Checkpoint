@@ -117,14 +117,18 @@ export function DeleteEntityModal(props: DeleteEntityModalProps) {
                 </>
               ) : (
                 <>
-                  This will permanently delete the{" "}
+                  This will delete the{" "}
                   <strong className="text-[var(--color-text-primary)]">
                     {displayName}
                   </strong>{" "}
-                  repository, stored data, issues, merge requests, and comments.
+                  repository, along with its stored data, issues, merge
+                  requests, and comments. Nobody will be able to see it or
+                  sync from it.
                 </>
               )}
             </p>
+
+            {kind === "repo" && <RepoRetentionNote repoId={props.repoId} />}
 
             {extraWarning}
 
@@ -241,6 +245,20 @@ function RepoStats({ repoId }: { repoId: string }) {
         />
       </div>
     </>
+  );
+}
+
+function RepoRetentionNote({ repoId }: { repoId: string }) {
+  const { data } = api.repo.getDeleteStats.useQuery({ id: repoId });
+  if (!data) return null;
+
+  return (
+    <p className="text-sm text-[var(--color-text-secondary)]">
+      An instance admin can restore the repository until its stored data is
+      purged. Purging is a separate, manual step an instance admin can take no
+      sooner than {data.retentionDays}{" "}
+      {data.retentionDays === 1 ? "day" : "days"} after deletion.
+    </p>
   );
 }
 

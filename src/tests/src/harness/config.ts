@@ -64,6 +64,7 @@ function applyDefaults(): void {
     "fast-suite-only-storage-signing-key-0123456789",
   );
   setConfig("storage.token-expiration-seconds", 3600);
+  setConfig("storage.deletion.retention-days", 30);
   // No storage server runs, so changelists name versions that exist nowhere.
   // src/api/version-index.test.ts turns the check back on.
   setConfig("storage.verify-version-index", false);

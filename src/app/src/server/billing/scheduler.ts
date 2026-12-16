@@ -10,7 +10,6 @@ import {
 import { checkTrialExpiry } from "./trial";
 import { checkDelinquency } from "./delinquency";
 import { calculateStorageCharge } from "./storage-usage";
-import { isR2Enabled, deleteR2Bucket } from "~/server/r2-service";
 import { reportOrgMeters } from "./meter-reporting";
 import { collectDailyMetrics } from "~/server/metrics/daily-metrics";
 import { isLicenseManager } from "~/server/license-utils";
@@ -57,7 +56,7 @@ const METER_BATCH_DELAY_MS = 1000; // 1 second between batches
  */
 export function initBillingScheduler(): void {
   if (!isStripeEnabled()) {
-    Logger.debug("[Billing] Stripe not enabled — scheduler not started");
+    Logger.debug("[Billing] Stripe not enabled, scheduler not started");
     return;
   }
 
@@ -113,10 +112,10 @@ export async function runBillingChecks(now: Date): Promise<void> {
   // 4. Send trial ending reminders
   await sendTrialReminders(db);
 
-  // 5. Clean up R2 buckets for deleted repos
-  await cleanupDeletedRepoStorage(db);
+  // Deleted repos' storage is never purged here: an instance admin purges it
+  // by hand (see ~/server/repo-retention).
 
-  // 6. Collect daily platform metrics (license-manager only)
+  // 5. Collect daily platform metrics (license-manager only)
   if (isLicenseManager()) {
     try {
       await collectDailyMetrics(db);
@@ -345,60 +344,5 @@ async function reportMeters(): Promise<void> {
 
   Logger.info(
     `[Billing] Meter reporting complete: ${success} reported, ${failed} failed`,
-  );
-}
-
-/**
- * Clean up R2 buckets for repos that were soft-deleted more than 5 minutes ago.
- * Short delay avoids any Cloudflare API race conditions while minimizing
- * platform storage costs from orphaned buckets.
- */
-export async function cleanupDeletedRepoStorage(
-  db: PrismaClient,
-): Promise<void> {
-  if (!isR2Enabled()) return;
-
-  const cutoff = new Date(TimeManager.now() - 5 * 60 * 1000); // 5 minutes ago
-
-  const repos = await db.repo.findMany({
-    where: {
-      deletedAt: { not: null, lt: cutoff },
-      r2BucketName: { not: null },
-    },
-    select: { id: true, r2BucketName: true, orgId: true },
-  });
-
-  if (repos.length === 0) return;
-
-  Logger.info(
-    `[Billing] Cleaning up R2 buckets for ${repos.length} deleted repos`,
-  );
-
-  let success = 0;
-  let failed = 0;
-
-  for (const repo of repos) {
-    if (!repo.r2BucketName) continue;
-
-    try {
-      await deleteR2Bucket(repo.r2BucketName);
-      await db.repo.update({
-        where: { id: repo.id },
-        data: { r2BucketName: null },
-      });
-      success++;
-      Logger.debug(
-        `[Billing] Deleted R2 bucket ${repo.r2BucketName} for repo ${repo.id}`,
-      );
-    } catch (err: unknown) {
-      failed++;
-      Logger.warn(
-        `[Billing] Failed to delete R2 bucket ${repo.r2BucketName}: ${String(err)}`,
-      );
-    }
-  }
-
-  Logger.info(
-    `[Billing] R2 cleanup complete: ${success} deleted, ${failed} failed`,
   );
 }

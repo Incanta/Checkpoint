@@ -2,10 +2,8 @@ import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 
 import { createTRPCRouter, protectedProcedure } from "~/server/api/trpc";
-import {
-  createRepoDirectory,
-  deleteRepoDirectory,
-} from "~/server/storage-service";
+import { createRepoDirectory } from "~/server/storage-service";
+import { getRetentionDays } from "~/server/repo-retention";
 import { isR2Enabled, createR2Bucket } from "~/server/r2-service";
 import { RepoAccess, type OrgUser, type RepoRole } from "@prisma/client";
 import { getUserAndRepoWithAccess } from "../auth-utils";
@@ -264,8 +262,10 @@ export const repoRouter = createTRPCRouter({
         );
       }
 
-      // Soft-delete the repo
-      const deleted = await ctx.db.repo.update({
+      // Soft-delete only: the stored content stays until an instance admin
+      // purges it after the retention period (see ~/server/repo-retention),
+      // so a deleted repo can be restored.
+      return ctx.db.repo.update({
         where: { id: input.id },
         data: {
           name: `${repo.name}-deleted-${Date.now()}`,
@@ -273,19 +273,6 @@ export const repoRouter = createTRPCRouter({
           deletedBy: ctx.session.user.id,
         },
       });
-
-      // Clean up SeaweedFS directory immediately (non-R2 repos)
-      if (!repo.r2BucketName) {
-        try {
-          await deleteRepoDirectory(repo.orgId, repo.id);
-        } catch (err: unknown) {
-          Logger.warn(
-            `[Repo] Failed to delete storage directory for repo ${repo.id}: ${String(err)}`,
-          );
-        }
-      }
-
-      return deleted;
     }),
 
   getDeleteStats: protectedProcedure
@@ -318,6 +305,7 @@ export const repoRouter = createTRPCRouter({
         commitCount,
         branchCount,
         claimCount,
+        retentionDays: getRetentionDays(),
       };
     }),
 

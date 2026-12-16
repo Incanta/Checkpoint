@@ -618,8 +618,7 @@ export default function RepoSettingsPage() {
                 <p className="text-xs text-amber-400">
                   <strong>Storage billing note:</strong> Storage used by this
                   repository will continue to count toward your current billing
-                  period&apos;s peak usage. Storage cleanup will begin shortly
-                  after deletion.
+                  period&apos;s peak usage.
                 </p>
               </div>
             ) : undefined

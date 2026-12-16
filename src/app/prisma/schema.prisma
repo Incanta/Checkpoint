@@ -235,6 +235,12 @@ model Repo {
   deletedAt DateTime?
   deletedBy String?
 
+  // A deleted repo keeps its stored content until an instance admin purges it
+  // (no sooner than storage.deletion.retention-days after deletedAt). Set once
+  // the content is gone; until then the repo can be restored.
+  storagePurgedAt DateTime?
+  storagePurgedBy String?
+
   name String
 
   public Boolean @default(false)

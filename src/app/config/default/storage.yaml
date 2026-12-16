@@ -15,6 +15,13 @@ jwt:
 
 token-expiration-seconds: 3600
 
+# Deleting a repo keeps its stored content. An instance admin can restore the
+# repo until the content is purged, and can purge it from Admin > Deleted repos
+# once this many days have passed since the deletion. Nothing is purged
+# automatically.
+deletion:
+  retention-days: 30
+
 # Before recording a changelist (or attaching artifacts), ask the core server
 # whether its version index is in the repo's storage, so a changelist never
 # points files at content nobody can sync. Off only in tests, which run no

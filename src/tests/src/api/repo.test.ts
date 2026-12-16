@@ -15,6 +15,7 @@ import { createTestDb, type TestDb } from "../harness/db";
 import { makeUser, makeOrg, makeRepo } from "../harness/fixtures";
 import { makeAppCaller } from "../harness/caller";
 import * as storageService from "~/server/storage-service";
+import * as r2Service from "~/server/r2-service";
 
 describe("repo router", () => {
   let testDb: TestDb;
@@ -265,7 +266,7 @@ describe("repo router", () => {
   });
 
   describe("deleteRepo", () => {
-    it("ADMIN can soft-delete a repo and trigger storage cleanup", async () => {
+    it("ADMIN can soft-delete a repo, which keeps its stored content", async () => {
       const admin = await makeUser(testDb.client);
       const org = await makeOrg(testDb.client, {
         ownerId: admin.id,
@@ -284,9 +285,9 @@ describe("repo router", () => {
       // Name rewritten so the original is reusable.
       expect(row.name.startsWith(repo.name + "-deleted-")).toBe(true);
 
-      expect(
-        vi.mocked(storageService.deleteRepoDirectory),
-      ).toHaveBeenCalledWith(org.id, repo.id);
+      // Content is only removed by an admin purge after the retention period.
+      expect(vi.mocked(storageService.deleteRepoDirectory)).not.toHaveBeenCalled();
+      expect(vi.mocked(r2Service.deleteR2Bucket)).not.toHaveBeenCalled();
     });
 
     it("non-admin cannot delete", async () => {

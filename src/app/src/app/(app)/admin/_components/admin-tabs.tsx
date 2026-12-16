@@ -21,6 +21,7 @@ export function AdminTabs() {
       </Tab>
       {licenseManager && <Tab href="/admin/metrics">Metrics</Tab>}
       {licenseManager && <Tab href="/admin/billing">Billing</Tab>}
+      <Tab href="/admin/deleted-repos">Deleted repos</Tab>
       <Tab href="/admin/updates">Updates</Tab>
     </Tabs>
   );
