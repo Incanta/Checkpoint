@@ -46,6 +46,7 @@ export interface TestDb {
 // silently moves on.
 const tableOrder = [
   "TreeBlock",
+  "TreeBlockLength",
   "FileChange",
   // FileClaimEvent references FileClaim, so it has to go first.
   "FileClaimEvent",

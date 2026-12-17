@@ -2,16 +2,129 @@ import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 
 import { createTRPCRouter, protectedProcedure } from "~/server/api/trpc";
-import { createRepoDirectory } from "~/server/storage-service";
+import {
+  createRepoDirectory,
+  deleteRepoDirectory,
+} from "~/server/storage-service";
 import { getRetentionDays } from "~/server/repo-retention";
-import { isR2Enabled, createR2Bucket } from "~/server/r2-service";
-import { RepoAccess, type OrgUser, type RepoRole } from "@prisma/client";
+import {
+  isR2Enabled,
+  createR2Bucket,
+  deleteR2Bucket,
+} from "~/server/r2-service";
+import {
+  RepoAccess,
+  type OrgUser,
+  type PrismaClient,
+  type RepoRole,
+} from "@prisma/client";
 import { getUserAndRepoWithAccess } from "../auth-utils";
 import { assertOrgMfa, isMfaCompliant } from "~/server/auth/mfa";
 import { Logger } from "~/server/logging";
 import { buildStateTreeBlocks } from "~/server/state-tree";
 import { auditRepoPaths } from "~/server/repo-path-audit";
 import { snapshotStoragePeak } from "~/server/billing/storage-usage";
+
+/** What createRepo was doing when it failed. */
+type CreateRepoStep = "r2-bucket" | "storage" | "records";
+
+/** Storage createRepo has made so far, which a rollback removes. */
+interface CreatedStorage {
+  r2Bucket: string | null;
+  directory: boolean;
+}
+
+const UNREACHABLE_CODES = new Set([
+  "ECONNREFUSED",
+  "ECONNRESET",
+  "ENOTFOUND",
+  "EAI_AGAIN",
+  "ETIMEDOUT",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "UND_ERR_CONNECT_TIMEOUT",
+  "UND_ERR_SOCKET",
+]);
+
+/**
+ * True for an error from a request that never got a response: fetch's
+ * "fetch failed" TypeError, or a connection error code anywhere in the cause
+ * chain.
+ */
+function isUnreachableError(error: unknown): boolean {
+  let current: unknown = error;
+  for (let depth = 0; current && depth < 5; depth++) {
+    if (current instanceof TypeError && current.message === "fetch failed") {
+      return true;
+    }
+    const code = (current as { code?: unknown }).code;
+    if (typeof code === "string" && UNREACHABLE_CODES.has(code)) {
+      return true;
+    }
+    current = (current as { cause?: unknown }).cause;
+  }
+  return false;
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function createRepoFailureMessage(step: CreateRepoStep, error: unknown): string {
+  const unreachable = isUnreachableError(error);
+  switch (step) {
+    case "r2-bucket":
+      return unreachable
+        ? "Could not reach Cloudflare R2 to create the repository's bucket. The repository was not created; try again."
+        : "Failed to create the R2 bucket for the repository. The repository was not created.";
+    case "storage":
+      return unreachable
+        ? "Could not reach the storage server. The repository was not created; check that the storage server is running and try again."
+        : "Failed to create storage for the repository. The repository was not created.";
+    case "records":
+      return "Failed to create the repository.";
+  }
+}
+
+/**
+ * Removes everything a failed createRepo made: its rows, then its storage.
+ * Storage cleanup is best effort (the server may be the thing that is down);
+ * a leftover directory or bucket is named by the repo's id, so it never
+ * blocks creating a repo with the same name.
+ */
+async function rollbackRepoCreation(
+  db: PrismaClient,
+  repoId: string,
+  orgId: string,
+  created: CreatedStorage,
+): Promise<void> {
+  await db.repoRole.deleteMany({ where: { repoId } });
+  await db.deletedBranch.deleteMany({ where: { repoId } });
+  await db.branch.deleteMany({ where: { repoId } });
+  await db.changelist.deleteMany({ where: { repoId } });
+  await db.treeBlock.deleteMany({ where: { repoId } });
+  await db.treeBlockLength.deleteMany({ where: { repoId } });
+  await db.repo.delete({ where: { id: repoId } });
+
+  if (created.directory) {
+    try {
+      await deleteRepoDirectory(orgId, repoId);
+    } catch (error) {
+      Logger.warn(
+        `Could not remove storage directory of failed repo ${repoId}: ${errorText(error)}`,
+      );
+    }
+  }
+  if (created.r2Bucket) {
+    try {
+      await deleteR2Bucket(created.r2Bucket);
+    } catch (error) {
+      Logger.warn(
+        `Could not remove R2 bucket ${created.r2Bucket} of failed repo ${repoId}: ${errorText(error)}`,
+      );
+    }
+  }
+}
 
 export const repoRouter = createTRPCRouter({
   getRepo: protectedProcedure
@@ -122,91 +235,79 @@ export const repoRouter = createTRPCRouter({
         },
       });
 
-      // Create initial changelist (CL 0) with an empty state tree.
-      const initRootHash = await buildStateTreeBlocks(ctx.db, repo.id, []);
-      await ctx.db.changelist.create({
-        data: {
-          number: 0,
-          message: "Repo Creation",
-          versionIndex: "",
-          stateRootHash: initRootHash,
-          fileCount: 0,
-          repoId: repo.id,
-          userId: ctx.session.user.id,
-        },
-      });
-
-      // Create main branch
-      await ctx.db.branch.create({
-        data: {
-          name: "main",
-          repoId: repo.id,
-          headNumber: 0,
-          isDefault: true,
-          type: "MAINLINE",
-          createdById: ctx.session.user.id,
-        },
-      });
-
-      // If user is not an org admin, give them admin access to this repo
-      if (orgUser.role === "MEMBER") {
-        await ctx.db.repoRole.create({
-          data: {
-            access: "ADMIN",
-            repoId: repo.id,
-            userId: ctx.session.user.id,
-          },
-        });
-      }
-
-      // Create storage for the repo (R2 bucket or SeaweedFS directory)
-      if (isR2Enabled()) {
-        Logger.debug(`R2 enabled, creating bucket...`);
-        const bucketName = `checkpoint-${repo.id}`;
-        try {
+      // Every step from here on is undone if a later one fails, so a failed
+      // creation leaves no row behind to hold the name. Storage comes first:
+      // the state tree's blocks are written into it (and into the repo's R2
+      // bucket, which the block store reads off the repo row).
+      const created: CreatedStorage = { r2Bucket: null, directory: false };
+      let step: CreateRepoStep = "storage";
+      try {
+        if (isR2Enabled()) {
+          step = "r2-bucket";
+          const bucketName = `checkpoint-${repo.id}`;
           await createR2Bucket(bucketName);
+          created.r2Bucket = bucketName;
           await ctx.db.repo.update({
             where: { id: repo.id },
             data: { r2BucketName: bucketName },
           });
-        } catch (error: any) {
-          Logger.error(`Failed to create R2 bucket: ${JSON.stringify(error)}`);
-          // rollback repo creation if bucket creation fails
-          await ctx.db.repoRole.deleteMany({ where: { repoId: repo.id } });
-          await ctx.db.deletedBranch.deleteMany({ where: { repoId: repo.id } });
-          await ctx.db.branch.deleteMany({ where: { repoId: repo.id } });
-          await ctx.db.treeBlock.deleteMany({ where: { repoId: repo.id } });
-          await ctx.db.changelist.deleteMany({ where: { repoId: repo.id } });
-          await ctx.db.repo.delete({ where: { id: repo.id } });
-          throw new TRPCError({
-            code: "INTERNAL_SERVER_ERROR",
-            message: "Failed to create storage for the repository",
-          });
-        }
-      } else {
-        // R2 not enabled, use SeaweedFS
-        Logger.debug(`R2 not enabled, using Filer...`);
-        try {
+        } else {
+          step = "storage";
           await createRepoDirectory(input.orgId, repo.id);
-        } catch (error: any) {
-          Logger.error(
-            `Failed to create repo directory in storage: ${JSON.stringify(error)}`,
-          );
-          // rollback repo creation if directory creation fails
-          await ctx.db.repoRole.deleteMany({ where: { repoId: repo.id } });
-          await ctx.db.deletedBranch.deleteMany({ where: { repoId: repo.id } });
-          await ctx.db.branch.deleteMany({ where: { repoId: repo.id } });
-          await ctx.db.treeBlock.deleteMany({ where: { repoId: repo.id } });
-          await ctx.db.changelist.deleteMany({ where: { repoId: repo.id } });
-          await ctx.db.repo.delete({ where: { id: repo.id } });
-          throw new TRPCError({
-            code: "INTERNAL_SERVER_ERROR",
-            message: "Failed to create storage for the repository",
+          created.directory = true;
+        }
+
+        // Initial changelist (CL 0) with an empty state tree.
+        step = "storage";
+        const initRootHash = await buildStateTreeBlocks(ctx.db, repo.id, []);
+
+        step = "records";
+        await ctx.db.changelist.create({
+          data: {
+            number: 0,
+            message: "Repo Creation",
+            versionIndex: "",
+            stateRootHash: initRootHash,
+            fileCount: 0,
+            repoId: repo.id,
+            userId: ctx.session.user.id,
+          },
+        });
+
+        await ctx.db.branch.create({
+          data: {
+            name: "main",
+            repoId: repo.id,
+            headNumber: 0,
+            isDefault: true,
+            type: "MAINLINE",
+            createdById: ctx.session.user.id,
+          },
+        });
+
+        // A creator who is not an org admin gets admin access to the repo.
+        if (orgUser.role === "MEMBER") {
+          await ctx.db.repoRole.create({
+            data: {
+              access: "ADMIN",
+              repoId: repo.id,
+              userId: ctx.session.user.id,
+            },
           });
         }
+      } catch (error) {
+        Logger.error(
+          `Failed to create repo ${repo.id} at step ${step}: ${errorText(error)}`,
+        );
+        await rollbackRepoCreation(ctx.db, repo.id, input.orgId, created);
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: createRepoFailureMessage(step, error),
+          cause: error,
+        });
       }
 
-      return repo;
+      return { ...repo, r2BucketName: created.r2Bucket };
     }),
 
   updateRepo: protectedProcedure

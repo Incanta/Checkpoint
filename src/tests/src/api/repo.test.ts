@@ -1,6 +1,7 @@
 // Tests for `repo` router: createRepo / getRepo / getMyRepoAccess /
 // updateRepo / deleteRepo / list. Exercises the org-membership gate, the
-// SeaweedFS rollback path on createRepo, and the access-filtering on list.
+// rollback of createRepo when storage or the tree block store fails, and the
+// access-filtering on list.
 
 import {
   describe,
@@ -8,10 +9,12 @@ import {
   expect,
   beforeAll,
   afterAll,
+  afterEach,
   beforeEach,
   vi,
 } from "vitest";
 import { createTestDb, type TestDb } from "../harness/db";
+import { setConfig } from "../harness/config";
 import { makeUser, makeOrg, makeRepo } from "../harness/fixtures";
 import { makeAppCaller } from "../harness/caller";
 import * as storageService from "~/server/storage-service";
@@ -63,30 +66,207 @@ describe("repo router", () => {
       expect(main.type).toBe("MAINLINE");
     });
 
-    it("rolls back the repo + branch + changelist if storage provisioning fails", async () => {
-      vi.mocked(storageService.createRepoDirectory).mockRejectedValueOnce(
-        new Error("filer offline"),
-      );
-      const admin = await makeUser(testDb.client);
-      const org = await makeOrg(testDb.client, {
-        ownerId: admin.id,
-        ownerRole: "ADMIN",
-      });
-      const caller = await makeAppCaller({ asUser: admin });
+    describe("when a step fails", () => {
+      let fetchSpy: ReturnType<typeof vi.spyOn> | undefined;
 
-      await expect(
-        caller.repo.createRepo({ name: "doomed", orgId: org.id }),
-      ).rejects.toMatchObject({ code: "INTERNAL_SERVER_ERROR" });
+      afterEach(() => {
+        fetchSpy?.mockRestore();
+        fetchSpy = undefined;
+      });
 
-      // Nothing left behind in the DB.
-      const repos = await testDb.client.repo.findMany({
-        where: { name: "doomed" },
+      // What fetch throws when nothing listens on the storage server's port.
+      function connectionRefused(): TypeError {
+        return new TypeError("fetch failed", {
+          cause: Object.assign(new Error("connect ECONNREFUSED"), {
+            code: "ECONNREFUSED",
+          }),
+        });
+      }
+
+      // Tree blocks go through the storage server, which is down.
+      function storageServerDown(): void {
+        setConfig("state-tree.block-store", "storage");
+        fetchSpy = vi
+          .spyOn(globalThis, "fetch")
+          .mockRejectedValue(connectionRefused());
+      }
+
+      async function adminAndOrg() {
+        const admin = await makeUser(testDb.client);
+        const org = await makeOrg(testDb.client, {
+          ownerId: admin.id,
+          ownerRole: "ADMIN",
+        });
+        const caller = await makeAppCaller({ asUser: admin });
+        return { admin, org, caller };
+      }
+
+      async function expectNothingLeft(orgId: string, name: string) {
+        expect(
+          await testDb.client.repo.findMany({ where: { orgId, name } }),
+        ).toHaveLength(0);
+        // Nothing for any repo either: the failed repo's id is gone with it.
+        expect(await testDb.client.changelist.count()).toBe(0);
+        expect(await testDb.client.branch.count()).toBe(0);
+        expect(await testDb.client.repoRole.count()).toBe(0);
+        expect(await testDb.client.treeBlock.count()).toBe(0);
+        expect(await testDb.client.treeBlockLength.count()).toBe(0);
+      }
+
+      it("rolls back and says the storage server is unreachable when a tree block write fails", async () => {
+        storageServerDown();
+        const { org, caller } = await adminAndOrg();
+
+        const err = await caller.repo
+          .createRepo({ name: "doomed", orgId: org.id })
+          .catch((e: unknown) => e);
+
+        expect(err).toMatchObject({ code: "INTERNAL_SERVER_ERROR" });
+        expect((err as Error).message).toMatch(
+          /could not reach the storage server/i,
+        );
+        await expectNothingLeft(org.id, "doomed");
+        // The directory it made before the write failed is removed again.
+        const [made] = vi.mocked(storageService.createRepoDirectory).mock.calls;
+        expect(vi.mocked(storageService.deleteRepoDirectory)).toHaveBeenCalledWith(
+          made![0],
+          made![1],
+        );
       });
-      expect(repos).toHaveLength(0);
-      const branches = await testDb.client.branch.findMany({
-        where: { name: "main", repo: { name: "doomed" } },
+
+      it("rolls back for a member, including their repo role", async () => {
+        storageServerDown();
+        const member = await makeUser(testDb.client);
+        const org = await makeOrg(testDb.client, {
+          ownerId: member.id,
+          ownerRole: "MEMBER",
+          defaultCanCreateRepos: true,
+        });
+        const caller = await makeAppCaller({ asUser: member });
+
+        await expect(
+          caller.repo.createRepo({ name: "doomed", orgId: org.id }),
+        ).rejects.toMatchObject({ code: "INTERNAL_SERVER_ERROR" });
+        await expectNothingLeft(org.id, "doomed");
       });
-      expect(branches).toHaveLength(0);
+
+      it("rolls back when the storage directory cannot be created", async () => {
+        vi.mocked(storageService.createRepoDirectory).mockRejectedValueOnce(
+          connectionRefused(),
+        );
+        const { org, caller } = await adminAndOrg();
+
+        const err = await caller.repo
+          .createRepo({ name: "doomed", orgId: org.id })
+          .catch((e: unknown) => e);
+
+        expect(err).toMatchObject({ code: "INTERNAL_SERVER_ERROR" });
+        expect((err as Error).message).toMatch(
+          /could not reach the storage server/i,
+        );
+        await expectNothingLeft(org.id, "doomed");
+        // It never made a directory, so there is none to remove.
+        expect(
+          vi.mocked(storageService.deleteRepoDirectory),
+        ).not.toHaveBeenCalled();
+      });
+
+      it("reports a storage failure that is not a connection error as such", async () => {
+        vi.mocked(storageService.createRepoDirectory).mockRejectedValueOnce(
+          new Error("Failed to create storage directory: quota exceeded"),
+        );
+        const { org, caller } = await adminAndOrg();
+
+        const err = await caller.repo
+          .createRepo({ name: "doomed", orgId: org.id })
+          .catch((e: unknown) => e);
+
+        expect((err as Error).message).toMatch(
+          /failed to create storage for the repository/i,
+        );
+        await expectNothingLeft(org.id, "doomed");
+      });
+
+      it("rolls back when the R2 bucket cannot be created", async () => {
+        vi.mocked(r2Service.isR2Enabled).mockReturnValueOnce(true);
+        vi.mocked(r2Service.createR2Bucket).mockRejectedValueOnce(
+          connectionRefused(),
+        );
+        const { org, caller } = await adminAndOrg();
+
+        const err = await caller.repo
+          .createRepo({ name: "doomed", orgId: org.id })
+          .catch((e: unknown) => e);
+
+        expect(err).toMatchObject({ code: "INTERNAL_SERVER_ERROR" });
+        expect((err as Error).message).toMatch(/could not reach cloudflare r2/i);
+        await expectNothingLeft(org.id, "doomed");
+        expect(vi.mocked(r2Service.deleteR2Bucket)).not.toHaveBeenCalled();
+        expect(
+          vi.mocked(storageService.createRepoDirectory),
+        ).not.toHaveBeenCalled();
+      });
+
+      it("removes the R2 bucket it made when a later step fails", async () => {
+        vi.mocked(r2Service.isR2Enabled).mockReturnValueOnce(true);
+        storageServerDown();
+        const { org, caller } = await adminAndOrg();
+
+        const err = await caller.repo
+          .createRepo({ name: "doomed", orgId: org.id })
+          .catch((e: unknown) => e);
+
+        expect((err as Error).message).toMatch(
+          /could not reach the storage server/i,
+        );
+        await expectNothingLeft(org.id, "doomed");
+        const [bucket] = vi.mocked(r2Service.createR2Bucket).mock.calls[0]!;
+        expect(vi.mocked(r2Service.deleteR2Bucket)).toHaveBeenCalledWith(
+          bucket,
+        );
+      });
+
+      it("still rolls back the rows when removing storage also fails", async () => {
+        storageServerDown();
+        vi.mocked(storageService.deleteRepoDirectory).mockRejectedValueOnce(
+          connectionRefused(),
+        );
+        const { org, caller } = await adminAndOrg();
+
+        await expect(
+          caller.repo.createRepo({ name: "doomed", orgId: org.id }),
+        ).rejects.toMatchObject({ code: "INTERNAL_SERVER_ERROR" });
+        await expectNothingLeft(org.id, "doomed");
+      });
+
+      it("lets a retry with the same name succeed once storage is back", async () => {
+        storageServerDown();
+        const { org, caller } = await adminAndOrg();
+
+        await expect(
+          caller.repo.createRepo({ name: "phoenix", orgId: org.id }),
+        ).rejects.toMatchObject({ code: "INTERNAL_SERVER_ERROR" });
+
+        // Storage is back.
+        fetchSpy!.mockRestore();
+        fetchSpy = undefined;
+        setConfig("state-tree.block-store", "postgres");
+
+        const repo = await caller.repo.createRepo({
+          name: "phoenix",
+          orgId: org.id,
+        });
+        expect(repo.name).toBe("phoenix");
+        await testDb.client.changelist.findFirstOrThrow({
+          where: { repoId: repo.id, number: 0 },
+        });
+        await testDb.client.branch.findFirstOrThrow({
+          where: { repoId: repo.id, name: "main" },
+        });
+        expect(
+          await testDb.client.repo.count({ where: { orgId: org.id } }),
+        ).toBe(1);
+      });
     });
 
     it("MEMBER without defaultCanCreateRepos is rejected", async () => {
