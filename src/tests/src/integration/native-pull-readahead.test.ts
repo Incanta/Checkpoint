@@ -488,19 +488,29 @@ describe.skipIf(!enabled)("native pull: blocks shared between files", () => {
   }, 180_000);
 
   it("downloads a block again when the spill directory cannot be made", async () => {
-    const root = await freshTarget();
-    // A file where the spill directory would go.
-    await mkdir(path.join(root, ".checkpoint"), { recursive: true });
-    await writeFile(spillRoot(root), "not a directory");
-    const { result, blocks, totalGets } = await tightPull(root, ONE_BLOCK_KIB);
+    // The spill thread skips a block whose reads ended while it waited in the
+    // queue, so a pull can drop blocks without ever trying to write one. Pull
+    // again (rarely needed) until a write is tried.
+    let failedOnce = false;
+    for (let attempt = 0; attempt < 3 && !failedOnce; attempt++) {
+      const root = await freshTarget();
+      // A file where the spill directory would go.
+      await mkdir(path.join(root, ".checkpoint"), { recursive: true });
+      await writeFile(spillRoot(root), "not a directory");
+      const { result, blocks, totalGets } = await tightPull(root, ONE_BLOCK_KIB);
 
-    // The first failed write turns spilling off for the rest of the pull.
-    expect(Number(result["prefetchSpillFailed"])).toBe(1);
-    expect(Number(result["prefetchSpilled"])).toBe(0);
-    expect(Number(result["prefetchRefetched"])).toBeGreaterThan(0);
-    expect(totalGets).toBe(blocks + Number(result["prefetchRefetched"]));
-    expect(await readFile(spillRoot(root), "utf8")).toBe("not a directory");
-  }, 180_000);
+      // The first failed write turns spilling off for the rest of the pull.
+      expect(Number(result["prefetchSpillFailed"])).toBeLessThanOrEqual(1);
+      expect(Number(result["prefetchSpilled"])).toBe(0);
+      expect(totalGets).toBe(blocks + Number(result["prefetchRefetched"]));
+      expect(await readFile(spillRoot(root), "utf8")).toBe("not a directory");
+      failedOnce = Number(result["prefetchSpillFailed"]) === 1;
+      if (failedOnce) {
+        expect(Number(result["prefetchRefetched"])).toBeGreaterThan(0);
+      }
+    }
+    expect(failedOnce, "no pull tried to write a spilled block").toBe(true);
+  }, 300_000);
 
   it("writes every file with the read-ahead turned off", async () => {
     setEnv("CHECKPOINT_PULL_PREFETCH_MIB", "0");
