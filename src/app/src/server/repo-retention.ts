@@ -178,13 +178,27 @@ export async function purgeDeletedRepoStorage(
     });
   }
 
-  if (repo.r2BucketName) {
-    // Cloudflare refuses to delete a bucket that still holds objects, so a
-    // repo with content needs its bucket emptied first (for example with a
-    // lifecycle rule), after which this succeeds.
-    await deleteR2Bucket(repo.r2BucketName);
-  } else {
-    await deleteRepoDirectory(repo.orgId, repo.id);
+  try {
+    if (repo.r2BucketName) {
+      // Cloudflare refuses to delete a bucket that still holds objects, so a
+      // repo with content needs its bucket emptied first (for example with a
+      // lifecycle rule), after which this succeeds.
+      await deleteR2Bucket(repo.r2BucketName);
+    } else {
+      await deleteRepoDirectory(repo.orgId, repo.id);
+    }
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    Logger.error(
+      `[Retention] Purging storage of repo ${repo.id} failed: ${reason}`,
+    );
+    throw new TRPCError({
+      code: "INTERNAL_SERVER_ERROR",
+      message: repo.r2BucketName
+        ? `Could not delete R2 bucket ${repo.r2BucketName} (${reason}). If it still holds objects, empty it first. The repo was not marked as purged.`
+        : `Could not delete the repo's content from the storage server (${reason}). Check that the server is running. The repo was not marked as purged.`,
+      cause: error,
+    });
   }
 
   const purged = await db.repo.update({

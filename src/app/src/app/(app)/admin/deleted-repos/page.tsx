@@ -51,10 +51,13 @@ export default function AdminDeletedReposPage(): React.ReactElement {
     enabled: !!user?.checkpointAdmin,
   });
 
+  const utils = api.useUtils();
   const restore = api.admin.restoreDeletedRepo.useMutation({
     onSuccess: () => {
       setError(null);
       void list.refetch();
+      // The sidebar lists repos of the admin's own orgs.
+      void utils.org.myOrgs.invalidate();
     },
     onError: (err) => setError(err.message),
   });
@@ -108,9 +111,9 @@ export default function AdminDeletedReposPage(): React.ReactElement {
             {repos.map((repo) => (
               <li
                 key={repo.id}
-                className="flex flex-wrap items-center justify-between gap-4 px-4 py-3"
+                className="flex items-center justify-between gap-4 px-4 py-3"
               >
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
                     <span className="truncate text-sm font-medium text-[var(--color-text-primary)]">
                       {repo.orgName}/{repo.name}
@@ -151,6 +154,11 @@ export default function AdminDeletedReposPage(): React.ReactElement {
                       variant="danger"
                       size="sm"
                       disabled={!repo.purgeable}
+                      title={
+                        repo.purgeable
+                          ? undefined
+                          : `Purging is allowed from ${formatDate(repo.purgeEligibleAt)}`
+                      }
                       onClick={() => {
                         setError(null);
                         setPurging(repo);

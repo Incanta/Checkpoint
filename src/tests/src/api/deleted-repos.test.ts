@@ -243,6 +243,24 @@ describe("deleted repo retention", () => {
       expect(after.r2BucketName).toBe("checkpoint-ledger");
     });
 
+    it("explains a storage server failure and leaves the repo unpurged", async () => {
+      const { admin, repo } = await deletedRepo({ daysAgo: 31 });
+      vi.mocked(storageService.deleteRepoDirectory).mockRejectedValueOnce(
+        new TypeError("fetch failed"),
+      );
+
+      await expect(
+        admin.admin.purgeDeletedRepoStorage({
+          repoId: repo.id,
+          confirmName: "ledger",
+        }),
+      ).rejects.toThrow(/storage server \(fetch failed\).*not marked as purged/);
+
+      const after = await row(repo.id);
+      expect(after.storagePurgedAt).toBeNull();
+      expect(after.storagePurgedBy).toBeNull();
+    });
+
     it("allows an immediate purge when the retention period is 0 days", async () => {
       setConfig("storage.deletion.retention-days", 0);
       const { admin, repo } = await deletedRepo({ daysAgo: 0 });
