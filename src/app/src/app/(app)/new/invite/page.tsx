@@ -196,10 +196,20 @@ export default function NewInvitePage() {
             <div className="space-y-4 rounded-md border border-[var(--color-border-default)] p-4">
               <p className="text-sm font-medium text-[var(--color-text-primary)]">
                 Initial access{" "}
-                <span className="text-[var(--color-text-muted)]">
-                  (optional)
-                </span>
+                {cap?.grantRequired ? (
+                  <span className="text-[var(--color-danger)]">*</span>
+                ) : (
+                  <span className="text-[var(--color-text-muted)]">
+                    (optional)
+                  </span>
+                )}
               </p>
+              {cap?.grantRequired && (
+                <p className="m-0 text-xs text-[var(--color-text-muted)]">
+                  Someone without an account can only join through an
+                  organization you administer.
+                </p>
+              )}
 
               {hasOrgs && (
                 <div className="space-y-2">
@@ -305,7 +315,13 @@ export default function NewInvitePage() {
             </Button>
             <Button
               type="submit"
-              disabled={!email.trim() || createInvite.isPending}
+              disabled={
+                !email.trim() ||
+                createInvite.isPending ||
+                (cap?.grantRequired === true &&
+                  orgGrants.length === 0 &&
+                  repoGrants.length === 0)
+              }
             >
               {createInvite.isPending ? "Sending..." : "Send invite"}
             </Button>

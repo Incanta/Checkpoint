@@ -123,12 +123,12 @@ describe("invite redemption", () => {
       ).toBe(true);
     });
 
-    for (const mode of ["member", "admin"] as const) {
+    for (const mode of ["member", "org-admin", "admin"] as const) {
       describe(`in ${mode} mode`, () => {
         let inviter: TestUser;
         beforeEach(async () => {
           setConfig("auth.invite-only", mode);
-          // A checkpointAdmin's invite admits sign-ups in both modes, so the
+          // A checkpointAdmin's invite admits sign-ups in every mode, so the
           // token rules are what these cases exercise.
           inviter = await makeUser(db, { checkpointAdmin: true });
           await completeSetup();
@@ -301,6 +301,155 @@ describe("invite redemption", () => {
             withToken(invite.token),
           ),
         ).toBe(true);
+      });
+    });
+
+    describe("in org-admin mode", () => {
+      beforeEach(async () => {
+        setConfig("auth.invite-only", "org-admin");
+      });
+
+      async function allowed(invite: { token: string }, verified = false) {
+        return registrationAllowed(
+          db,
+          newcomer("invitee@test.local", verified),
+          verified ? null : withToken(invite.token),
+        );
+      }
+
+      it("a checkpointAdmin's invite with no grants admits a new account", async () => {
+        const admin = await makeUser(db, { checkpointAdmin: true });
+        await completeSetup();
+        const invite = await makeInvite(admin, "invitee@test.local");
+        expect(await allowed(invite)).toBe(true);
+        expect(await allowed(invite, true)).toBe(true);
+      });
+
+      it("an org admin's invite into their org admits a new account", async () => {
+        const orgAdmin = await makeUser(db);
+        const org = await makeOrg(db, { ownerId: orgAdmin.id });
+        await completeSetup();
+        const invite = await makeInvite(orgAdmin, "invitee@test.local", {
+          orgRoles: [{ orgId: org.id }],
+        });
+        expect(await allowed(invite)).toBe(true);
+        expect(await allowed(invite, true)).toBe(true);
+      });
+
+      it("an org admin's invite with no org grant does not admit a new account", async () => {
+        const orgAdmin = await makeUser(db);
+        const org = await makeOrg(db, { ownerId: orgAdmin.id });
+        const repo = await makeRepo(db, org.id, orgAdmin.id);
+        await completeSetup();
+        const repoOnly = await makeInvite(orgAdmin, "invitee@test.local", {
+          repoRoles: [{ repoId: repo.id }],
+        });
+        expect(await allowed(repoOnly)).toBe(false);
+        const nothing = await makeInvite(orgAdmin, "invitee@test.local");
+        expect(await allowed(nothing)).toBe(false);
+        expect(await allowed(nothing, true)).toBe(false);
+      });
+
+      it("an invite into an org the inviter does not administer does not admit", async () => {
+        const owner = await makeUser(db);
+        const org = await makeOrg(db, { ownerId: owner.id });
+        const member = await makeUser(db);
+        await db.orgUser.create({
+          data: { orgId: org.id, userId: member.id, role: "MEMBER" },
+        });
+        await completeSetup();
+        const invite = await makeInvite(member, "invitee@test.local", {
+          orgRoles: [{ orgId: org.id }],
+        });
+        expect(await allowed(invite)).toBe(false);
+      });
+
+      it("stops admitting once the inviter is no longer an admin of the org", async () => {
+        const orgAdmin = await makeUser(db);
+        const org = await makeOrg(db, { ownerId: orgAdmin.id });
+        await completeSetup();
+        const invite = await makeInvite(orgAdmin, "invitee@test.local", {
+          orgRoles: [{ orgId: org.id }],
+        });
+        await db.orgUser.updateMany({
+          where: { orgId: org.id, userId: orgAdmin.id },
+          data: { role: "MEMBER" },
+        });
+        expect(await allowed(invite)).toBe(false);
+      });
+
+      it("stops admitting once the org is deleted", async () => {
+        const orgAdmin = await makeUser(db);
+        const org = await makeOrg(db, { ownerId: orgAdmin.id });
+        await completeSetup();
+        const invite = await makeInvite(orgAdmin, "invitee@test.local", {
+          orgRoles: [{ orgId: org.id }],
+        });
+        await db.org.update({
+          where: { id: org.id },
+          data: { deletedAt: new Date() },
+        });
+        expect(await allowed(invite)).toBe(false);
+      });
+
+      it("admits when at least one of the invite's orgs is still administered", async () => {
+        const orgAdmin = await makeUser(db);
+        const kept = await makeOrg(db, { ownerId: orgAdmin.id });
+        const lost = await makeOrg(db, { ownerId: orgAdmin.id });
+        await completeSetup();
+        const invite = await makeInvite(orgAdmin, "invitee@test.local", {
+          orgRoles: [{ orgId: lost.id }, { orgId: kept.id }],
+        });
+        await db.orgUser.deleteMany({
+          where: { orgId: lost.id, userId: orgAdmin.id },
+        });
+        expect(await allowed(invite)).toBe(true);
+      });
+
+      it("an instance admin invites a team lead, who then brings in their team", async () => {
+        const admin = await makeUser(db, { checkpointAdmin: true });
+        await completeSetup();
+        const asAdmin = await makeAppCaller({ asUser: admin });
+        const leadInvite = await asAdmin.invite.create({
+          email: "lead@test.local",
+        });
+        expect(
+          await registrationAllowed(
+            db,
+            newcomer("lead@test.local"),
+            withToken(leadInvite.token),
+          ),
+        ).toBe(true);
+
+        // The lead's account exists; they create an org and invite a teammate.
+        const lead = await makeUser(db, { email: "lead@test.local" });
+        await consumeInvite(db, leadInvite.id, lead.id);
+        const asLead = await makeAppCaller({ asUser: lead });
+        await expect(asLead.invite.canInvite()).resolves.toMatchObject({
+          canInvite: false,
+        });
+        const org = await asLead.org.createOrg({ name: "Lead Studio" });
+        await expect(asLead.invite.canInvite()).resolves.toMatchObject({
+          canInvite: true,
+          grantRequired: true,
+        });
+        const { signupUrl } = await asLead.org.addUserToOrg({
+          orgId: org.id,
+          userEmail: "teammate@test.local",
+          role: "MEMBER",
+        });
+        const token = decodeURIComponent(signupUrl.split("invite=")[1] ?? "");
+        expect(
+          await registrationAllowed(
+            db,
+            newcomer("teammate@test.local"),
+            withToken(token),
+          ),
+        ).toBe(true);
+        // A stranger still cannot register.
+        expect(
+          await registrationAllowed(db, newcomer("stranger@test.local"), null),
+        ).toBe(false);
       });
     });
 
@@ -546,6 +695,61 @@ describe("invite redemption", () => {
           where: { email: "taken@test.local", status: "PENDING" },
         }),
       ).toBe(2);
+    });
+  });
+
+  describe("invite.create in org-admin mode", () => {
+    beforeEach(() => {
+      setConfig("auth.invite-only", "org-admin");
+    });
+
+    it("refuses a user who administers nothing", async () => {
+      const owner = await makeUser(db);
+      const org = await makeOrg(db, { ownerId: owner.id });
+      const member = await makeUser(db);
+      await db.orgUser.create({
+        data: { orgId: org.id, userId: member.id, role: "MEMBER" },
+      });
+      const caller = await makeAppCaller({ asUser: member });
+      await expect(caller.invite.canInvite()).resolves.toMatchObject({
+        canInvite: false,
+      });
+      await expect(
+        caller.invite.create({ email: "x@test.local" }),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      await expect(
+        caller.invite.create({
+          email: "x@test.local",
+          orgRoles: [{ orgId: org.id, role: "MEMBER" }],
+        }),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    });
+
+    it("requires an org admin to grant something", async () => {
+      const orgAdmin = await makeUser(db);
+      const org = await makeOrg(db, { ownerId: orgAdmin.id });
+      const caller = await makeAppCaller({ asUser: orgAdmin });
+      await expect(
+        caller.invite.create({ email: "x@test.local" }),
+      ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+      await expect(
+        caller.invite.create({
+          email: "x@test.local",
+          orgRoles: [{ orgId: org.id, role: "MEMBER" }],
+        }),
+      ).resolves.toHaveProperty("token");
+    });
+
+    it("lets an instance admin invite with no grants", async () => {
+      const admin = await makeUser(db, { checkpointAdmin: true });
+      const caller = await makeAppCaller({ asUser: admin });
+      await expect(caller.invite.canInvite()).resolves.toMatchObject({
+        canInvite: true,
+        grantRequired: false,
+      });
+      await expect(
+        caller.invite.create({ email: "x@test.local" }),
+      ).resolves.toHaveProperty("token");
     });
   });
 

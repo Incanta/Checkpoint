@@ -89,7 +89,7 @@ See [Choose a database](./deploy-docker-compose.md#2-choose-a-database).
 | Key           | Default   | Meaning                                                                                                    |
 | ------------- | --------- | ---------------------------------------------------------------------------------------------------------- |
 | `secret`      | (none)    | Signs sign-in sessions. Required, at least 32 random characters. Secret reference OK.                      |
-| `invite-only` | `"admin"` | Who may register: `"public"`, `"member"`, or `"admin"`.                                                    |
+| `invite-only` | `"admin"` | Who may register: `"public"`, `"member"`, `"org-admin"`, or `"admin"`.                                                 |
 | `dev.allow-dev-login` | `false` | For automated tests only. Never enable in production.                                              |
 
 Sign-in methods, two-factor, passkeys, and identity providers (`email-password`, `okta`, `auth0`, `google`, `microsoft-entra-id`, `keycloak`, `oidc`) are covered in [Authentication](./authentication.md).

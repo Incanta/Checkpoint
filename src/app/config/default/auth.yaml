@@ -11,8 +11,11 @@ secret: ""
 #              members so they can pre-provision access).
 #   "member" - only the first user may self-register; everyone else needs an
 #              invitation, and any member may create invitations.
+#   "org-admin" - like "member", but only a checkpointAdmin may invite someone
+#              onto the instance without giving them anything; org admins can
+#              bring new people in by inviting them into an org they run.
 #   "admin"  - like "member", but only a checkpointAdmin may create invitations.
-invite-only: "admin" # "public" | "member" | "admin"
+invite-only: "admin" # "public" | "member" | "org-admin" | "admin"
 
 dev:
   # WARNING: Never enable this in production!

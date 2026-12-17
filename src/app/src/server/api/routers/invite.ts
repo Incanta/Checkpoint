@@ -13,6 +13,7 @@ import {
   getGrantableScope,
   getInviteMode,
   normalizeEmail,
+  userCanInvite,
   buildSignupUrl,
   maybeSendInviteEmail,
 } from "~/server/invites";
@@ -34,10 +35,19 @@ export const inviteRouter = createTRPCRouter({
   canInvite: protectedProcedure.query(async ({ ctx }) => {
     const mode = getInviteMode();
     const user = await getCheckpointUser(ctx);
-    const canInvite = mode === "admin" ? user.checkpointAdmin : true;
+    const canInvite = await userCanInvite(ctx.db, user);
     // The BILLING org role only makes sense on license-manager instances; the
     // UI uses this to hide it as a grantable option elsewhere.
-    return { canInvite, mode, isLicenseManager: isLicenseManager() };
+    // In "org-admin" mode only an instance admin may invite someone without
+    // giving them access to anything, and only an org grant brings a new
+    // person onto the instance.
+    const grantRequired = mode === "org-admin" && !user.checkpointAdmin;
+    return {
+      canInvite,
+      mode,
+      grantRequired,
+      isLicenseManager: isLicenseManager(),
+    };
   }),
 
   /**
@@ -204,13 +214,25 @@ export const inviteRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      const mode = getInviteMode();
       const user = await getCheckpointUser(ctx);
-      const canInvite = mode === "admin" ? user.checkpointAdmin : true;
-      if (!canInvite) {
+      if (!(await userCanInvite(ctx.db, user))) {
         throw new TRPCError({
           code: "FORBIDDEN",
           message: "You do not have permission to invite users",
+        });
+      }
+      // Only an instance admin may invite someone onto the instance without
+      // giving them access to anything; other inviters bring people into
+      // something they administer.
+      if (
+        getInviteMode() === "org-admin" &&
+        !user.checkpointAdmin &&
+        input.orgRoles.length === 0 &&
+        input.repoRoles.length === 0
+      ) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "Choose an organization or repository to invite them to",
         });
       }
 

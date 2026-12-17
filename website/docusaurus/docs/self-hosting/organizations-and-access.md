@@ -82,7 +82,7 @@ Repository admins can also limit who may merge into mainline and release branche
 
 ## Inviting people
 
-With the default `auth.invite-only: "admin"`, new people need an invitation from the instance admin. With `"member"`, any signed-in user can invite. See [Who may register](./authentication.md#who-may-register-invite-only).
+With the default `auth.invite-only: "admin"`, new people need an invitation from the instance admin. With `"org-admin"`, org admins can also invite new people into their organizations. With `"member"`, any signed-in user can invite. See [Who may register](./authentication.md#who-may-register-invite-only).
 
 1. Open the **+** menu, **Invite user**.
 2. Enter the person's email. A display name and username are optional; they prefill the person's account.

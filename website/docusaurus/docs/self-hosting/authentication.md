@@ -50,16 +50,19 @@ Nobody else can register until that setup page has been completed. Until then, t
 | Value | Who can register | Who can create invitations |
 | --- | --- | --- |
 | `"admin"` (default) | Only people with a valid invitation | Only the instance admin |
+| `"org-admin"` | Only people with a valid invitation | The instance admin, and org or repository admins |
 | `"member"` | Only people with a valid invitation | Any signed-in user |
 | `"public"` | Anyone who can reach the sign-in page | Any signed-in user |
 
 ```yaml
-invite-only: "admin" # "public" | "member" | "admin"
+invite-only: "admin" # "public" | "member" | "org-admin" | "admin"
 ```
 
 An unknown value is treated as `"admin"`.
 
-With `"admin"` or `"member"`, an account can only be created for an email address that has a pending, unexpired invitation. This applies to every sign-in method, including identity providers: the first time someone signs in through Okta, Entra ID, or another provider, the email the provider returns must match a pending invitation, or the account is not created. Email matching ignores case. See [Inviting people](./organizations-and-access.md#inviting-people) for how to create invitations.
+With `"org-admin"`, the instance admin can invite anyone, with or without access to an organization. Everyone else can only invite people into organizations or repositories they administer, and a new person can only create an account through an invitation into an organization whose inviter is still one of its admins. This suits a closed beta: the instance admin invites one person per team, that person creates or is given an organization, and they invite the rest of their team. In `"admin"` mode, an org admin's invitations reach only people who already have an account.
+
+With any value other than `"public"`, an account can only be created for an email address that has a pending, unexpired invitation. This applies to every sign-in method, including identity providers: the first time someone signs in through Okta, Entra ID, or another provider, the email the provider returns must match a pending invitation, or the account is not created. Email matching ignores case. See [Inviting people](./organizations-and-access.md#inviting-people) for how to create invitations.
 
 :::caution
 For a beta team, keep the default `"admin"`. With `"public"`, anyone who can reach your instance can create an account, and combined with an identity provider such as Google (with no `hosted-domain`), anyone with an account at that provider can register.

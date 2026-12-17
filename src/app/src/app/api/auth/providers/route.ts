@@ -13,7 +13,7 @@ export async function GET() {
   ]);
 
   // Open self-registration only for the very first user, or when the instance
-  // is set up AND invite-only is "public". In "member"/"admin" modes the
+  // is set up AND invite-only is "public". In the invite-only modes the
   // generic signup toggle is hidden; invitees register via their invite link.
   const registrationOpen =
     userCount === 0 ||

@@ -6,19 +6,28 @@ import { Logger } from "./logging";
 import { isMfaCompliant } from "./auth/mfa";
 import { sendEmail, isEmailEnabled, inviteToSignupEmail } from "./email";
 
-export type InviteMode = "public" | "member" | "admin";
+export type InviteMode = "public" | "member" | "org-admin" | "admin";
 
 /**
  * Registration policy for the instance.
- *   "public" - anyone may register; the invite page is still available so
- *              members can pre-provision access.
- *   "member" - only the first user may self-register; everyone else needs an
- *              invite, and any member may create invites.
- *   "admin"  - like "member", but only a checkpointAdmin may create invites.
+ *   "public"    - anyone may register; the invite page is still available so
+ *                 members can pre-provision access.
+ *   "member"    - only the first user may self-register; everyone else needs
+ *                 an invite, and any member may create invites.
+ *   "org-admin" - like "member", but only a checkpointAdmin, or an org admin
+ *                 inviting someone into an org they administer, may bring a
+ *                 new person onto the instance.
+ *   "admin"     - like "member", but only a checkpointAdmin may create
+ *                 invites.
  */
 export function getInviteMode(): InviteMode {
   const mode = config.get<string>("auth.invite-only");
-  if (mode === "public" || mode === "member" || mode === "admin") {
+  if (
+    mode === "public" ||
+    mode === "member" ||
+    mode === "org-admin" ||
+    mode === "admin"
+  ) {
     return mode;
   }
   // Fail closed to the most restrictive setting if misconfigured.
@@ -76,20 +85,49 @@ export async function findValidInviteByToken(
 
 /**
  * Whether an invite may admit a new account under the registration policy.
- * In "admin" mode only a checkpointAdmin's invites open registration; other
- * invites (an org admin inviting into their org) are for existing accounts.
+ * A checkpointAdmin's invites always do. In "org-admin" mode an invite also
+ * does when it grants a role in an org its inviter still administers, so new
+ * people only arrive as members of an org. In "admin" mode no other invite
+ * does: an org admin's invites are then for existing accounts only.
  */
 export async function inviteAdmitsSignup(
   db: PrismaClient,
-  invite: { invitedById: string },
+  invite: { id: string; invitedById: string },
 ): Promise<boolean> {
   const mode = getInviteMode();
-  if (mode !== "admin") return true;
+  if (mode === "public" || mode === "member") return true;
   const inviter = await db.user.findUnique({
     where: { id: invite.invitedById },
     select: { checkpointAdmin: true },
   });
-  return inviter?.checkpointAdmin === true;
+  if (!inviter) return false;
+  if (inviter.checkpointAdmin) return true;
+  if (mode !== "org-admin") return false;
+
+  const orgRoles = await db.inviteOrgRole.findMany({
+    where: { inviteId: invite.id },
+    select: { orgId: true },
+  });
+  if (orgRoles.length === 0) return false;
+  const { orgIds } = await getGrantableScope(db, invite.invitedById, false);
+  return orgRoles.some((r) => orgIds.has(r.orgId));
+}
+
+/**
+ * Whether a user may create invites under the registration policy. In
+ * "org-admin" mode that is anyone who administers an org or repo (their
+ * invites must grant access to something they administer).
+ */
+export async function userCanInvite(
+  db: PrismaClient,
+  user: { id: string; checkpointAdmin: boolean },
+): Promise<boolean> {
+  if (user.checkpointAdmin) return true;
+  const mode = getInviteMode();
+  if (mode === "admin") return false;
+  if (mode !== "org-admin") return true;
+  const { orgIds, repoIds } = await getGrantableScope(db, user.id, false);
+  return orgIds.size > 0 || repoIds.size > 0;
 }
 
 /**
