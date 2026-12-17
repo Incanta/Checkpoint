@@ -8,12 +8,6 @@ import { Button, Card, PageHeader, Badge, Avatar } from "~/app/_components/ui";
 import { useDocumentTitle } from "~/app/_hooks/useDocumentTitle";
 import { SettingsTabs } from "../_components/settings-tabs";
 
-const ROLE_COLORS = {
-  ADMIN: "accent" as const,
-  BILLING: "warning" as const,
-  MEMBER: "default" as const,
-};
-
 const MONTH_NAMES = [
   "",
   "January",
@@ -48,7 +42,7 @@ export default function OrgMembersPage() {
   const currentOrgUser = org?.users?.find(
     (u: { userId: string }) => u.userId === session?.user?.id,
   );
-  if (org && (!currentOrgUser || currentOrgUser.role !== "ADMIN")) {
+  if (org && currentOrgUser?.role !== "ADMIN") {
     notFound();
   }
 
@@ -65,11 +59,30 @@ export default function OrgMembersPage() {
     mfaReport?.nonCompliant.map((entry) => entry.userId) ?? [],
   );
 
+  const [lastInvite, setLastInvite] = useState<{
+    email: string;
+    signupUrl: string;
+    emailSent: boolean;
+  } | null>(null);
   const addUser = api.org.addUserToOrg.useMutation({
-    onSuccess: () => {
+    onSuccess: (result, variables) => {
+      setMemberError(null);
+      setLastInvite({
+        email: variables.userEmail,
+        signupUrl: result.signupUrl,
+        emailSent: result.emailSent,
+      });
       setNewEmail("");
-      void utils.org.getOrg.invalidate();
     },
+  });
+  const [memberError, setMemberError] = useState<string | null>(null);
+  const setMemberRole = api.org.setMemberRole.useMutation({
+    onSuccess: () => void utils.org.getOrg.invalidate(),
+    onError: (err) => setMemberError(err.message),
+  });
+  const removeMember = api.org.removeMember.useMutation({
+    onSuccess: () => void utils.org.getOrg.invalidate(),
+    onError: (err) => setMemberError(err.message),
   });
 
   const members = org?.users ?? [];
@@ -112,7 +125,7 @@ export default function OrgMembersPage() {
         {activityData && (
           <Card>
             <h3 className="mb-3 text-sm font-semibold text-[var(--color-text-primary)]">
-              Monthly active users — {MONTH_NAMES[activityData.summary.month]}{" "}
+              Monthly active users, {MONTH_NAMES[activityData.summary.month]}{" "}
               {activityData.summary.year}
             </h3>
             <div className="flex gap-6 text-sm">
@@ -145,7 +158,7 @@ export default function OrgMembersPage() {
         {/* Add member form */}
         <Card>
           <h3 className="mb-3 text-sm font-semibold text-[var(--color-text-primary)]">
-            Add a member
+            Invite a member
           </h3>
           <form
             onSubmit={(e) => {
@@ -180,9 +193,26 @@ export default function OrgMembersPage() {
               size="sm"
               disabled={!newEmail.trim() || addUser.isPending}
             >
-              {addUser.isPending ? "Adding..." : "Add"}
+              {addUser.isPending ? "Inviting..." : "Invite"}
             </Button>
           </form>
+          <p className="mt-2 text-xs text-[var(--color-text-muted)]">
+            They join once they accept the invitation, signing up first if they
+            have no account.
+          </p>
+          {lastInvite && (
+            <div className="mt-3 rounded-md border border-[var(--color-border-default)] p-3 text-sm text-[var(--color-text-secondary)]">
+              {lastInvite.emailSent
+                ? `Invitation emailed to ${lastInvite.email}. You can also share this link:`
+                : `Send this invitation link to ${lastInvite.email}:`}
+              <input
+                readOnly
+                value={lastInvite.signupUrl}
+                onFocus={(e) => e.currentTarget.select()}
+                className="mt-2 w-full rounded-md border border-[var(--color-border-default)] bg-[var(--color-bg-primary)] px-2 py-1 font-mono text-xs text-[var(--color-text-primary)]"
+              />
+            </div>
+          )}
           {addUser.error && (
             <p className="mt-2 text-sm text-[var(--color-danger)]">
               {addUser.error.message}
@@ -193,8 +223,12 @@ export default function OrgMembersPage() {
         {/* Member list */}
         <Card padding={false}>
           <div className="divide-y divide-[var(--color-border-default)]">
+            {memberError && (
+              <p className="px-4 py-2 text-sm text-[var(--color-danger)]">
+                {memberError}
+              </p>
+            )}
             {members.map((member) => {
-              console.log(member);
               const activity = activityByUser.get(member.user.id);
               return (
                 <div
@@ -235,14 +269,54 @@ export default function OrgMembersPage() {
                       activity.writeCount === 0 && (
                         <Badge variant="info">ARU</Badge>
                       )}
-                    <Badge
-                      variant={
-                        ROLE_COLORS[member.role as keyof typeof ROLE_COLORS] ??
-                        "default"
-                      }
-                    >
-                      {member.role}
-                    </Badge>
+                    {org && (
+                      <select
+                        aria-label={`Role of ${member.user.name ?? member.user.email}`}
+                        value={member.role}
+                        disabled={setMemberRole.isPending}
+                        onChange={(e) => {
+                          setMemberError(null);
+                          setMemberRole.mutate({
+                            orgId: org.id,
+                            userId: member.user.id,
+                            role: e.target.value as
+                              | "ADMIN"
+                              | "MEMBER"
+                              | "BILLING",
+                          });
+                        }}
+                        className="rounded-md border border-[var(--color-border-default)] bg-[var(--color-bg-primary)] px-2 py-1 text-xs text-[var(--color-text-primary)] outline-none"
+                      >
+                        <option value="MEMBER">Member</option>
+                        <option value="ADMIN">Admin</option>
+                        {member.role === "BILLING" && (
+                          <option value="BILLING">Billing</option>
+                        )}
+                      </select>
+                    )}
+                    {org && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={removeMember.isPending}
+                        onClick={() => {
+                          const label = member.user.name ?? member.user.email;
+                          if (
+                            window.confirm(
+                              `Remove ${label} from ${org.name}? They lose access to its repositories.`,
+                            )
+                          ) {
+                            setMemberError(null);
+                            removeMember.mutate({
+                              orgId: org.id,
+                              userId: member.user.id,
+                            });
+                          }
+                        }}
+                      >
+                        Remove
+                      </Button>
+                    )}
                   </div>
                 </div>
               );

@@ -1,6 +1,6 @@
 import "server-only";
 
-import config from "@incanta/config";
+import { isDevModeAllowedSync } from "./dev-mode";
 
 const TIME_MANAGER_KEY = Symbol.for("checkpoint.timeManager");
 
@@ -23,10 +23,6 @@ function getState(): TimeManagerState {
     };
   }
   return globalForTime[TIME_MANAGER_KEY];
-}
-
-function isDevMode(): boolean {
-  return config.tryGet<boolean>("auth.dev.allow-dev-login") === true;
 }
 
 /**
@@ -65,13 +61,13 @@ export const TimeManager = {
 
   /**
    * Override the date component for billing/metering systems.
-   * Only available when dev login is enabled.
+   * Only available when the dev tools are allowed (see server/dev-mode.ts).
    * @param year  Full year (e.g. 2026)
    * @param month 1-12
    * @param day   1-31
    */
   setDay(year: number, month: number, day: number): void {
-    if (!isDevMode()) {
+    if (!isDevModeAllowedSync()) {
       throw new Error("Time simulation is only available in dev mode");
     }
     const state = getState();

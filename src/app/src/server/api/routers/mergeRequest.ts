@@ -6,6 +6,7 @@ import { createTRPCRouter, protectedProcedure } from "~/server/api/trpc";
 import { FileChangeType, RepoAccess } from "@prisma/client";
 import {
   assertMergePermission,
+  assertRepoMember,
   getUserAndRepoWithAccess,
   usersWithRepoRead,
 } from "../auth-utils";
@@ -489,11 +490,13 @@ export const mergeRequestRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      const { repo } = await getUserAndRepoWithAccess(
+      const access = await getUserAndRepoWithAccess(
         ctx,
         input.repoId,
         RepoAccess.READ,
       );
+      assertRepoMember(access);
+      const { repo } = access;
 
       const mr = await ctx.db.mergeRequest.findUnique({
         where: {
@@ -560,6 +563,15 @@ export const mergeRequestRouter = createTRPCRouter({
           message: "You can only delete your own comments",
         });
       }
+      // The author may only change it while they can still reach the repo:
+      // not after leaving the org, losing their grant, or the repo going away.
+      assertRepoMember(
+        await getUserAndRepoWithAccess(
+          ctx,
+          comment.mergeRequest.repoId,
+          RepoAccess.READ,
+        ),
+      );
 
       await ctx.db.mergeRequestComment.delete({
         where: { id: input.commentId },
@@ -572,6 +584,7 @@ export const mergeRequestRouter = createTRPCRouter({
     .mutation(async ({ ctx, input }) => {
       const comment = await ctx.db.mergeRequestComment.findUnique({
         where: { id: input.commentId },
+        include: { mergeRequest: { select: { repoId: true } } },
       });
       if (!comment)
         throw new TRPCError({
@@ -584,6 +597,15 @@ export const mergeRequestRouter = createTRPCRouter({
           message: "You can only edit your own comments",
         });
       }
+      // The author may only change it while they can still reach the repo:
+      // not after leaving the org, losing their grant, or the repo going away.
+      assertRepoMember(
+        await getUserAndRepoWithAccess(
+          ctx,
+          comment.mergeRequest.repoId,
+          RepoAccess.READ,
+        ),
+      );
 
       return ctx.db.mergeRequestComment.update({
         where: { id: input.commentId },

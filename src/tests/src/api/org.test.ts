@@ -1,5 +1,5 @@
 // Tests for `org` router: createOrg / myOrgs / getOrg / updateOrg / deleteOrg
-// / addUserToOrg. Exercises the protectedProcedure auth gate and the org-
+// / addUserToOrg / membership changes. Exercises the protectedProcedure auth gate and the org-
 // admin permission checks.
 
 import {
@@ -181,7 +181,7 @@ describe("org router", () => {
   });
 
   describe("addUserToOrg", () => {
-    it("ADMIN can add an existing user as MEMBER", async () => {
+    it("invites an existing user instead of adding them", async () => {
       const admin = await makeUser(testDb.client);
       const newbie = await makeUser(testDb.client, {
         email: "newbie@org-test.local",
@@ -192,32 +192,61 @@ describe("org router", () => {
       });
       const caller = await makeAppCaller({ asUser: admin });
 
-      const orgUser = await caller.org.addUserToOrg({
+      const result = await caller.org.addUserToOrg({
         orgId: org.id,
         userEmail: newbie.email,
         role: "MEMBER",
       });
-      expect(orgUser.userId).toBe(newbie.id);
-      expect(orgUser.role).toBe("MEMBER");
+      expect(result.signupUrl).toContain("/signin?invite=");
+
+      // Not a member until they accept.
+      expect(
+        await testDb.client.orgUser.findFirst({
+          where: { orgId: org.id, userId: newbie.id },
+        }),
+      ).toBeNull();
+
+      const invite = await testDb.client.invite.findUniqueOrThrow({
+        where: { id: result.id },
+        include: { orgRoles: true },
+      });
+      expect(invite.email).toBe("newbie@org-test.local");
+      expect(invite.orgRoles).toEqual([
+        expect.objectContaining({ orgId: org.id, role: "MEMBER" }),
+      ]);
+
+      const asNewbie = await makeAppCaller({ asUser: newbie });
+      await asNewbie.invite.accept({ token: invite.token });
+      const membership = await testDb.client.orgUser.findFirst({
+        where: { orgId: org.id, userId: newbie.id },
+      });
+      expect(membership?.role).toBe("MEMBER");
     });
 
-    it("rejects unknown emails with NOT_FOUND", async () => {
+    it("answers the same for registered and unknown emails", async () => {
       const admin = await makeUser(testDb.client);
+      const known = await makeUser(testDb.client);
       const org = await makeOrg(testDb.client, {
         ownerId: admin.id,
         ownerRole: "ADMIN",
       });
       const caller = await makeAppCaller({ asUser: admin });
 
-      await expect(
-        caller.org.addUserToOrg({
-          orgId: org.id,
-          userEmail: "ghost@nowhere.local",
-        }),
-      ).rejects.toMatchObject({ code: "NOT_FOUND" });
+      const forKnown = await caller.org.addUserToOrg({
+        orgId: org.id,
+        userEmail: known.email,
+      });
+      const forUnknown = await caller.org.addUserToOrg({
+        orgId: org.id,
+        userEmail: "ghost@nowhere.local",
+      });
+      expect(Object.keys(forKnown).sort()).toEqual(
+        Object.keys(forUnknown).sort(),
+      );
+      expect(forKnown.emailSent).toBe(forUnknown.emailSent);
     });
 
-    it("rejects re-adding an existing member with CONFLICT", async () => {
+    it("rejects inviting an existing member with CONFLICT", async () => {
       const admin = await makeUser(testDb.client);
       const member = await makeUser(testDb.client);
       const org = await makeOrg(testDb.client, {
@@ -232,12 +261,12 @@ describe("org router", () => {
       await expect(
         caller.org.addUserToOrg({
           orgId: org.id,
-          userEmail: member.email,
+          userEmail: member.email.toUpperCase(),
         }),
       ).rejects.toMatchObject({ code: "CONFLICT" });
     });
 
-    it("MEMBER cannot add users", async () => {
+    it("MEMBER cannot invite users", async () => {
       const member = await makeUser(testDb.client);
       const target = await makeUser(testDb.client);
       const org = await makeOrg(testDb.client, {
@@ -251,6 +280,239 @@ describe("org router", () => {
           userEmail: target.email,
         }),
       ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    });
+
+    it("an admin of another org cannot invite into this one", async () => {
+      const outsider = await makeUser(testDb.client);
+      await makeOrg(testDb.client, { ownerId: outsider.id, ownerRole: "ADMIN" });
+      const owner = await makeUser(testDb.client);
+      const org = await makeOrg(testDb.client, {
+        ownerId: owner.id,
+        ownerRole: "ADMIN",
+      });
+      const caller = await makeAppCaller({ asUser: outsider });
+      await expect(
+        caller.org.addUserToOrg({ orgId: org.id, userEmail: "x@y.local" }),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    });
+  });
+
+  describe("membership changes", () => {
+    async function orgWith(members: Array<"ADMIN" | "MEMBER">) {
+      const users = [];
+      for (const _ of members) users.push(await makeUser(testDb.client));
+      const org = await makeOrg(testDb.client, {
+        ownerId: users[0]!.id,
+        ownerRole: members[0],
+      });
+      for (let i = 1; i < members.length; i++) {
+        await testDb.client.orgUser.create({
+          data: { orgId: org.id, userId: users[i]!.id, role: members[i]! },
+        });
+      }
+      return { org, users };
+    }
+
+    const isMember = async (orgId: string, userId: string) =>
+      (await testDb.client.orgUser.findFirst({ where: { orgId, userId } })) !==
+      null;
+
+    it("an admin removes a member along with their repo grants", async () => {
+      const { org, users } = await orgWith(["ADMIN", "MEMBER"]);
+      const [admin, member] = users as [
+        (typeof users)[0],
+        (typeof users)[0],
+      ];
+      const repo = await testDb.client.repo.create({
+        data: { name: "grants", orgId: org.id },
+      });
+      await testDb.client.repoRole.create({
+        data: { repoId: repo.id, userId: member.id, access: "WRITE" },
+      });
+      await testDb.client.mergePermission.create({
+        data: { repoId: repo.id, userId: member.id, type: "MAINLINE" },
+      });
+
+      const caller = await makeAppCaller({ asUser: admin });
+      await caller.org.removeMember({ orgId: org.id, userId: member.id });
+
+      expect(await isMember(org.id, member.id)).toBe(false);
+      expect(
+        await testDb.client.repoRole.count({ where: { userId: member.id } }),
+      ).toBe(0);
+      expect(
+        await testDb.client.mergePermission.count({
+          where: { userId: member.id },
+        }),
+      ).toBe(0);
+    });
+
+    it("removing someone leaves their grants in other orgs alone", async () => {
+      const { org, users } = await orgWith(["ADMIN", "MEMBER"]);
+      const member = users[1]!;
+      const other = await makeOrg(testDb.client, {
+        ownerId: member.id,
+        ownerRole: "ADMIN",
+      });
+      const otherRepo = await testDb.client.repo.create({
+        data: { name: "theirs", orgId: other.id },
+      });
+      await testDb.client.repoRole.create({
+        data: { repoId: otherRepo.id, userId: member.id, access: "ADMIN" },
+      });
+
+      const caller = await makeAppCaller({ asUser: users[0]! });
+      await caller.org.removeMember({ orgId: org.id, userId: member.id });
+
+      expect(await isMember(other.id, member.id)).toBe(true);
+      expect(
+        await testDb.client.repoRole.count({
+          where: { userId: member.id, repoId: otherRepo.id },
+        }),
+      ).toBe(1);
+    });
+
+    it("a member cannot remove anyone", async () => {
+      const { org, users } = await orgWith(["ADMIN", "MEMBER", "MEMBER"]);
+      const caller = await makeAppCaller({ asUser: users[1]! });
+      await expect(
+        caller.org.removeMember({ orgId: org.id, userId: users[2]!.id }),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      await expect(
+        caller.org.setMemberRole({
+          orgId: org.id,
+          userId: users[1]!.id,
+          role: "ADMIN",
+        }),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    });
+
+    it("an admin of another org cannot remove members here", async () => {
+      const { org, users } = await orgWith(["ADMIN", "MEMBER"]);
+      const outsider = await makeUser(testDb.client);
+      await makeOrg(testDb.client, { ownerId: outsider.id, ownerRole: "ADMIN" });
+      const caller = await makeAppCaller({ asUser: outsider });
+      await expect(
+        caller.org.removeMember({ orgId: org.id, userId: users[1]!.id }),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      expect(await isMember(org.id, users[1]!.id)).toBe(true);
+    });
+
+    it("the last admin can be neither removed, demoted, nor leave", async () => {
+      const { org, users } = await orgWith(["ADMIN", "MEMBER"]);
+      const admin = users[0]!;
+      const caller = await makeAppCaller({ asUser: admin });
+
+      await expect(
+        caller.org.removeMember({ orgId: org.id, userId: admin.id }),
+      ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+      await expect(
+        caller.org.setMemberRole({
+          orgId: org.id,
+          userId: admin.id,
+          role: "MEMBER",
+        }),
+      ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+      await expect(
+        caller.org.leaveOrg({ orgId: org.id }),
+      ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+      expect(await isMember(org.id, admin.id)).toBe(true);
+    });
+
+    it("with a second admin, an admin can step down or leave", async () => {
+      const { org, users } = await orgWith(["ADMIN", "ADMIN"]);
+      const caller = await makeAppCaller({ asUser: users[0]! });
+      await caller.org.setMemberRole({
+        orgId: org.id,
+        userId: users[0]!.id,
+        role: "MEMBER",
+      });
+      await caller.org.leaveOrg({ orgId: org.id });
+      expect(await isMember(org.id, users[0]!.id)).toBe(false);
+      expect(await isMember(org.id, users[1]!.id)).toBe(true);
+    });
+
+    it("a member can leave on their own", async () => {
+      const { org, users } = await orgWith(["ADMIN", "MEMBER"]);
+      const caller = await makeAppCaller({ asUser: users[1]! });
+      await caller.org.leaveOrg({ orgId: org.id });
+      expect(await isMember(org.id, users[1]!.id)).toBe(false);
+    });
+
+    it("leaving an org you are not in is NOT_FOUND", async () => {
+      const { org } = await orgWith(["ADMIN"]);
+      const stranger = await makeUser(testDb.client);
+      const caller = await makeAppCaller({ asUser: stranger });
+      await expect(
+        caller.org.leaveOrg({ orgId: org.id }),
+      ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    });
+
+    it("an admin promotes a member", async () => {
+      const { org, users } = await orgWith(["ADMIN", "MEMBER"]);
+      const caller = await makeAppCaller({ asUser: users[0]! });
+      await caller.org.setMemberRole({
+        orgId: org.id,
+        userId: users[1]!.id,
+        role: "ADMIN",
+      });
+      const row = await testDb.client.orgUser.findFirstOrThrow({
+        where: { orgId: org.id, userId: users[1]!.id },
+      });
+      expect(row.role).toBe("ADMIN");
+    });
+  });
+
+  describe("getOrg", () => {
+    it("never returns Stripe ids or members' account flags", async () => {
+      const admin = await makeUser(testDb.client);
+      const org = await makeOrg(testDb.client, {
+        ownerId: admin.id,
+        ownerRole: "ADMIN",
+      });
+      await testDb.client.org.update({
+        where: { id: org.id },
+        data: { stripeCustomerId: "cus_x", stripeSubscriptionId: "sub_x" },
+      });
+      await testDb.client.user.update({
+        where: { id: admin.id },
+        data: { checkpointAdmin: true },
+      });
+      const caller = await makeAppCaller({ asUser: admin });
+      const result = await caller.org.getOrg({
+        id: org.id,
+        includeUsers: true,
+      });
+      expect(result).not.toBeNull();
+      expect(result).not.toHaveProperty("stripeCustomerId");
+      expect(result).not.toHaveProperty("stripeSubscriptionId");
+      const user = result!.users[0]!.user as Record<string, unknown>;
+      expect(Object.keys(user).sort()).toEqual(
+        ["email", "id", "image", "name", "username"].sort(),
+      );
+    });
+
+    it("does not find a deleted org, or list deleted repos", async () => {
+      const admin = await makeUser(testDb.client);
+      const org = await makeOrg(testDb.client, {
+        ownerId: admin.id,
+        ownerRole: "ADMIN",
+      });
+      await testDb.client.repo.create({
+        data: { name: "gone", orgId: org.id, deletedAt: new Date() },
+      });
+      const caller = await makeAppCaller({ asUser: admin });
+      const live = await caller.org.getOrg({ id: org.id });
+      expect(live!.repos.map((r) => r.name)).not.toContain("gone");
+
+      await testDb.client.org.update({
+        where: { id: org.id },
+        data: { deletedAt: new Date() },
+      });
+      expect(await caller.org.getOrg({ id: org.id })).toBeNull();
+      expect(
+        await caller.org.getOrg({ id: org.name, idIsName: true }),
+      ).toBeNull();
     });
   });
 });

@@ -54,7 +54,11 @@ export interface StorageBackend {
   listKeys(prefix: string): Promise<string[]>;
   /** Create a prefix (a dir on local disk; a no-op for object stores). */
   ensurePrefix(prefix: string): Promise<void>;
-  /** Recursively remove everything under a prefix (repo deletion). */
+  /**
+   * Recursively remove everything under a prefix (repo deletion). Like
+   * sizeUnder and listKeys, the prefix matches whole path segments only, so
+   * "/o/r" never reaches a sibling "/o/rx".
+   */
   deletePrefix(prefix: string): Promise<void>;
 }
 
@@ -320,7 +324,7 @@ class S3Backend implements StorageBackend {
     const root = `${normalizeKey(prefix)}/`;
     const out: string[] = [];
     await this.forEachUnder(prefix, (obj) => {
-      if (obj.Key?.startsWith(root)) out.push(obj.Key.slice(root.length));
+      if (obj.Key) out.push(obj.Key.slice(root.length));
     });
     return out;
   }
@@ -343,20 +347,28 @@ class S3Backend implements StorageBackend {
     }
   }
 
+  // Visits every object under the prefix as a whole path segment: "/o/r"
+  // covers "o/r/x" but not a sibling "o/rx/...", matching the local backend,
+  // which walks the "o/r" directory. The trailing "/" goes in the listing
+  // prefix and is checked again on each key, so a store that interprets
+  // Prefix loosely still cannot hand back a sibling's objects.
   private async forEachUnder(
     prefix: string,
     fn: (obj: { Key?: string; Size?: number }) => void,
   ): Promise<void> {
+    const root = `${normalizeKey(prefix)}/`;
     let token: string | undefined;
     do {
       const out = await this.client.send(
         new ListObjectsV2Command({
           Bucket: this.bucket,
-          Prefix: normalizeKey(prefix),
+          Prefix: root,
           ContinuationToken: token,
         }),
       );
-      for (const obj of out.Contents ?? []) fn(obj);
+      for (const obj of out.Contents ?? []) {
+        if (obj.Key?.startsWith(root)) fn(obj);
+      }
       token = out.IsTruncated ? out.NextContinuationToken : undefined;
     } while (token);
   }

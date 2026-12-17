@@ -179,16 +179,24 @@ export const publicProcedure = t.procedure.use(timingMiddleware);
  */
 export const protectedProcedure = t.procedure
   .use(timingMiddleware)
-  .use(({ ctx, next }) => {
+  .use(async ({ ctx, next }) => {
     if (!ctx.session?.user) {
       throw new TRPCError({ code: "UNAUTHORIZED" });
     }
-    return next({
+    const redaction: Redaction = { hideEmails: false };
+    const result = await next({
       ctx: {
         // infers the `session` as non-nullable
         session: { ...ctx.session, user: ctx.session.user },
+        redaction,
       },
     });
+    // A public repo is open to read, but its members' email addresses are
+    // not: a caller who is not a member gets every `email` field blanked.
+    if (result.ok && redaction.hideEmails) {
+      return { ...result, data: redactEmails(result.data) };
+    }
+    return result;
   });
 
 /**
@@ -197,6 +205,38 @@ export const protectedProcedure = t.procedure
  * Extends protectedProcedure to also verify the user has checkpointAdmin === true
  * and that this instance is the license manager.
  */
+/**
+ * Set by the repo access gate when the caller reads a repo only because it
+ * is public; protectedProcedure then strips email addresses from the
+ * response.
+ */
+export interface Redaction {
+  hideEmails: boolean;
+}
+
+/**
+ * A copy of `value` with every `email` property set to null. Walks plain
+ * objects and arrays; Dates, BigInts, Buffers and other class instances are
+ * kept as they are.
+ */
+export function redactEmails<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item: unknown) => redactEmails(item)) as T;
+  }
+  if (
+    value !== null &&
+    typeof value === "object" &&
+    Object.getPrototypeOf(value) === Object.prototype
+  ) {
+    const out: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value)) {
+      out[key] = key === "email" ? null : redactEmails(item);
+    }
+    return out as T;
+  }
+  return value;
+}
+
 export const adminProcedure = protectedProcedure.use(async ({ ctx, next }) => {
   const user = await ctx.db.user.findUnique({
     where: { id: ctx.session.user.id },
@@ -224,4 +264,5 @@ export const licenseManagerAdminProcedure = adminProcedure.use(
 export type TRPCContextPublic = Awaited<ReturnType<typeof createTRPCContext>>;
 export type TRPCContextPrivate = TRPCContextPublic & {
   session: NonNullable<TRPCContextPublic["session"]>;
+  redaction?: Redaction;
 };

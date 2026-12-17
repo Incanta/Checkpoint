@@ -61,6 +61,22 @@ export async function register() {
       process.exit(1);
     }
 
+    // Refuse to run a production instance (live Stripe keys) with the dev
+    // tools on: devLogin would hand out a token for any account. The policy
+    // lives in server/dev-mode.ts.
+    const { checkDevModeAtStartup, getDevModeVerdict } =
+      await import("~/server/dev-mode");
+    const devModeError = await checkDevModeAtStartup();
+    if (devModeError) {
+      Logger.error(devModeError);
+      process.exit(1);
+    }
+    if ((await getDevModeVerdict()).allowed) {
+      Logger.warn(
+        "auth.dev.allow-dev-login is enabled: anyone who can reach this server can sign in as any user. Never enable it on a shared or production instance.",
+      );
+    }
+
     const { default: config } = await import("@incanta/config");
 
     const { SERVER_API, MIN_SERVER_API, SERVER_VERSION } =

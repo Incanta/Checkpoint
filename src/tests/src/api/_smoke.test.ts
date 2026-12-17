@@ -1,10 +1,10 @@
-// Smoke test — confirms the harness wires up correctly:
+// Smoke test: confirms the harness wires up correctly:
 //   - `@incanta/config` is mocked
 //   - `server-only` import doesn't throw
 //   - SQLite test DB spins up
 //   - `makeAppCaller` returns a working tRPC caller bound to the test ctx
 //
-// If this fails, every other router test will too — fix this first.
+// If this fails, every other router test will too, so fix this first.
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { createTestDb, type TestDb } from "../harness/db";
@@ -36,8 +36,8 @@ describe("harness smoke", () => {
 
   it("makeAppCaller returns a typed caller that calls public procedures", async () => {
     const caller = await makeAppCaller();
-    const res = await caller.auth.checkUsername({ username: "nobody" });
-    expect(res.available).toBe(true);
+    const res = await caller.version.current();
+    expect(typeof res.serverApi).toBe("number");
   });
 
   it("protected procedures throw UNAUTHORIZED without a session", async () => {

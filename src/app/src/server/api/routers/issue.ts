@@ -3,7 +3,11 @@ import { TRPCError } from "@trpc/server";
 
 import { createTRPCRouter, protectedProcedure } from "~/server/api/trpc";
 import { type Prisma, type PrismaClient, RepoAccess } from "@prisma/client";
-import { getUserAndRepoWithAccess, usersWithRepoRead } from "../auth-utils";
+import {
+  assertRepoMember,
+  getUserAndRepoWithAccess,
+  usersWithRepoRead,
+} from "../auth-utils";
 import { recordActivity } from "../activity";
 import {
   subscribeToIssue,
@@ -412,7 +416,9 @@ export const issueRouter = createTRPCRouter({
       });
       if (!issue)
         throw new TRPCError({ code: "NOT_FOUND", message: "Issue not found" });
-      await getUserAndRepoWithAccess(ctx, issue.repoId, RepoAccess.READ);
+      assertRepoMember(
+        await getUserAndRepoWithAccess(ctx, issue.repoId, RepoAccess.READ),
+      );
 
       const comment = await ctx.db.issueComment.create({
         data: {
@@ -455,6 +461,7 @@ export const issueRouter = createTRPCRouter({
     .mutation(async ({ ctx, input }) => {
       const comment = await ctx.db.issueComment.findUnique({
         where: { id: input.commentId },
+        include: { issue: { select: { repoId: true } } },
       });
       if (!comment)
         throw new TRPCError({
@@ -467,6 +474,15 @@ export const issueRouter = createTRPCRouter({
           message: "Only the author can edit this comment",
         });
       }
+      // The author may only change it while they can still reach the repo:
+      // not after leaving the org, losing their grant, or the repo going away.
+      assertRepoMember(
+        await getUserAndRepoWithAccess(
+          ctx,
+          comment.issue.repoId,
+          RepoAccess.READ,
+        ),
+      );
       return ctx.db.issueComment.update({
         where: { id: input.commentId },
         data: { body: input.body },
@@ -483,6 +499,7 @@ export const issueRouter = createTRPCRouter({
     .mutation(async ({ ctx, input }) => {
       const comment = await ctx.db.issueComment.findUnique({
         where: { id: input.commentId },
+        include: { issue: { select: { repoId: true } } },
       });
       if (!comment)
         throw new TRPCError({
@@ -495,6 +512,15 @@ export const issueRouter = createTRPCRouter({
           message: "Only the author can delete this comment",
         });
       }
+      // The author may only change it while they can still reach the repo:
+      // not after leaving the org, losing their grant, or the repo going away.
+      assertRepoMember(
+        await getUserAndRepoWithAccess(
+          ctx,
+          comment.issue.repoId,
+          RepoAccess.READ,
+        ),
+      );
       await ctx.db.issueComment.delete({ where: { id: input.commentId } });
       return { success: true };
     }),

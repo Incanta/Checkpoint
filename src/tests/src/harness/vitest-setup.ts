@@ -2,16 +2,16 @@
 // imports execute (vi.mock is hoisted by vitest).
 //
 // What we replace:
-//   1. `server-only` — would throw at module-eval time; swap for a no-op.
-//   2. `@incanta/config` — point at the in-memory test config.
-//   3. `~/server/logging` — silence pino + skip the YAML-driven config read.
-//   4. `~/server/db` — proxy to a per-file PrismaClient that the caller
+//   1. `server-only`: would throw at module-eval time; swap for a no-op.
+//   2. `@incanta/config`: point at the in-memory test config.
+//   3. `~/server/logging`: silence pino + skip the YAML-driven config read.
+//   4. `~/server/db`: proxy to a per-file PrismaClient that the caller
 //      helper assigns via `globalThis.__checkpointTestDb`.
-//   5. `~/server/storage-service` — no-op the HTTP calls to the SeaweedFS
+//   5. `~/server/storage-service`: no-op the HTTP calls to the SeaweedFS
 //      backend so router tests don't need the server running.
-//   6. `~/server/email/service` — capture-only, accessible via the
+//   6. `~/server/email/service`: capture-only, accessible via the
 //      `getSendEmailMock()` helper.
-//   7. `~/server/auth/config` — better-auth heavy init. Router tests bypass
+//   7. `~/server/auth/config`: better-auth heavy init. Router tests bypass
 //      `createTRPCContext` entirely (they pass session directly), so we
 //      stub `auth` and `Session` enough to keep imports alive.
 //
@@ -75,11 +75,14 @@ vi.mock("~/server/r2-service", () => ({
   deleteR2Bucket: vi.fn().mockResolvedValue(undefined),
 }));
 
-// Shared email mock — `vi.hoisted` runs before any `vi.mock` factory so we
+// Shared email mock: `vi.hoisted` runs before any `vi.mock` factory so we
 // can attach the mock to a stable holder accessible to both the route and
 // the asserting test.
 const emailMocks = vi.hoisted(() => ({
   sendEmail: vi.fn().mockResolvedValue(undefined),
+  // No SMTP in tests: invite links are returned rather than emailed.
+  isEmailEnabled: vi.fn().mockReturnValue(false),
+  resetTransporter: vi.fn(),
 }));
 
 vi.mock("~/server/email/service", () => emailMocks);
@@ -112,13 +115,13 @@ vi.mock("~/server/auth/config", () => ({
   enabledIdentityProviders: [],
 }));
 
-// Premium-only modules — virtual on main (vitest creates the mock even
+// Premium-only modules: virtual on main (vitest creates the mock even
 // when the source file doesn't exist).
 //
 // recordActivity: fire-and-forget billing seat-counter; no test cares about
 //   its DB side-effects, just that callers don't blow up.
 // notifications/subscribeTo*: notification fan-out, fire-and-forget.
-// license-client.assertFeature: gates feature access on tier — pass-through
+// license-client.assertFeature: gates feature access on tier, pass-through
 //   so tests don't need to seed a license. Override per-test if you want to
 //   exercise the rejection path.
 // @checkpointvcs/longtail-addon: native N-API binding for the storage

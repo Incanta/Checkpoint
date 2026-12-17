@@ -129,8 +129,8 @@ async function applyScheduledTierChange(
       const readKey = `${tierKey}-read` as keyof typeof cloudPrices;
 
       if (!cloudPrices[writeKey] && !cloudPrices[readKey]) {
-        Logger.warn(
-          `[Billing] No Stripe prices found for tier ${newTier}, cannot update subscription`,
+        throw new Error(
+          `No Stripe prices found for tier ${newTier}, cannot update subscription`,
         );
       }
 
@@ -150,9 +150,12 @@ async function applyScheduledTierChange(
         metadata: { tier: newTier },
       });
     } catch (err: any) {
-      Logger.warn(
-        `[Stripe Webhook] Failed to apply scheduled tier change to Stripe: ${JSON.stringify(err)}`,
+      // Leave the change scheduled: the org keeps the tier Stripe still
+      // bills for, and the next paid invoice tries again.
+      Logger.error(
+        `[Stripe Webhook] Failed to apply scheduled tier change to Stripe for org ${org.id}: ${JSON.stringify(err)}`,
       );
+      return;
     }
   }
 

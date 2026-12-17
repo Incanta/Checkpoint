@@ -51,6 +51,12 @@ export default function OrgPage() {
     { enabled: !!org?.id },
   );
   const { data: session } = useSession();
+  const leaveOrg = api.org.leaveOrg.useMutation({
+    onSuccess: () => {
+      window.location.href = "/";
+    },
+    onError: (err) => window.alert(err.message),
+  });
 
   if (isLoading) {
     return (
@@ -122,6 +128,24 @@ export default function OrgPage() {
                   Settings
                 </Button>
               </Link>
+            )}
+            {isMember && (
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={leaveOrg.isPending}
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      `Leave ${org.name}? You lose access to its repositories until an admin invites you again.`,
+                    )
+                  ) {
+                    leaveOrg.mutate({ orgId: org.id });
+                  }
+                }}
+              >
+                Leave organization
+              </Button>
             )}
             {canCreateRepos && (
               <Link href={`/new/repo?org=${orgName}`}>

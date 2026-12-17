@@ -3,7 +3,7 @@ import { TRPCError } from "@trpc/server";
 import { IssuesPlatform, RepoAccess, type PrismaClient } from "@prisma/client";
 
 import { createTRPCRouter, protectedProcedure } from "~/server/api/trpc";
-import { getUserAndRepoWithAccess } from "../auth-utils";
+import { assertRepoMember, getUserAndRepoWithAccess } from "../auth-utils";
 import { decryptSecret, encryptSecret } from "~/server/secret-encryption";
 import {
   TrackerError,
@@ -272,11 +272,15 @@ export const issueTrackerRouter = createTRPCRouter({
   listExternal: protectedProcedure
     .input(z.object({ repoId: z.string() }))
     .query(async ({ ctx, input }) => {
-      const { repo } = await getUserAndRepoWithAccess(
+      // The list comes from the org's own tracker credentials, and that
+      // tracker is usually private even when the repo is public.
+      const access = await getUserAndRepoWithAccess(
         ctx,
         input.repoId,
         RepoAccess.READ,
       );
+      assertRepoMember(access);
+      const { repo } = access;
 
       if (!isExternalPlatform(repo.issuesPlatform)) {
         throw new TRPCError({

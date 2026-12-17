@@ -13,7 +13,10 @@ jwt:
   # environment variable, which wins. `yarn dev` generates one for local use.
   signing-key: ""
 
-token-expiration-seconds: 3600
+# Lifetime of storage tokens and R2 credentials, which is also how long a
+# user removed from an org keeps storage access. Clients refresh them during
+# long pulls and submits.
+token-expiration-seconds: 1800
 
 # Deleting a repo keeps its stored content. An instance admin can restore the
 # repo until the content is purged, and can purge it from Admin > Deleted repos

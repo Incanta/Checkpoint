@@ -31,6 +31,23 @@ function assertBillingEnabled() {
   }
 }
 
+/**
+ * With Stripe on, an org's tier and status are only changed alongside its
+ * Stripe subscription, so an org that has none cannot change them here
+ * (that would be a paid tier nobody is billed for).
+ */
+function assertStripeSubscription(org: {
+  stripeSubscriptionId: string | null;
+}): void {
+  if (isStripeEnabled() && !org.stripeSubscriptionId) {
+    throw new TRPCError({
+      code: "PRECONDITION_FAILED",
+      message:
+        "This organization has no Stripe subscription. Subscribe through checkout before changing its plan.",
+    });
+  }
+}
+
 function assertBillingRole(role: string) {
   if (role !== "ADMIN" && role !== "BILLING") {
     throw new TRPCError({
@@ -269,7 +286,7 @@ export const billingRouter = createTRPCRouter({
             ).toISOString();
           }
         } catch {
-          // Non-critical — continue without period end
+          // Non-critical: continue without period end
         }
       }
 
@@ -293,7 +310,7 @@ export const billingRouter = createTRPCRouter({
             }
           }
         } catch {
-          // Non-critical — use cached value
+          // Non-critical: use cached value
         }
       }
 
@@ -404,6 +421,15 @@ export const billingRouter = createTRPCRouter({
       await assertOrgMfa(ctx.db, input.orgId, ctx.session.user.id);
       assertBillingRole(orgUser.role);
 
+      // Resuming reactivates the Stripe subscription; an org without one
+      // would go back to ACTIVE with nothing billing it.
+      assertStripeSubscription(
+        await ctx.db.org.findUniqueOrThrow({
+          where: { id: input.orgId },
+          select: { stripeSubscriptionId: true },
+        }),
+      );
+
       return await resumeSubscription(input.orgId, ctx.db);
     }),
 
@@ -436,6 +462,9 @@ export const billingRouter = createTRPCRouter({
           subscriptionStatus: true,
         },
       });
+
+      // Covers scheduled changes too: the webhook applies them to the org.
+      assertStripeSubscription(org);
 
       const tierOrder = { BASIC: 0, PRO: 1, STUDIO: 2, INCANTA: 3 };
       const currentRank = tierOrder[org.subscriptionTier] ?? 0;
@@ -478,22 +507,35 @@ export const billingRouter = createTRPCRouter({
         return { success: true, tier: input.tier, scheduled: true };
       }
 
-      // Upgrade or trial downgrade → apply immediately
+      // Upgrade or trial downgrade → apply immediately. With Stripe on, the
+      // subscription is updated first and any failure aborts the change, so
+      // the org and its license never hold a tier Stripe is not billing.
       if (isStripeEnabled() && org.stripeSubscriptionId) {
+        const prices = getStripePriceConfig();
+        const tierKey = input.tier.toLowerCase() as "basic" | "pro" | "studio";
+        const priorTierKey = org.subscriptionTier.toLowerCase() as
+          | "basic"
+          | "pro"
+          | "studio";
+        const cloudPrices = prices.cloud;
+        const writeKey = `${tierKey}-write` as keyof typeof cloudPrices;
+        const readKey = `${tierKey}-read` as keyof typeof cloudPrices;
+
+        if (!cloudPrices[writeKey] && !cloudPrices[readKey]) {
+          Logger.warn(
+            `[Billing] No Stripe prices found for tier ${input.tier}, cannot update subscription`,
+          );
+          throw new TRPCError({
+            code: "INTERNAL_SERVER_ERROR",
+            message: "Pricing configuration error",
+          });
+        }
+
         try {
           const stripe = await getStripeClient();
           const sub = await stripe.subscriptions.retrieve(
             org.stripeSubscriptionId,
           );
-          const prices = getStripePriceConfig();
-          const tierKey = input.tier.toLowerCase() as
-            | "basic"
-            | "pro"
-            | "studio";
-          const priorTierKey = org.subscriptionTier.toLowerCase() as
-            | "basic"
-            | "pro"
-            | "studio";
 
           // Replace subscription items with new tier's prices
           const items: Array<{
@@ -501,20 +543,6 @@ export const billingRouter = createTRPCRouter({
             price?: string;
             deleted?: boolean;
           }> = [];
-
-          const cloudPrices = prices.cloud;
-          const writeKey = `${tierKey}-write` as keyof typeof cloudPrices;
-          const readKey = `${tierKey}-read` as keyof typeof cloudPrices;
-
-          if (!cloudPrices[writeKey] && !cloudPrices[readKey]) {
-            Logger.warn(
-              `[Billing] No Stripe prices found for tier ${input.tier}, cannot update subscription`,
-            );
-            throw new TRPCError({
-              code: "INTERNAL_SERVER_ERROR",
-              message: "Pricing configuration error",
-            });
-          }
 
           for (const item of sub.items.data) {
             if (item.price.id === cloudPrices[`${priorTierKey}-write`]) {
@@ -533,25 +561,31 @@ export const billingRouter = createTRPCRouter({
             metadata: { tier: input.tier },
           });
         } catch (err: any) {
-          Logger.warn(
-            `[Billing] Failed to update Stripe subscription tier: ${JSON.stringify(err)}`,
+          Logger.error(
+            `[Billing] Failed to update Stripe subscription tier for org ${input.orgId}: ${JSON.stringify(err)}`,
           );
+          throw new TRPCError({
+            code: "INTERNAL_SERVER_ERROR",
+            message:
+              "Could not update the Stripe subscription, so the plan was not changed. Please try again.",
+          });
         }
       }
 
-      await ctx.db.org.update({
-        where: { id: input.orgId },
-        data: {
-          subscriptionTier: input.tier,
-          scheduledTier: null,
-          scheduledTierAt: null,
-        },
-      });
-
-      await ctx.db.license.updateMany({
-        where: { orgId: input.orgId },
-        data: { tier: input.tier },
-      });
+      await ctx.db.$transaction([
+        ctx.db.org.update({
+          where: { id: input.orgId },
+          data: {
+            subscriptionTier: input.tier,
+            scheduledTier: null,
+            scheduledTierAt: null,
+          },
+        }),
+        ctx.db.license.updateMany({
+          where: { orgId: input.orgId },
+          data: { tier: input.tier },
+        }),
+      ]);
 
       Logger.info(
         `[Billing] Tier changed to ${input.tier} for org ${input.orgId}`,
@@ -604,6 +638,23 @@ export const billingRouter = createTRPCRouter({
       if (!orgUser) throw new TRPCError({ code: "FORBIDDEN" });
       await assertOrgMfa(ctx.db, input.orgId, ctx.session.user.id);
       assertBillingRole(orgUser.role);
+
+      // startTrial writes the tier to the org without touching Stripe. The
+      // billed tier lives on the Stripe subscription, so the trial must keep
+      // the org's current tier (tier changes go through changeTier) and the
+      // org must have a subscription.
+      const org = await ctx.db.org.findUniqueOrThrow({
+        where: { id: input.orgId },
+        select: { stripeSubscriptionId: true, subscriptionTier: true },
+      });
+      assertStripeSubscription(org);
+      if (isStripeEnabled() && input.tier !== org.subscriptionTier) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message:
+            "A trial keeps the organization's current plan. Use changeTier to change plans.",
+        });
+      }
 
       const result = await startTrial(
         input.orgId,

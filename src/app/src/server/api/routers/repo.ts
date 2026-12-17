@@ -140,7 +140,15 @@ export const repoRouter = createTRPCRouter({
         RepoAccess.READ,
       );
 
-      return repo;
+      // The gate loads the whole org row (billing state, Stripe ids) and the
+      // caller's own grants; readers get the repo and the org's name only.
+      const {
+        org,
+        additionalRoles: _roles,
+        r2BucketName: _bucket,
+        ...fields
+      } = repo;
+      return { ...fields, org: { id: org.id, name: org.name } };
     }),
 
   getMyRepoAccess: protectedProcedure
@@ -156,7 +164,7 @@ export const repoRouter = createTRPCRouter({
         },
       });
 
-      if (!repo) {
+      if (!repo || repo.deletedAt || repo.org.deletedAt) {
         throw new TRPCError({
           code: "NOT_FOUND",
           message: "Repository not found",
@@ -439,16 +447,21 @@ export const repoRouter = createTRPCRouter({
         },
       });
 
-      // Non-MEMBER org users (ADMIN/BILLING) see every repo in the org.
-      if (orgUser.role !== "MEMBER") {
+      // Org admins see every repo in the org.
+      if (orgUser.role === "ADMIN") {
         return repos;
       }
 
-      // MEMBERs see public repos plus any non-NONE per-repo role they hold.
-      // One query for all of this org's repos avoids the N+1 that the
-      // previous `Array.filter(async predicate)` not only had but also
-      // silently leaked through, as Promise return values were treated as
-      // truthy by the synchronous filter.
+      // Everyone else (members, billing) sees what the access gate lets them
+      // read: public repos, all repos when the org grants default access, and
+      // repos they hold a non-NONE role on.
+      const org = await ctx.db.org.findUniqueOrThrow({
+        where: { id: input.orgId },
+        select: { defaultRepoAccess: true },
+      });
+      if (org.defaultRepoAccess !== "NONE") {
+        return repos;
+      }
       const grantedRoles = await ctx.db.repoRole.findMany({
         where: {
           repoId: { in: repos.map((r) => r.id) },
@@ -484,13 +497,31 @@ export const repoRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      await getUserAndRepoWithAccess(ctx, input.repoId, RepoAccess.ADMIN);
+      const { repo } = await getUserAndRepoWithAccess(
+        ctx,
+        input.repoId,
+        RepoAccess.ADMIN,
+      );
 
-      // Resolve emails to user IDs
-      const users = await ctx.db.user.findMany({
-        where: { email: { in: input.userEmails } },
-        select: { id: true, email: true },
+      // Only the org's members can merge (merging needs WRITE, which needs
+      // membership), so emails resolve among them and nowhere else on the
+      // instance.
+      const emails = [
+        ...new Set(input.userEmails.map((e) => e.trim().toLowerCase())),
+      ];
+      const members = await ctx.db.orgUser.findMany({
+        where: { orgId: repo.orgId, user: { email: { in: emails } } },
+        select: { user: { select: { id: true, email: true } } },
       });
+      const users = members.map((m) => m.user);
+      const found = new Set(users.map((u) => u.email.toLowerCase()));
+      const unknown = emails.filter((e) => !found.has(e));
+      if (unknown.length > 0) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: `Not a member of this organization: ${unknown.join(", ")}`,
+        });
+      }
 
       // Delete existing permissions for this type
       await ctx.db.mergePermission.deleteMany({

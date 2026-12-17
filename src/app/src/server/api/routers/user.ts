@@ -21,7 +21,8 @@ export const userRouter = createTRPCRouter({
         id: z.string(),
         name: z.string().optional(),
         username: z.string().optional(),
-        email: z.string().email().optional(),
+        // No email: an address must stay one its owner has proven, since
+        // invites and identity providers match on it.
         image: z.string().nullable().optional(),
       }),
     )

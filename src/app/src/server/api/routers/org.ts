@@ -20,6 +20,9 @@ import {
 } from "~/server/binary-extensions";
 import { Logger } from "~/server/logging";
 import { getBillingPeriod } from "~/server/billing/billing-period";
+import { isStripeEnabled } from "~/server/stripe/client";
+import { createOrgInvite } from "~/server/invites";
+import { isLicenseManager } from "~/server/license-utils";
 
 async function assertOrgAdmin(
   db: PrismaClient,
@@ -33,6 +36,49 @@ async function assertOrgAdmin(
       message: "You do not have permission to manage this organization",
     });
   }
+}
+
+/** Throws unless the org has an admin other than `userId`. */
+async function assertAnotherAdmin(
+  db: PrismaClient,
+  orgId: string,
+  userId: string,
+): Promise<void> {
+  const others = await db.orgUser.count({
+    where: { orgId, role: "ADMIN", userId: { not: userId } },
+  });
+  if (others === 0) {
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message:
+        "An organization needs at least one admin. Make someone else an admin first.",
+    });
+  }
+}
+
+/**
+ * Take a user out of an org: their membership, their roles on its repos, and
+ * their place on its repos' merge allowlists. Refuses to remove the last
+ * admin.
+ */
+async function removeFromOrg(
+  db: PrismaClient,
+  orgId: string,
+  userId: string,
+): Promise<void> {
+  const member = await db.orgUser.findFirst({ where: { orgId, userId } });
+  if (!member) {
+    throw new TRPCError({ code: "NOT_FOUND", message: "Member not found" });
+  }
+  if (member.role === "ADMIN") {
+    await assertAnotherAdmin(db, orgId, userId);
+  }
+
+  await db.$transaction([
+    db.repoRole.deleteMany({ where: { userId, repo: { orgId } } }),
+    db.mergePermission.deleteMany({ where: { userId, repo: { orgId } } }),
+    db.orgUser.delete({ where: { id: member.id } }),
+  ]);
 }
 
 export interface MfaReportEntry {
@@ -165,15 +211,28 @@ export const orgRouter = createTRPCRouter({
       }),
     )
     .query(async ({ ctx, input }) => {
-      const org = await ctx.db.org.findFirst({
-        where: input.idIsName ? { name: input.id } : { id: input.id },
+      const found = await ctx.db.org.findFirst({
+        where: {
+          ...(input.idIsName ? { name: input.id } : { id: input.id }),
+          deletedAt: null,
+        },
         include: {
           users: {
             include: {
-              user: input.includeUsers,
+              // Display fields only: never a member's account flags.
+              user: {
+                select: {
+                  id: true,
+                  name: true,
+                  username: true,
+                  email: true,
+                  image: true,
+                },
+              },
             },
           },
           repos: {
+            where: { deletedAt: null },
             include: {
               additionalRoles: true,
             },
@@ -181,9 +240,16 @@ export const orgRouter = createTRPCRouter({
         },
       });
 
-      if (!org) {
+      if (!found) {
         return null;
       }
+      // Stripe identifiers stay server-side; the billing router reports
+      // billing state to those allowed to see it.
+      const {
+        stripeCustomerId: _customer,
+        stripeSubscriptionId: _subscription,
+        ...org
+      } = found;
 
       const orgUser = await ctx.db.orgUser.findFirst({
         where: {
@@ -208,7 +274,7 @@ export const orgRouter = createTRPCRouter({
           defaultCanCreateRepos: false,
           requireMfa: org.requireMfa,
           repos: (org.repos ?? [])
-            .filter((repo) => repo.public && !repo.deletedAt)
+            .filter((repo) => repo.public)
             .map((repo) => ({ ...repo, additionalRoles: [] })),
           users: [],
           mfaBlocked,
@@ -317,6 +383,16 @@ export const orgRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ ctx, input }) => {
+      // With billing on, an org comes into being through Stripe checkout
+      // (the webhook creates it with its subscription); one created here
+      // would have no subscription behind it.
+      if (isStripeEnabled()) {
+        throw new TRPCError({
+          code: "FORBIDDEN",
+          message: "Create organizations through checkout on this instance",
+        });
+      }
+
       const org = await ctx.db.org.create({
         data: {
           name: input.name,
@@ -411,6 +487,12 @@ export const orgRouter = createTRPCRouter({
       });
     }),
 
+  /**
+   * Invite someone into the org by email. Nobody joins an org without their
+   * consent: this creates an invite they accept through its link (signing up
+   * first if they have no account). The response is the same whether or not
+   * the email is registered.
+   */
   addUserToOrg: protectedProcedure
     .input(
       z.object({
@@ -420,60 +502,98 @@ export const orgRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      // Check if the current user is an admin of the org
-      const orgUser = await ctx.db.orgUser.findFirst({
-        where: {
-          orgId: input.orgId,
-          userId: ctx.session.user.id,
-        },
-      });
-
-      if (orgUser?.role !== "ADMIN") {
-        throw new TRPCError({
-          code: "FORBIDDEN",
-          message:
-            "You do not have permission to add users to this organization",
-        });
-      }
+      await assertOrgAdmin(ctx.db, input.orgId, ctx.session.user.id);
       await assertOrgMfa(ctx.db, input.orgId, ctx.session.user.id);
 
-      // Find the user to add by email
-      const userToAdd = await ctx.db.user.findUnique({
-        where: { email: input.userEmail },
+      const org = await ctx.db.org.findFirst({
+        where: { id: input.orgId, deletedAt: null },
+        select: { id: true },
       });
-
-      if (!userToAdd) {
-        throw new TRPCError({
-          code: "NOT_FOUND",
-          message: "User with the specified email not found",
-        });
+      if (!org) {
+        throw new TRPCError({ code: "NOT_FOUND", message: "Org not found" });
       }
 
-      // Check if user is already in the org
-      const existingOrgUser = await ctx.db.orgUser.findFirst({
+      // Saying so tells an admin only about their own org's members.
+      const existingMember = await ctx.db.orgUser.findFirst({
         where: {
           orgId: input.orgId,
-          userId: userToAdd.id,
+          user: { email: input.userEmail.trim().toLowerCase() },
         },
+        select: { id: true },
       });
-
-      if (existingOrgUser) {
+      if (existingMember) {
         throw new TRPCError({
           code: "CONFLICT",
-          message: "User is already a member of this organization",
+          message: "That person is already a member of this organization",
         });
       }
 
-      // Add the user to the org
-      const newOrgUser = await ctx.db.orgUser.create({
-        data: {
-          orgId: input.orgId,
-          userId: userToAdd.id,
-          role: input.role,
-        },
+      const inviter = await ctx.db.user.findUniqueOrThrow({
+        where: { id: ctx.session.user.id },
+        select: { id: true, name: true, email: true },
       });
+      return createOrgInvite(ctx.db, {
+        orgId: input.orgId,
+        email: input.userEmail,
+        role: input.role,
+        inviter,
+      });
+    }),
 
-      return newOrgUser;
+  /** Change a member's org role. The org must keep at least one admin. */
+  setMemberRole: protectedProcedure
+    .input(
+      z.object({
+        orgId: z.string(),
+        userId: z.string(),
+        role: z.enum(["ADMIN", "MEMBER", "BILLING"]),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      await assertOrgAdmin(ctx.db, input.orgId, ctx.session.user.id);
+      await assertOrgMfa(ctx.db, input.orgId, ctx.session.user.id);
+
+      const member = await ctx.db.orgUser.findFirst({
+        where: { orgId: input.orgId, userId: input.userId },
+      });
+      if (!member) {
+        throw new TRPCError({ code: "NOT_FOUND", message: "Member not found" });
+      }
+      if (input.role === "BILLING" && !isLicenseManager()) {
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: "The Billing role is not available on this instance",
+        });
+      }
+      if (member.role === "ADMIN" && input.role !== "ADMIN") {
+        await assertAnotherAdmin(ctx.db, input.orgId, input.userId);
+      }
+
+      return ctx.db.orgUser.update({
+        where: { id: member.id },
+        data: { role: input.role },
+      });
+    }),
+
+  /**
+   * Remove a member from the org, with every grant they hold on its repos.
+   * The org must keep at least one admin.
+   */
+  removeMember: protectedProcedure
+    .input(z.object({ orgId: z.string(), userId: z.string() }))
+    .mutation(async ({ ctx, input }) => {
+      await assertOrgAdmin(ctx.db, input.orgId, ctx.session.user.id);
+      await assertOrgMfa(ctx.db, input.orgId, ctx.session.user.id);
+      await removeFromOrg(ctx.db, input.orgId, input.userId);
+      return { success: true };
+    }),
+
+  /** Leave an org. Its last admin cannot leave; they can delete it instead. */
+  leaveOrg: protectedProcedure
+    .input(z.object({ orgId: z.string() }))
+    .mutation(async ({ ctx, input }) => {
+      await removeFromOrg(ctx.db, input.orgId, ctx.session.user.id);
+      return { success: true };
     }),
 
   getOrgActivity: protectedProcedure

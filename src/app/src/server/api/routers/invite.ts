@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
-import config from "@incanta/config";
 
 import {
   createTRPCRouter,
@@ -8,12 +7,17 @@ import {
   publicProcedure,
 } from "~/server/api/trpc";
 import { getCheckpointUser } from "~/server/api/auth-utils";
-import { isMfaCompliant } from "~/server/auth/mfa";
-import { getInviteMode, normalizeEmail } from "~/server/invites";
+import {
+  consumeInvite,
+  findValidInviteByToken,
+  getGrantableScope,
+  getInviteMode,
+  normalizeEmail,
+  buildSignupUrl,
+  maybeSendInviteEmail,
+} from "~/server/invites";
 import { isLicenseManager } from "~/server/license-utils";
-import { sendEmail, isEmailEnabled, inviteToSignupEmail } from "~/server/email";
-import { Logger } from "~/server/logging";
-import type { PrismaClient } from "@prisma/client";
+import type { Prisma, PrismaClient } from "@prisma/client";
 
 const orgRoleInput = z.object({
   orgId: z.string(),
@@ -24,85 +28,6 @@ const repoRoleInput = z.object({
   repoId: z.string(),
   access: z.enum(["READ", "WRITE", "ADMIN"]).default("WRITE"),
 });
-
-/** Build the signup URL an invitee follows to register. */
-function buildSignupUrl(token: string): string {
-  const base = config.get<string>("server.external-url").replace(/\/$/, "");
-  return `${base}/signin?invite=${encodeURIComponent(token)}`;
-}
-
-/**
- * Set of org ids the user may grant membership in, and repo ids the user may
- * grant access to. checkpointAdmins may grant anything.
- */
-async function getGrantableScope(
-  db: PrismaClient,
-  userId: string,
-  isCheckpointAdmin: boolean,
-): Promise<{ orgIds: Set<string>; repoIds: Set<string> }> {
-  if (isCheckpointAdmin) {
-    const [orgs, repos] = await Promise.all([
-      db.org.findMany({ where: { deletedAt: null }, select: { id: true } }),
-      db.repo.findMany({ where: { deletedAt: null }, select: { id: true } }),
-    ]);
-    return {
-      orgIds: new Set(orgs.map((o) => o.id)),
-      repoIds: new Set(repos.map((r) => r.id)),
-    };
-  }
-
-  const orgIds = new Set<string>();
-  const repoIds = new Set<string>();
-
-  // Orgs the user administers: they can grant membership and full repo access.
-  const adminMemberships = await db.orgUser.findMany({
-    where: { userId, role: "ADMIN" },
-    include: {
-      org: {
-        include: {
-          repos: { where: { deletedAt: null }, select: { id: true } },
-        },
-      },
-    },
-  });
-  // An org's MFA requirement takes away the admin rights of anyone who does
-  // not meet it, including the right to invite.
-  const adminRepoRoles = await db.repoRole.findMany({
-    where: { userId, access: "ADMIN" },
-    include: {
-      repo: {
-        select: {
-          id: true,
-          deletedAt: true,
-          org: { select: { requireMfa: true } },
-        },
-      },
-    },
-  });
-  const compliant =
-    adminMemberships.some((m) => m.org.requireMfa) ||
-    adminRepoRoles.some((rr) => rr.repo.org.requireMfa)
-      ? await isMfaCompliant(db, userId)
-      : true;
-
-  for (const m of adminMemberships) {
-    if (m.org.deletedAt) continue;
-    if (m.org.requireMfa && !compliant) continue;
-    orgIds.add(m.orgId);
-    for (const repo of m.org.repos) {
-      repoIds.add(repo.id);
-    }
-  }
-
-  // Repos the user has explicit ADMIN access to.
-  for (const rr of adminRepoRoles) {
-    if (rr.repo.deletedAt) continue;
-    if (rr.repo.org.requireMfa && !compliant) continue;
-    repoIds.add(rr.repoId);
-  }
-
-  return { orgIds, repoIds };
-}
 
 export const inviteRouter = createTRPCRouter({
   /** Whether the current user may create invitations. */
@@ -133,18 +58,68 @@ export const inviteRouter = createTRPCRouter({
         return { valid: false as const };
       }
 
+      const grants = await ctx.db.invite.findUnique({
+        where: { id: invite.id },
+        select: {
+          orgRoles: { select: { org: { select: { name: true } } } },
+          repoRoles: {
+            select: {
+              repo: {
+                select: { name: true, org: { select: { name: true } } },
+              },
+            },
+          },
+        },
+      });
+
       return {
         valid: true as const,
         email: invite.email,
         displayName: invite.displayName,
+        orgNames: grants?.orgRoles.map((r) => r.org.name) ?? [],
+        repoNames:
+          grants?.repoRoles.map((r) => `${r.repo.org.name}/${r.repo.name}`) ??
+          [],
       };
     }),
 
-  /** Invitations visible to the current user (own, or all for admins). */
+  /**
+   * Accept an invite into the signed-in account. The token comes from the
+   * invite link and must belong to an invite issued to this account's email;
+   * accepting is how an existing user agrees to join.
+   */
+  accept: protectedProcedure
+    .input(z.object({ token: z.string().min(1) }))
+    .mutation(async ({ ctx, input }) => {
+      const user = await getCheckpointUser(ctx);
+      const invite = await findValidInviteByToken(
+        ctx.db,
+        input.token,
+        user.email,
+      );
+      if (!invite) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message:
+            "This invitation is not valid for your account. It may have expired, been revoked, or been sent to a different email address.",
+        });
+      }
+
+      await consumeInvite(ctx.db, invite.id, user.id);
+      return { success: true };
+    }),
+
+  /**
+   * Invitations visible to the current user: their own, and any that grant
+   * access to an org they administer or a repo they hold ADMIN on. A
+   * checkpointAdmin sees all of them.
+   */
   list: protectedProcedure.query(async ({ ctx }) => {
     const user = await getCheckpointUser(ctx);
     const invites = await ctx.db.invite.findMany({
-      where: user.checkpointAdmin ? {} : { invitedById: user.id },
+      where: user.checkpointAdmin
+        ? {}
+        : await manageableInvitesWhere(ctx.db, user.id),
       orderBy: { createdAt: "desc" },
       include: {
         invitedBy: { select: { id: true, name: true, email: true } },
@@ -239,27 +214,10 @@ export const inviteRouter = createTRPCRouter({
         });
       }
 
+      // An invite works for both new and existing accounts, and several
+      // inviters may each have one outstanding for the same address, so the
+      // response never says whether the email is registered or invited.
       const email = normalizeEmail(input.email);
-
-      // Refuse if that email already has an account.
-      const existingUser = await ctx.db.user.findUnique({ where: { email } });
-      if (existingUser) {
-        throw new TRPCError({
-          code: "CONFLICT",
-          message: "A user with that email already exists",
-        });
-      }
-
-      // Refuse a duplicate outstanding invite.
-      const existingInvite = await ctx.db.invite.findFirst({
-        where: { email, status: "PENDING" },
-      });
-      if (existingInvite) {
-        throw new TRPCError({
-          code: "CONFLICT",
-          message: "There is already a pending invite for that email",
-        });
-      }
 
       // The BILLING org role is only meaningful on license-manager instances.
       if (!isLicenseManager()) {
@@ -350,7 +308,7 @@ export const inviteRouter = createTRPCRouter({
       if (!invite) {
         throw new TRPCError({ code: "NOT_FOUND", message: "Invite not found" });
       }
-      if (!user.checkpointAdmin && invite.invitedById !== user.id) {
+      if (!(await canManageInvite(ctx.db, user, invite.id))) {
         throw new TRPCError({
           code: "FORBIDDEN",
           message: "You cannot revoke this invite",
@@ -384,7 +342,7 @@ export const inviteRouter = createTRPCRouter({
       if (!invite) {
         throw new TRPCError({ code: "NOT_FOUND", message: "Invite not found" });
       }
-      if (!user.checkpointAdmin && invite.invitedById !== user.id) {
+      if (!(await canManageInvite(ctx.db, user, invite.id))) {
         throw new TRPCError({
           code: "FORBIDDEN",
           message: "You cannot resend this invite",
@@ -409,28 +367,37 @@ export const inviteRouter = createTRPCRouter({
     }),
 });
 
-/** Send the invite email when email is configured; never throws. */
-async function maybeSendInviteEmail(
-  to: string,
-  inviterName: string,
-  signupUrl: string,
-  orgNames: string[],
-  repoNames: string[],
+/**
+ * Invites a user may see and manage: their own, plus any that grant access
+ * to an org they administer or a repo they hold ADMIN on, so an org's admins
+ * can find and revoke every invite into it.
+ */
+async function manageableInvitesWhere(
+  db: PrismaClient,
+  userId: string,
+): Promise<Prisma.InviteWhereInput> {
+  const { orgIds, repoIds } = await getGrantableScope(db, userId, false);
+  return {
+    OR: [
+      { invitedById: userId },
+      { orgRoles: { some: { orgId: { in: [...orgIds] } } } },
+      { repoRoles: { some: { repoId: { in: [...repoIds] } } } },
+    ],
+  };
+}
+
+async function canManageInvite(
+  db: PrismaClient,
+  user: { id: string; checkpointAdmin: boolean },
+  inviteId: string,
 ): Promise<boolean> {
-  if (!isEmailEnabled()) {
-    return false;
-  }
-  const summaryParts = [...orgNames, ...repoNames];
-  const summary = summaryParts.length > 0 ? summaryParts.join(", ") : undefined;
-  try {
-    return await sendEmail({
-      to,
-      ...inviteToSignupEmail(inviterName, signupUrl, summary),
-    });
-  } catch (err: any) {
-    Logger.warn(
-      `[invites] Failed to send invite email to ${to}: ${JSON.stringify(err)}`,
-    );
-    return false;
-  }
+  if (user.checkpointAdmin) return true;
+  const match = await db.invite.findFirst({
+    where: {
+      id: inviteId,
+      ...(await manageableInvitesWhere(db, user.id)),
+    },
+    select: { id: true },
+  });
+  return match !== null;
 }

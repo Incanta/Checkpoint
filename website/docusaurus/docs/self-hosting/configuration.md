@@ -100,7 +100,7 @@ Sign-in methods, two-factor, passkeys, and identity providers (`email-password`,
 | -------------------------- | ----------------------- | ---------------------------------------------------------------------------------------------------- |
 | `mode`                     | `local`                 | `local`, `s3`, or `r2`. Must match the server's.                                                      |
 | `jwt.signing-key`          | (none)                  | Signs storage tokens. Required, the same as the server's. Secret reference OK.                        |
-| `token-expiration-seconds` | `3600`                  | Lifetime of a storage token.                                                                         |
+| `token-expiration-seconds` | `1800`                  | Lifetime of a storage token, and how long a removed member keeps storage access.                    |
 | `verify-version-index`     | `true`                  | Before recording a changelist, confirm with the storage server that its content is stored. Leave on. |
 | `backend-url.internal`     | `http://localhost:13001` (Compose: `http://checkpoint-server:13001`) | How the app reaches the storage server.                       |
 | `backend-url.external`     | `http://localhost:13001` | The storage server address clients use.                                                             |

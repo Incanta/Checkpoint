@@ -41,6 +41,7 @@ function applyDefaults(): void {
 
   // Auth: enable dev login by default so router tests can mint tokens.
   setConfig("auth.dev.allow-dev-login", true);
+  setConfig("auth.invite-only", "admin");
   setConfig("auth.secret", "test-better-auth-secret-min-32-chars-long");
   setConfig("auth.email-password.enabled", true);
   setConfig("auth.email-password.passkeys", true);

@@ -1,6 +1,7 @@
 import type { PrismaClient } from "@prisma/client";
 
 import { walkChangelistAncestry } from "~/server/changelist-walk";
+import { usersWithRepoRead } from "~/server/api/auth-utils";
 
 const BLAME_SCAN_LIMIT = 50;
 
@@ -94,7 +95,11 @@ export async function notifyBadgeTransition(
       : `${badgeName} fixed at CL ${changelistNumber}`;
   const link = changelistLink(orgName, repoName, changelistNumber);
 
-  const recipientIds = [...recipients];
+  // Only people who can still read the repo: a past author or investigator
+  // may since have left the org.
+  const readers = await usersWithRepoRead(db, repoId, [...recipients]);
+  const recipientIds = [...recipients].filter((id) => readers.has(id));
+  if (recipientIds.length === 0) return;
 
   // Dedup: skip a recipient who already has an unread notification with the
   // same type + link (prevents CI-retry spam).
@@ -148,10 +153,12 @@ export async function notifyChangelistComment(
   for (const commenter of commenters) recipients.add(commenter.authorId);
 
   recipients.delete(actorId);
-  if (recipients.size === 0) return;
+  const readers = await usersWithRepoRead(db, repoId, [...recipients]);
+  const recipientIds = [...recipients].filter((id) => readers.has(id));
+  if (recipientIds.length === 0) return;
 
   await db.notification.createMany({
-    data: [...recipients].map((userId) => ({
+    data: recipientIds.map((userId) => ({
       userId,
       actorId,
       type: "changelist_comment",
@@ -180,6 +187,8 @@ export async function notifyChangelistMarkedBad(
     select: { userId: true },
   });
   if (!changelist?.userId || changelist.userId === actorId) return;
+  const readers = await usersWithRepoRead(db, repoId, [changelist.userId]);
+  if (!readers.has(changelist.userId)) return;
 
   await db.notification.create({
     data: {

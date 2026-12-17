@@ -46,6 +46,12 @@ export async function getUserAndRepoWithAccess(
   orgUser: OrgUser | null;
   repoRole: RepoRole | null;
   isAdmin: boolean;
+  /**
+   * True when the caller may read the repo only because it is public: no
+   * membership or grant of their own. Such a caller reads without email
+   * addresses and may not act on the repo (see assertRepoMember).
+   */
+  publicReader: boolean;
 }> {
   const userId = ctx.session.user.id;
 
@@ -111,9 +117,19 @@ export async function getUserAndRepoWithAccess(
           message: "You do not have access to this repository",
         });
 
+  const memberRead = hasReadAccess(
+    { ...repo, public: false },
+    orgUser,
+    repoRole,
+  );
+  const publicReader = !memberRead && repo.public;
+
   if (access === "READ") {
-    if (!hasReadAccess(repo, orgUser, repoRole)) {
+    if (!memberRead && !publicReader) {
       throw denied();
+    }
+    if (publicReader && ctx.redaction) {
+      ctx.redaction.hideEmails = true;
     }
   } else if (access === "WRITE") {
     const hasWriteAccess =
@@ -145,7 +161,23 @@ export async function getUserAndRepoWithAccess(
     orgUser: orgUser ?? null,
     repoRole: repoRole ?? null,
     isAdmin,
+    publicReader: access === "READ" && publicReader,
   };
+}
+
+/**
+ * Throws unless the caller reached the repo as a member or grant holder
+ * rather than as a visitor to a public repo. For actions that are open to
+ * every reader of a private repo (votes, comments, stars) but must stay
+ * closed to outsiders of a public one.
+ */
+export function assertRepoMember(access: { publicReader: boolean }): void {
+  if (access.publicReader) {
+    throw new TRPCError({
+      code: "FORBIDDEN",
+      message: "Only members of this repository can do this",
+    });
+  }
 }
 
 /**

@@ -1,7 +1,7 @@
 "use client";
 
 import { Suspense, useState } from "react";
-import { authClient } from "~/lib/auth-client";
+import { authClient, useSession } from "~/lib/auth-client";
 import { useSearchParams } from "next/navigation";
 import { useEffect } from "react";
 import { useDocumentTitle } from "~/app/_hooks/useDocumentTitle";
@@ -61,6 +61,19 @@ function SignInPageContent() {
     { enabled: !!inviteToken },
   );
   const inviteValid = invite?.valid === true;
+  // After signing in to an existing account, an invite still has to be
+  // accepted; a sign-up redeems it with the token it sends.
+  const afterSignIn = inviteToken
+    ? `/invite/${encodeURIComponent(inviteToken)}`
+    : "/";
+
+  // Someone already signed in who opens an invite link only has to accept it.
+  const { data: session } = useSession();
+  useEffect(() => {
+    if (session && inviteToken) {
+      window.location.replace(`/invite/${encodeURIComponent(inviteToken)}`);
+    }
+  }, [session, inviteToken]);
 
   useEffect(() => {
     if (invite?.valid) {
@@ -94,7 +107,7 @@ function SignInPageContent() {
       // through the same social endpoint as Google.
       await authClient.signIn.social({
         provider: providerId,
-        callbackURL: "/",
+        callbackURL: afterSignIn,
       });
     } catch (err) {
       console.error("Provider sign in error:", err);
@@ -113,7 +126,7 @@ function SignInPageContent() {
           result.error.message ?? "Passkey sign in failed. Please try again.",
         );
       } else {
-        window.location.href = "/";
+        window.location.href = afterSignIn;
         return;
       }
     } catch (err) {
@@ -136,6 +149,7 @@ function SignInPageContent() {
           password,
           name,
           callbackURL: "/",
+          ...(inviteToken ? { inviteToken } : {}),
         });
         if (error) {
           setAuthError(error.message ?? "Sign up failed. Please try again.");
@@ -155,7 +169,7 @@ function SignInPageContent() {
         const { data, error } = await authClient.signIn.email({
           email,
           password,
-          callbackURL: "/",
+          callbackURL: afterSignIn,
         });
         if (error) {
           setAuthError(error.message ?? "Invalid email or password.");
@@ -163,7 +177,7 @@ function SignInPageContent() {
           // No session yet: the account has TOTP, so ask for the code.
           setTwoFactorStep(true);
         } else {
-          window.location.href = "/";
+          window.location.href = afterSignIn;
           return;
         }
       }
@@ -254,7 +268,8 @@ function SignInPageContent() {
       {inviteValid && (
         <div className="rounded-md border border-[var(--color-accent)] bg-[var(--color-accent)]/10 p-3">
           <p className="text-sm text-[var(--color-text-primary)]">
-            You&apos;ve been invited to Checkpoint. Create your account below.
+            You&apos;ve been invited to Checkpoint. Create your account below,
+            or sign in if you already have one.
           </p>
         </div>
       )}
@@ -271,6 +286,7 @@ function SignInPageContent() {
       <div className="space-y-6">
         {twoFactorStep && (
           <TwoFactorStep
+            destination={afterSignIn}
             onCancel={() => {
               setTwoFactorStep(false);
               setPassword("");
@@ -433,7 +449,13 @@ function SignInPageContent() {
  * password step left a short-lived two-factor cookie; verifying the code (or
  * a backup code) against it creates the session.
  */
-function TwoFactorStep({ onCancel }: { onCancel: () => void }) {
+function TwoFactorStep({
+  destination,
+  onCancel,
+}: {
+  destination: string;
+  onCancel: () => void;
+}) {
   const [code, setCode] = useState("");
   const [useBackupCode, setUseBackupCode] = useState(false);
   const [trustDevice, setTrustDevice] = useState(false);
@@ -457,7 +479,7 @@ function TwoFactorStep({ onCancel }: { onCancel: () => void }) {
       if (error) {
         setError(error.message ?? "That code didn't work. Please try again.");
       } else {
-        window.location.href = "/";
+        window.location.href = destination;
         return;
       }
     } catch (err) {

@@ -1,49 +1,15 @@
-import config from "@incanta/config";
 import { z } from "zod";
-import { TRPCError } from "@trpc/server";
 import crypto from "crypto";
 import { createTRPCRouter, publicProcedure } from "~/server/api/trpc";
+import { assertDevModeAllowed } from "~/server/dev-mode";
 
 export const authRouter = createTRPCRouter({
-  checkUsername: publicProcedure
-    .input(
-      z.object({
-        username: z.string().min(1),
-      }),
-    )
-    .query(async ({ ctx, input }) => {
-      const existingUser = await ctx.db.user.findFirst({
-        where: { username: input.username },
-        select: { id: true },
-      });
-
-      return {
-        available: !existingUser,
-      };
-    }),
-
-  checkEmail: publicProcedure
-    .input(
-      z.object({
-        email: z.string().email(),
-      }),
-    )
-    .query(async ({ ctx, input }) => {
-      const existingUser = await ctx.db.user.findUnique({
-        where: { email: input.email },
-        select: { id: true },
-      });
-
-      return {
-        available: !existingUser,
-      };
-    }),
-
   /**
    * Development-only endpoint to create an API token for automated testing.
    * This bypasses OAuth flow and allows creating a session directly.
    *
-   * WARNING: This should NEVER be enabled in production!
+   * Gated by server/dev-mode.ts: off unless auth.dev.allow-dev-login is set,
+   * and refused on an instance configured for live Stripe payments.
    */
   devLogin: publicProcedure
     .input(
@@ -54,15 +20,7 @@ export const authRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      const allowDevLogin = config.get<boolean>("auth.dev.allow-dev-login");
-
-      if (!allowDevLogin) {
-        throw new TRPCError({
-          code: "FORBIDDEN",
-          message:
-            "Development login is not enabled. Set auth.dev.allow-dev-login to true in config.",
-        });
-      }
+      await assertDevModeAllowed();
 
       // Find or create the user
       let user = await ctx.db.user.findUnique({

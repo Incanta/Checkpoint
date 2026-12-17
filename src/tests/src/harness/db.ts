@@ -63,6 +63,11 @@ const tableOrder = [
   "MergeRequest",
   "MergePermission",
   "ApiToken",
+  // Invite grants reference orgs and repos, and invites reference users.
+  "InviteOrgRole",
+  "InviteRepoRole",
+  "Invite",
+  "InstanceSettings",
   "OrgUserActivity",
   "OrgStoragePeak",
   "InvoiceItem",

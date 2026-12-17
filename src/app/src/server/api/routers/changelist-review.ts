@@ -7,7 +7,7 @@ import {
   type ChangelistVote,
   type PrismaClient,
 } from "@prisma/client";
-import { getUserAndRepoWithAccess } from "../auth-utils";
+import { assertRepoMember, getUserAndRepoWithAccess } from "../auth-utils";
 import { assertFeature } from "~/server/license-client";
 import {
   notifyChangelistComment,
@@ -54,11 +54,13 @@ export const changelistReviewRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      const { repo } = await getUserAndRepoWithAccess(
+      const access = await getUserAndRepoWithAccess(
         ctx,
         input.repoId,
         RepoAccess.READ,
       );
+      assertRepoMember(access);
+      const { repo } = access;
       await assertFeature(repo.orgId, "teamSync", ctx.db);
 
       await upsertReview(
@@ -91,11 +93,13 @@ export const changelistReviewRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      const { repo } = await getUserAndRepoWithAccess(
+      const access = await getUserAndRepoWithAccess(
         ctx,
         input.repoId,
         RepoAccess.READ,
       );
+      assertRepoMember(access);
+      const { repo } = access;
       await assertFeature(repo.orgId, "teamSync", ctx.db);
 
       await upsertReview(
@@ -117,11 +121,13 @@ export const changelistReviewRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      const { repo } = await getUserAndRepoWithAccess(
+      const access = await getUserAndRepoWithAccess(
         ctx,
         input.repoId,
         RepoAccess.READ,
       );
+      assertRepoMember(access);
+      const { repo } = access;
       await assertFeature(repo.orgId, "teamSync", ctx.db);
 
       const now = new Date();
@@ -147,11 +153,13 @@ export const changelistReviewRouter = createTRPCRouter({
     )
     .output(z.object({ id: z.string() }))
     .mutation(async ({ ctx, input }) => {
-      const { repo } = await getUserAndRepoWithAccess(
+      const access = await getUserAndRepoWithAccess(
         ctx,
         input.repoId,
         RepoAccess.READ,
       );
+      assertRepoMember(access);
+      const { repo } = access;
       await assertFeature(repo.orgId, "teamSync", ctx.db);
 
       const changelist = await ctx.db.changelist.findUnique({

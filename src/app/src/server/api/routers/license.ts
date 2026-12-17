@@ -1,12 +1,9 @@
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import crypto from "crypto";
+import type { PrismaClient } from "@prisma/client";
 
-import {
-  createTRPCRouter,
-  protectedProcedure,
-  publicProcedure,
-} from "~/server/api/trpc";
+import { createTRPCRouter, protectedProcedure } from "~/server/api/trpc";
 import {
   isLicenseManager,
   hasFeature,
@@ -194,7 +191,7 @@ export const licenseRouter = createTRPCRouter({
       });
     }),
 
-  // Public: get the effective tier for an org
+  // Org members: get the effective tier for an org
   getEffectiveTier: protectedProcedure
     .input(z.object({ orgId: z.string() }))
     .query(
@@ -202,13 +199,14 @@ export const licenseRouter = createTRPCRouter({
         ctx,
         input,
       }): Promise<{ tier: LicenseTier; features: LicenseFeature[] }> => {
+        await assertOrgMemberOrAdmin(ctx.db, ctx.session.user.id, input.orgId);
         const tier = await getEffectiveTierHelper(input.orgId, ctx.db);
         return { tier, features: getFeaturesForTier(tier) };
       },
     ),
 
-  // Public: check if a specific feature is available
-  checkFeature: publicProcedure
+  // Org members: check if a specific feature is available
+  checkFeature: protectedProcedure
     .input(
       z.object({
         orgId: z.string(),
@@ -216,7 +214,30 @@ export const licenseRouter = createTRPCRouter({
       }),
     )
     .query(async ({ ctx, input }): Promise<boolean> => {
+      await assertOrgMemberOrAdmin(ctx.db, ctx.session.user.id, input.orgId);
       const tier = await getEffectiveTierHelper(input.orgId, ctx.db);
       return hasFeature(tier, input.feature);
     }),
 });
+
+/** Throws FORBIDDEN unless the user belongs to the org or is a checkpointAdmin. */
+async function assertOrgMemberOrAdmin(
+  db: PrismaClient,
+  userId: string,
+  orgId: string,
+): Promise<void> {
+  const orgUser = await db.orgUser.findUnique({
+    where: { orgId_userId: { orgId, userId } },
+    select: { id: true },
+  });
+  if (orgUser) return;
+  const user = await db.user.findUnique({
+    where: { id: userId },
+    select: { checkpointAdmin: true },
+  });
+  if (user?.checkpointAdmin) return;
+  throw new TRPCError({
+    code: "FORBIDDEN",
+    message: "Not a member of this organization",
+  });
+}

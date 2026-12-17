@@ -1,9 +1,10 @@
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
-import config from "@incanta/config";
+import type { PrismaClient } from "@prisma/client";
 
 import { createTRPCRouter, protectedProcedure } from "~/server/api/trpc";
 import { Logger } from "~/server/logging";
+import { assertDevModeAllowed } from "~/server/dev-mode";
 import { TimeManager } from "~/server/time";
 import {
   getSchedulerState,
@@ -14,20 +15,59 @@ import { calculateStorageCharge } from "~/server/billing/storage-usage";
 import { checkTrialExpiry } from "~/server/billing/trial";
 import { checkDelinquency } from "~/server/billing/delinquency";
 
-function assertDevMode() {
-  const allowDev = config.tryGet<boolean>("auth.dev.allow-dev-login");
-  if (!allowDev) {
+// Every procedure first passes the dev-mode guard (server/dev-mode.ts), then
+// an authorization check: procedures that act on one org need an ADMIN of
+// that org or a checkpointAdmin; procedures that read or act on every org,
+// or on process-wide state (scheduler, simulated time), need a
+// checkpointAdmin.
+
+async function isCheckpointAdmin(
+  db: PrismaClient,
+  userId: string,
+): Promise<boolean> {
+  const user = await db.user.findUnique({
+    where: { id: userId },
+    select: { checkpointAdmin: true },
+  });
+  return user?.checkpointAdmin === true;
+}
+
+async function assertInstanceAdmin(
+  db: PrismaClient,
+  userId: string,
+): Promise<void> {
+  await assertDevModeAllowed();
+  if (!(await isCheckpointAdmin(db, userId))) {
     throw new TRPCError({
       code: "FORBIDDEN",
-      message: "Dev billing tools are only available when dev login is enabled",
+      message: "Only instance admins can use instance-wide dev billing tools",
+    });
+  }
+}
+
+async function assertOrgAdmin(
+  db: PrismaClient,
+  userId: string,
+  orgId: string,
+): Promise<void> {
+  await assertDevModeAllowed();
+  if (await isCheckpointAdmin(db, userId)) return;
+  const orgUser = await db.orgUser.findUnique({
+    where: { orgId_userId: { orgId, userId } },
+    select: { role: true },
+  });
+  if (orgUser?.role !== "ADMIN") {
+    throw new TRPCError({
+      code: "FORBIDDEN",
+      message: "Only org admins can use dev billing tools on this org",
     });
   }
 }
 
 export const billingDevRouter = createTRPCRouter({
   /** Get current scheduler state. */
-  getSchedulerState: protectedProcedure.query(() => {
-    assertDevMode();
+  getSchedulerState: protectedProcedure.query(async ({ ctx }) => {
+    await assertInstanceAdmin(ctx.db, ctx.session.user.id);
     const state = getSchedulerState();
     return {
       lastDailyRun: state.lastDailyRun,
@@ -36,8 +76,8 @@ export const billingDevRouter = createTRPCRouter({
   }),
 
   /** Reset scheduler dedup state so ticks can re-run. */
-  resetSchedulerState: protectedProcedure.mutation(() => {
-    assertDevMode();
+  resetSchedulerState: protectedProcedure.mutation(async ({ ctx }) => {
+    await assertInstanceAdmin(ctx.db, ctx.session.user.id);
     const state = getSchedulerState();
     state.lastDailyRun = null;
     Logger.info("[BillingDev] Scheduler state reset");
@@ -54,9 +94,8 @@ export const billingDevRouter = createTRPCRouter({
         .optional(),
     )
     .mutation(async ({ ctx, input }) => {
-      assertDevMode();
-
       if (input?.orgId) {
+        await assertOrgAdmin(ctx.db, ctx.session.user.id, input.orgId);
         const org = await ctx.db.org.findUniqueOrThrow({
           where: { id: input.orgId },
           select: { id: true, name: true, stripeCustomerId: true },
@@ -82,6 +121,7 @@ export const billingDevRouter = createTRPCRouter({
       }
 
       // All orgs
+      await assertInstanceAdmin(ctx.db, ctx.session.user.id);
       const orgs = await ctx.db.org.findMany({
         where: {
           subscriptionStatus: { in: ["ACTIVE", "TRIAL", "PAST_DUE"] },
@@ -116,8 +156,8 @@ export const billingDevRouter = createTRPCRouter({
     }),
 
   /** Trigger all daily checks immediately. */
-  triggerDailyChecks: protectedProcedure.mutation(async () => {
-    assertDevMode();
+  triggerDailyChecks: protectedProcedure.mutation(async ({ ctx }) => {
+    await assertInstanceAdmin(ctx.db, ctx.session.user.id);
     await runBillingChecks(TimeManager.date());
     Logger.info("[BillingDev] Daily checks triggered");
     return { success: true };
@@ -125,7 +165,7 @@ export const billingDevRouter = createTRPCRouter({
 
   /** Trigger trial expiry check. */
   triggerTrialExpiry: protectedProcedure.mutation(async ({ ctx }) => {
-    assertDevMode();
+    await assertInstanceAdmin(ctx.db, ctx.session.user.id);
     await checkTrialExpiry(ctx.db);
     Logger.info("[BillingDev] Trial expiry check triggered");
     return { success: true };
@@ -133,7 +173,7 @@ export const billingDevRouter = createTRPCRouter({
 
   /** Trigger delinquency check. */
   triggerDelinquencyCheck: protectedProcedure.mutation(async ({ ctx }) => {
-    assertDevMode();
+    await assertInstanceAdmin(ctx.db, ctx.session.user.id);
     await checkDelinquency(ctx.db);
     Logger.info("[BillingDev] Delinquency check triggered");
     return { success: true };
@@ -154,7 +194,7 @@ export const billingDevRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      assertDevMode();
+      await assertOrgAdmin(ctx.db, ctx.session.user.id, input.orgId);
 
       const data: Record<string, unknown> = {};
       if (input.trialEndsAt !== undefined) {
@@ -206,7 +246,13 @@ export const billingDevRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      assertDevMode();
+      await assertDevModeAllowed();
+      const target = await ctx.db.invoice.findUnique({
+        where: { id: input.invoiceId },
+        select: { orgId: true },
+      });
+      if (!target) throw new TRPCError({ code: "NOT_FOUND" });
+      await assertOrgAdmin(ctx.db, ctx.session.user.id, target.orgId);
 
       const data: Record<string, unknown> = { status: input.status };
       if (input.status === "PAID") data.paidAt = TimeManager.date();
@@ -235,7 +281,7 @@ export const billingDevRouter = createTRPCRouter({
 
   /** List all orgs with billing info for dev tools. */
   listOrgs: protectedProcedure.query(async ({ ctx }) => {
-    assertDevMode();
+    await assertInstanceAdmin(ctx.db, ctx.session.user.id);
     return ctx.db.org.findMany({
       where: { deletedAt: null },
       select: {
@@ -259,7 +305,7 @@ export const billingDevRouter = createTRPCRouter({
   listInvoices: protectedProcedure
     .input(z.object({ orgId: z.string() }))
     .query(async ({ ctx, input }) => {
-      assertDevMode();
+      await assertOrgAdmin(ctx.db, ctx.session.user.id, input.orgId);
       return ctx.db.invoice.findMany({
         where: { orgId: input.orgId },
         orderBy: [{ year: "desc" }, { month: "desc" }],
@@ -276,8 +322,8 @@ export const billingDevRouter = createTRPCRouter({
         day: z.number().int().min(1).max(31),
       }),
     )
-    .mutation(({ input }) => {
-      assertDevMode();
+    .mutation(async ({ ctx, input }) => {
+      await assertInstanceAdmin(ctx.db, ctx.session.user.id);
       TimeManager.setDay(input.year, input.month, input.day);
       Logger.info(
         `[BillingDev] Simulated day set to ${input.year}-${String(input.month).padStart(2, "0")}-${String(input.day).padStart(2, "0")}`,
@@ -289,16 +335,16 @@ export const billingDevRouter = createTRPCRouter({
     }),
 
   /** Clear time simulation, revert to real time. */
-  clearSimulatedDay: protectedProcedure.mutation(() => {
-    assertDevMode();
+  clearSimulatedDay: protectedProcedure.mutation(async ({ ctx }) => {
+    await assertInstanceAdmin(ctx.db, ctx.session.user.id);
     TimeManager.clearSimulation();
     Logger.info("[BillingDev] Time simulation cleared");
     return { simulatedDate: null, isSimulated: false };
   }),
 
   /** Get current time info (real and simulated). */
-  getTimeInfo: protectedProcedure.query(() => {
-    assertDevMode();
+  getTimeInfo: protectedProcedure.query(async ({ ctx }) => {
+    await assertInstanceAdmin(ctx.db, ctx.session.user.id);
     return {
       realTime: new Date().toISOString(),
       effectiveTime: TimeManager.date().toISOString(),

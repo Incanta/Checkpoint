@@ -22,8 +22,8 @@ import { authSecret } from "~/server/auth-secret";
 import { Logger } from "~/server/logging";
 import {
   consumeInvite,
-  findValidInviteByEmail,
-  getInviteMode,
+  registrationAllowed,
+  signupInvites,
 } from "~/server/invites";
 
 /**
@@ -271,42 +271,10 @@ async function getAuth() {
     databaseHooks: {
       user: {
         create: {
-          before: async (user) => {
-            const userCount = await db.user.count();
-            // The very first account always registers (it bootstraps the
-            // instance and becomes the checkpointAdmin below).
-            if (userCount === 0) {
-              return undefined;
-            }
-
-            const settings = await db.instanceSettings.findUnique({
-              where: { id: "default" },
-            });
-            // Registration stays closed until initial setup is completed.
-            if (!settings?.setupCompletedAt) {
-              return false;
-            }
-
-            const mode = getInviteMode();
-            if (mode === "public") {
-              return undefined;
-            }
-
-            // "member"/"admin": registration requires a matching, valid invite.
-            const email = (user as { email?: string }).email;
-            const invite = email
-              ? await findValidInviteByEmail(db, email)
-              : null;
-            if (!invite) {
-              return false;
-            }
-            return undefined;
-          },
-          after: async (user) => {
-            const { id: userId, email } = user as {
-              id: string;
-              email?: string;
-            };
+          before: async (user, context) =>
+            (await registrationAllowed(db, user, context)) ? undefined : false,
+          after: async (user, context) => {
+            const { id: userId } = user as { id: string };
 
             const userCount = await db.user.count();
             if (userCount === 1) {
@@ -319,15 +287,12 @@ async function getAuth() {
               );
             }
 
-            // Materialize any pending access grants from a matching invite.
-            if (email) {
-              const invite = await findValidInviteByEmail(db, email);
-              if (invite) {
-                await consumeInvite(db, invite.id, userId);
-                Logger.info(
-                  `[Auth] Consumed invite ${invite.id} for user ${userId}`,
-                );
-              }
+            // Apply the grants of the invites this sign-up redeemed.
+            for (const invite of await signupInvites(db, user, context)) {
+              await consumeInvite(db, invite.id, userId);
+              Logger.info(
+                `[Auth] Consumed invite ${invite.id} for user ${userId}`,
+              );
             }
           },
         },

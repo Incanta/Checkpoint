@@ -143,17 +143,26 @@ describe("access control", () => {
   // ── Account ─────────────────────────────────────────────────────
 
   describe("user.updateUser", () => {
-    it("finding: refuses to update another user's profile (account takeover by email change)", async () => {
+    it("finding: refuses to update another user's profile", async () => {
       const code = await codeOf(
-        asOutsider.user.updateUser({
-          id: owner.id,
-          email: "attacker@evil.test",
-        }),
+        asOutsider.user.updateUser({ id: owner.id, name: "Hijacked" }),
       );
       expect(code).toBe("FORBIDDEN");
 
       const row = await db.user.findUniqueOrThrow({ where: { id: owner.id } });
-      expect(row.email).toBe(owner.email);
+      expect(row.name).toBe(owner.name);
+    });
+
+    it("finding: cannot change even your own email (squatting an invitee's address)", async () => {
+      await asOutsider.user.updateUser({
+        id: outsider.id,
+        // Not part of the input schema; sent the way a hand-made request would.
+        ...({ email: "bob@victim-studio.test" } as object),
+      });
+      const row = await db.user.findUniqueOrThrow({
+        where: { id: outsider.id },
+      });
+      expect(row.email).toBe(outsider.email);
     });
 
     it("control: updates your own profile", async () => {

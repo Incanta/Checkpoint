@@ -2,6 +2,7 @@ import { type NextRequest } from "next/server";
 
 import { db } from "~/server/db";
 import { createCaller } from "~/server/api/root";
+import { usersWithRepoRead } from "~/server/api/auth-utils";
 import { createTRPCContext } from "~/server/api/trpc";
 
 // PostBadgeStatus-equivalent REST endpoint for generic CI (GitHub Actions,
@@ -98,27 +99,46 @@ export async function POST(request: NextRequest): Promise<Response> {
     });
   }
 
-  // Resolve repoId from an explicit id or "org/repo".
-  let repoId: string | null =
-    typeof body.repoId === "string" ? body.repoId : null;
-  if (!repoId && typeof body.repo === "string" && body.repo.includes("/")) {
+  // Authenticate before touching the repo so an anonymous caller learns
+  // nothing about which repos exist.
+  const ctx = await createTRPCContext({ headers: request.headers });
+  if (!ctx.session) {
+    return Response.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  // Resolve the repo from an explicit id or "org/repo". A repo that does not
+  // exist, is deleted, or that the caller cannot read gets the same 404, so
+  // the response never confirms that a private repo name exists.
+  const notFound = () =>
+    Response.json(
+      { error: "Missing or unknown 'repo'/'repoId'" },
+      { status: 404 },
+    );
+  let repoId: string | null = null;
+  if (typeof body.repoId === "string") {
+    const repo = await db.repo.findFirst({
+      where: { id: body.repoId, deletedAt: null, org: { deletedAt: null } },
+      select: { id: true },
+    });
+    repoId = repo?.id ?? null;
+  } else if (typeof body.repo === "string" && body.repo.includes("/")) {
     const [orgName, repoName] = body.repo.split("/", 2);
     const repo = await db.repo.findFirst({
-      where: { name: repoName, org: { name: orgName } },
+      where: {
+        name: repoName,
+        deletedAt: null,
+        org: { name: orgName, deletedAt: null },
+      },
       select: { id: true },
     });
     repoId = repo?.id ?? null;
   }
   if (!repoId) {
-    return Response.json(
-      { error: "Missing or unknown 'repo'/'repoId'" },
-      { status: 404 },
-    );
+    return notFound();
   }
-
-  const ctx = await createTRPCContext({ headers: request.headers });
-  if (!ctx.session) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
+  const userId = ctx.session.user.id;
+  if (!(await usersWithRepoRead(db, repoId, [userId])).has(userId)) {
+    return notFound();
   }
 
   const caller = createCaller(ctx);

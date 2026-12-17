@@ -67,9 +67,31 @@ function verify(
   return claims;
 }
 
+/**
+ * The bucket for the repo named in a verified system token's path. In r2 mode
+ * each repo has its own bucket, `checkpoint-{repoId}`; local and s3 ignore it.
+ * The bucket comes from the signed path, not the request: a caller may still
+ * send `x-checkpoint-bucket`, but only naming that same bucket, so the header
+ * cannot steer a token for one repo into another repo's bucket.
+ */
+function bucketFor(
+  req: Request,
+  res: Response,
+  claims: SystemJWTClaims,
+): string | null {
+  const repoId = claims.path.split("/")[2]!;
+  const bucket = `checkpoint-${repoId}`;
+  const requested = req.header("x-checkpoint-bucket");
+  if (requested !== undefined && requested !== bucket) {
+    res.status(403).send("Forbidden: Bucket does not match the token's repo");
+    return null;
+  }
+  return bucket;
+}
+
 async function writeBlob(
   blockPath: string,
-  bucket: string | undefined,
+  bucket: string,
   data: Buffer,
 ): Promise<void> {
   const backend = await getStorageBackend({ bucket });
@@ -79,7 +101,7 @@ async function writeBlob(
 // Returns the block bytes, or null if it does not exist.
 async function readBlob(
   blockPath: string,
-  bucket: string | undefined,
+  bucket: string,
 ): Promise<Buffer | null> {
   const backend = await getStorageBackend({ bucket });
   return backend.getBuffer(blockPath);
@@ -94,13 +116,15 @@ export function routeBlocks(): Router {
     async (req, res) => {
       const claims = verify(req, res, "blob-put");
       if (!claims) return;
+      const bucket = bucketFor(req, res, claims);
+      if (!bucket) return;
       const data = req.body as Buffer;
       if (!Buffer.isBuffer(data) || data.length === 0) {
         res.status(400).send("Bad Request: empty body");
         return;
       }
       try {
-        await writeBlob(claims.path, req.header("x-checkpoint-bucket"), data);
+        await writeBlob(claims.path, bucket, data);
         res.status(201).json({ success: true });
       } catch (error) {
         console.error("block write failed:", error);
@@ -112,11 +136,10 @@ export function routeBlocks(): Router {
   router.get("/system/blob", async (req, res) => {
     const claims = verify(req, res, "blob-get");
     if (!claims) return;
+    const bucket = bucketFor(req, res, claims);
+    if (!bucket) return;
     try {
-      const data = await readBlob(
-        claims.path,
-        req.header("x-checkpoint-bucket"),
-      );
+      const data = await readBlob(claims.path, bucket);
       if (!data) {
         res.status(404).send("Not Found");
         return;
@@ -135,10 +158,10 @@ export function routeBlocks(): Router {
   router.get("/system/version-exists", async (req, res) => {
     const claims = verify(req, res, "version-head", VERSION_PATH);
     if (!claims) return;
+    const bucket = bucketFor(req, res, claims);
+    if (!bucket) return;
     try {
-      const backend = await getStorageBackend({
-        bucket: req.header("x-checkpoint-bucket"),
-      });
+      const backend = await getStorageBackend({ bucket });
       const size = await backend.head(claims.path);
       res.status(200).json({ exists: !!size });
     } catch (error) {

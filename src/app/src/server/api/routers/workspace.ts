@@ -9,6 +9,25 @@ import {
 import { ClaimState, RepoAccess } from "@prisma/client";
 import { releaseClaim } from "~/server/claims/claims";
 import { resolveDomainBranchName } from "~/server/claims/domain";
+import type { TRPCContextPrivate } from "~/server/api/trpc";
+
+/**
+ * Throws unless the workspace is the caller's and the caller can still read
+ * its repo. A workspace outlives its owner's access (removal from the org, a
+ * deleted repo), and these procedures read and write the repo's branch and
+ * sync state.
+ */
+async function assertWorkspaceRepoAccess(
+  ctx: TRPCContextPrivate,
+  workspaceId: string,
+): Promise<void> {
+  await assertWorkspaceOwnership(ctx, workspaceId);
+  const workspace = await ctx.db.workspace.findUniqueOrThrow({
+    where: { id: workspaceId },
+    select: { repoId: true },
+  });
+  await getUserAndRepoWithAccess(ctx, workspace.repoId, RepoAccess.READ);
+}
 
 export const workspaceRouter = createTRPCRouter({
   list: protectedProcedure.query(async ({ ctx }) => {
@@ -117,7 +136,7 @@ export const workspaceRouter = createTRPCRouter({
     )
     .output(z.object({ ok: z.literal(true) }))
     .mutation(async ({ ctx, input }) => {
-      await assertWorkspaceOwnership(ctx, input.workspaceId);
+      await assertWorkspaceRepoAccess(ctx, input.workspaceId);
 
       const workspace = await ctx.db.workspace.findUnique({
         where: { id: input.workspaceId },
@@ -279,7 +298,7 @@ export const workspaceRouter = createTRPCRouter({
   getBranchState: protectedProcedure
     .input(z.object({ workspaceId: z.string() }))
     .query(async ({ ctx, input }) => {
-      await assertWorkspaceOwnership(ctx, input.workspaceId);
+      await assertWorkspaceRepoAccess(ctx, input.workspaceId);
 
       const workspace = await ctx.db.workspace.findUnique({
         where: { id: input.workspaceId },
@@ -310,7 +329,7 @@ export const workspaceRouter = createTRPCRouter({
     )
     .output(z.object({ ok: z.literal(true) }))
     .mutation(async ({ ctx, input }) => {
-      await assertWorkspaceOwnership(ctx, input.workspaceId);
+      await assertWorkspaceRepoAccess(ctx, input.workspaceId);
 
       await ctx.db.workspace.update({
         where: { id: input.workspaceId },

@@ -32,7 +32,7 @@ Two files configure storage, and some values must agree between them:
 | `mode`            | yes | yes    | `local`, `s3`, or `r2`. Must be the same in both files.                                        |
 | `jwt.signing-key` | yes | yes    | Must be the same value in both. The Compose bundle sets both to `secret\|storage_signing_key`. |
 
-The app signs a storage token for each client request and the storage server verifies it with the shared key. Tokens last `token-expiration-seconds` (3600 by default, set in the app's `storage.yaml`). The `CHECKPOINT_STORAGE_SIGNING_KEY` environment variable overrides `jwt.signing-key` if set; set it on both services if you use it.
+The app signs a storage token for each client request and the storage server verifies it with the shared key. Tokens last `token-expiration-seconds` (1800 by default, set in the app's `storage.yaml`). The `CHECKPOINT_STORAGE_SIGNING_KEY` environment variable overrides `jwt.signing-key` if set; set it on both services if you use it.
 
 The app's `backend-url` settings (the address clients use for the storage server) are covered in [Deploy with Docker Compose](./deploy-docker-compose.md#3-set-the-host-address).
 
