@@ -43,4 +43,10 @@ struct WrapperAsyncHandle {
   // *Async function, as the last thing the worker ever does with the handle.
   // Setting it any earlier is a use-after-free.
   uint32_t settled;
+
+  // The first block a read found damaged ("0x" and 16 hex digits, empty when
+  // none) and what was wrong with it, set by the verifying block store (see
+  // util/verifying-block-store.h) for the caller to report.
+  char damagedBlock[24];
+  char damageReason[128];
 };

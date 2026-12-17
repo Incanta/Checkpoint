@@ -57,6 +57,19 @@ export function longtailParamsProblem(params: unknown): string | null {
   );
 }
 
+/**
+ * Why a hashing algorithm cannot be used with this storage mode, or null.
+ * Clients check every block they read against its hashes, which only stops a
+ * forged block if the hash is cryptographic. In r2 mode every member holds
+ * credentials that write blocks straight into the store, so meow, which is
+ * not, is refused there.
+ */
+export function hostedHashingProblem(hashingAlgo: string, storageMode: string): string | null {
+  return storageMode === "r2" && hashingAlgo === "meow"
+    ? "hashingAlgo meow is not allowed with storage.mode r2; use blake3"
+    : null;
+}
+
 /** The instance's settings, from config/longtail.yaml. */
 export function instanceLongtailParams(): LongtailParams {
   const params: LongtailParams = {
@@ -69,7 +82,9 @@ export function instanceLongtailParams(): LongtailParams {
     hashingAlgo: config.get<string>("longtail.hashing-algo"),
     compressionAlgo: config.get<string>("longtail.compression-algo"),
   };
-  const problem = longtailParamsProblem(params);
+  const problem =
+    longtailParamsProblem(params) ??
+    hostedHashingProblem(params.hashingAlgo, config.get<string>("storage.mode"));
   if (problem) {
     throw new Error(`The longtail config is not usable: ${problem}`);
   }

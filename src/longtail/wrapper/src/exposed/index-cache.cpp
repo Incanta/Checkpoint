@@ -32,6 +32,9 @@ struct IndexCache {
   std::unordered_set<TLongtail_Hash> known_blocks;
   // Chunk -> the blocks holding it (a chunk can be in several).
   std::unordered_map<TLongtail_Hash, std::vector<uint32_t>> chunk_blocks;
+  // Blocks found damaged (see IndexCache_Quarantine): never offered for reuse
+  // and left out of compacted bases, whatever segment lists them.
+  std::unordered_set<TLongtail_Hash> quarantined;
 };
 
 namespace {
@@ -141,6 +144,7 @@ DLL_EXPORT int IndexCache_Query(
       auto it = cache->chunk_blocks.find(chunks[i]);
       if (it == cache->chunk_blocks.end()) continue;
       for (uint32_t b : it->second) {
+        if (cache->quarantined.count(cache->block_hashes[b])) continue;
         if (seen.insert(b).second) candidates.push_back(b);
       }
     }
@@ -162,14 +166,26 @@ DLL_EXPORT int IndexCache_Query(
 
 /** The whole cache as one serialized store index (for compaction). */
 DLL_EXPORT int IndexCache_Serialize(IndexCache* cache, void** out_buffer, size_t* out_size) {
-  std::vector<uint32_t> all(cache->block_hashes.size());
-  for (uint32_t b = 0; b < all.size(); ++b) all[b] = b;
+  std::vector<uint32_t> all;
+  all.reserve(cache->block_hashes.size());
+  for (uint32_t b = 0; b < cache->block_hashes.size(); ++b) {
+    if (!cache->quarantined.count(cache->block_hashes[b])) all.push_back(b);
+  }
   struct Longtail_StoreIndex* index = nullptr;
   int err = BuildStoreIndex(cache, all, &index);
   if (err) return err;
   err = WriteToBuffer(index, out_buffer, out_size);
   Longtail_Free(index);
   return err;
+}
+
+/**
+ * Stops offering a block found damaged: queries skip it, so a submit that
+ * needs its chunks uploads them again, and serialization (compaction) drops it.
+ * Applies to segments added before or after.
+ */
+DLL_EXPORT void IndexCache_Quarantine(IndexCache* cache, TLongtail_Hash block_hash) {
+  cache->quarantined.insert(block_hash);
 }
 
 DLL_EXPORT void IndexCache_Stats(IndexCache* cache, uint32_t* out_blocks, uint32_t* out_chunks) {

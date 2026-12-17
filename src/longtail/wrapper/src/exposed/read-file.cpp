@@ -6,6 +6,7 @@
 
 #include "../util/existing-content.h"
 #include "../util/version-index-io.h"
+#include "../util/verifying-block-store.h"
 #include "main.h"
 
 // Structure to hold the result of reading a file
@@ -97,7 +98,12 @@ static int ReadFileFromVersionSync(
       store_block_remotestore_api,
       compression_registry);
 
-  struct Longtail_BlockStoreAPI* lru_block_store_api = Longtail_CreateLRUBlockStoreAPI(compress_block_store_api, 32);
+  // Checks each decompressed block against its hashes before its chunks are
+  // copied out (see verifying-block-store.h).
+  struct Longtail_BlockStoreAPI* verify_block_store_api = CreateVerifyingBlockStoreAPI(
+      compress_block_store_api, hash_registry, handle, nullptr, nullptr);
+
+  struct Longtail_BlockStoreAPI* lru_block_store_api = Longtail_CreateLRUBlockStoreAPI(verify_block_store_api, 32);
   struct Longtail_BlockStoreAPI* store_block_store_api = Longtail_CreateShareBlockStoreAPI(lru_block_store_api);
 
   // Read version index from remote
@@ -116,6 +122,7 @@ static int ReadFileFromVersionSync(
     handle->error = err;
     SAFE_DISPOSE_API(store_block_store_api);
     SAFE_DISPOSE_API(lru_block_store_api);
+    SAFE_DISPOSE_API(verify_block_store_api);
     SAFE_DISPOSE_API(compress_block_store_api);
     SAFE_DISPOSE_API(store_block_remotestore_api);
     SAFE_DISPOSE_API(remote_storage_api);
@@ -127,6 +134,7 @@ static int ReadFileFromVersionSync(
 
   // Get the hash API for this version
   uint32_t hashing_type = *version_index->m_HashIdentifier;
+  VerifyingBlockStore_SetHashIdentifier(verify_block_store_api, hashing_type);
   struct Longtail_HashAPI* hash_api;
   err = hash_registry->GetHashAPI(hash_registry, hashing_type, &hash_api);
   if (err) {
@@ -135,6 +143,7 @@ static int ReadFileFromVersionSync(
     Longtail_Free(version_index);
     SAFE_DISPOSE_API(store_block_store_api);
     SAFE_DISPOSE_API(lru_block_store_api);
+    SAFE_DISPOSE_API(verify_block_store_api);
     SAFE_DISPOSE_API(compress_block_store_api);
     SAFE_DISPOSE_API(store_block_remotestore_api);
     SAFE_DISPOSE_API(remote_storage_api);
@@ -160,6 +169,7 @@ static int ReadFileFromVersionSync(
     Longtail_Free(version_index);
     SAFE_DISPOSE_API(store_block_store_api);
     SAFE_DISPOSE_API(lru_block_store_api);
+    SAFE_DISPOSE_API(verify_block_store_api);
     SAFE_DISPOSE_API(compress_block_store_api);
     SAFE_DISPOSE_API(store_block_remotestore_api);
     SAFE_DISPOSE_API(remote_storage_api);
@@ -181,6 +191,7 @@ static int ReadFileFromVersionSync(
     Longtail_Free(version_index);
     SAFE_DISPOSE_API(store_block_store_api);
     SAFE_DISPOSE_API(lru_block_store_api);
+    SAFE_DISPOSE_API(verify_block_store_api);
     SAFE_DISPOSE_API(compress_block_store_api);
     SAFE_DISPOSE_API(store_block_remotestore_api);
     SAFE_DISPOSE_API(remote_storage_api);
@@ -202,6 +213,7 @@ static int ReadFileFromVersionSync(
     Longtail_Free(version_index);
     SAFE_DISPOSE_API(store_block_store_api);
     SAFE_DISPOSE_API(lru_block_store_api);
+    SAFE_DISPOSE_API(verify_block_store_api);
     SAFE_DISPOSE_API(compress_block_store_api);
     SAFE_DISPOSE_API(store_block_remotestore_api);
     SAFE_DISPOSE_API(remote_storage_api);
@@ -246,6 +258,7 @@ static int ReadFileFromVersionSync(
     Longtail_Free(version_index);
     SAFE_DISPOSE_API(store_block_store_api);
     SAFE_DISPOSE_API(lru_block_store_api);
+    SAFE_DISPOSE_API(verify_block_store_api);
     SAFE_DISPOSE_API(compress_block_store_api);
     SAFE_DISPOSE_API(store_block_remotestore_api);
     SAFE_DISPOSE_API(remote_storage_api);
@@ -289,6 +302,7 @@ static int ReadFileFromVersionSync(
     Longtail_Free(version_index);
     SAFE_DISPOSE_API(store_block_store_api);
     SAFE_DISPOSE_API(lru_block_store_api);
+    SAFE_DISPOSE_API(verify_block_store_api);
     SAFE_DISPOSE_API(compress_block_store_api);
     SAFE_DISPOSE_API(store_block_remotestore_api);
     SAFE_DISPOSE_API(remote_storage_api);
@@ -323,6 +337,7 @@ static int ReadFileFromVersionSync(
       Longtail_Free(version_index);
       SAFE_DISPOSE_API(store_block_store_api);
       SAFE_DISPOSE_API(lru_block_store_api);
+      SAFE_DISPOSE_API(verify_block_store_api);
       SAFE_DISPOSE_API(compress_block_store_api);
       SAFE_DISPOSE_API(store_block_remotestore_api);
       SAFE_DISPOSE_API(remote_storage_api);
@@ -364,6 +379,7 @@ static int ReadFileFromVersionSync(
       Longtail_Free(version_index);
       SAFE_DISPOSE_API(store_block_store_api);
       SAFE_DISPOSE_API(lru_block_store_api);
+      SAFE_DISPOSE_API(verify_block_store_api);
       SAFE_DISPOSE_API(compress_block_store_api);
       SAFE_DISPOSE_API(store_block_remotestore_api);
       SAFE_DISPOSE_API(remote_storage_api);
@@ -393,6 +409,7 @@ static int ReadFileFromVersionSync(
       Longtail_Free(version_index);
       SAFE_DISPOSE_API(store_block_store_api);
       SAFE_DISPOSE_API(lru_block_store_api);
+      SAFE_DISPOSE_API(verify_block_store_api);
       SAFE_DISPOSE_API(compress_block_store_api);
       SAFE_DISPOSE_API(store_block_remotestore_api);
       SAFE_DISPOSE_API(remote_storage_api);
@@ -407,14 +424,15 @@ static int ReadFileFromVersionSync(
     Longtail_Free(block_complete.m_NotifySema);
 
     if (block_complete.m_Err) {
-      SetHandleStep(handle, "Failed to read block");
       handle->error = block_complete.m_Err;
+      SetHandleReadFailureStep(handle, "Failed to read block");
       Longtail_Free(file_data);
       Longtail_Free(store_index);
       Longtail_Free(chunk_hashes);
       Longtail_Free(version_index);
       SAFE_DISPOSE_API(store_block_store_api);
       SAFE_DISPOSE_API(lru_block_store_api);
+      SAFE_DISPOSE_API(verify_block_store_api);
       SAFE_DISPOSE_API(compress_block_store_api);
       SAFE_DISPOSE_API(store_block_remotestore_api);
       SAFE_DISPOSE_API(remote_storage_api);
@@ -450,6 +468,7 @@ static int ReadFileFromVersionSync(
         Longtail_Free(version_index);
         SAFE_DISPOSE_API(store_block_store_api);
         SAFE_DISPOSE_API(lru_block_store_api);
+        SAFE_DISPOSE_API(verify_block_store_api);
         SAFE_DISPOSE_API(compress_block_store_api);
         SAFE_DISPOSE_API(store_block_remotestore_api);
         SAFE_DISPOSE_API(remote_storage_api);
@@ -486,6 +505,7 @@ static int ReadFileFromVersionSync(
   Longtail_Free(version_index);
   SAFE_DISPOSE_API(store_block_store_api);
   SAFE_DISPOSE_API(lru_block_store_api);
+  SAFE_DISPOSE_API(verify_block_store_api);
   SAFE_DISPOSE_API(compress_block_store_api);
   SAFE_DISPOSE_API(store_block_remotestore_api);
   SAFE_DISPOSE_API(remote_storage_api);

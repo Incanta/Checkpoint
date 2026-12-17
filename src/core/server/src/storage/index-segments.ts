@@ -37,6 +37,7 @@ import type { StorageBackend } from "./backend.js";
 import { storageSigningKey } from "../utils/signing-key.js";
 import { Logger } from "../logging.js";
 import { withLease } from "./lease.js";
+import { applyQuarantine, quarantinedBlocks } from "./block-reports.js";
 
 export const INDEX_KEY_ENV = "CHECKPOINT_STORAGE_INDEX_KEY";
 
@@ -130,7 +131,7 @@ interface BaseInfo {
 }
 
 /** One repo's index, in memory. */
-class RepoIndex {
+export class RepoIndex {
   public readonly cache: IndexCacheHandle = indexCacheCreate();
   private readonly known = new Set<string>();
   private lastCatchUp = 0;
@@ -139,6 +140,8 @@ class RepoIndex {
   public chunks = 0;
   public segmentsSinceBase = 0;
   public baseCreatedAt: string | null = null;
+  /** The repo's hash type, from the first index object with blocks (0 until then). */
+  public hashIdentifier = 0;
 
   public constructor(
     private readonly repoId: string,
@@ -148,6 +151,14 @@ class RepoIndex {
 
   private add(buffer: Buffer): void {
     indexCacheAdd(this.cache, buffer);
+    // Store index header: u32 version, u32 hash identifier, u32 block count.
+    if (
+      this.hashIdentifier === 0 &&
+      buffer.length >= 12 &&
+      buffer.readUInt32LE(8) > 0
+    ) {
+      this.hashIdentifier = buffer.readUInt32LE(4);
+    }
     this.chunks = indexCacheStats(this.cache).chunks;
   }
 
@@ -234,6 +245,7 @@ class RepoIndex {
     for (const day of [...days].sort()) {
       if (day >= from) await this.addDay(day);
     }
+    await this.refreshQuarantine({ fresh: true });
     this.lastCatchUp = Date.now();
     Logger.info(
       `[index-cache] ${JSON.stringify({ op: "load", basePath: this.basePath, chunks: this.chunks, ms: Date.now() - started })}`,
@@ -248,11 +260,25 @@ class RepoIndex {
       const now = Date.now();
       await this.addDay(dayOf(now - DAY_MS));
       await this.addDay(dayOf(now));
+      await this.refreshQuarantine();
       this.lastCatchUp = Date.now();
     })().finally(() => {
       this.catchingUp = null;
     });
     return this.catchingUp;
+  }
+
+  /**
+   * Stops offering blocks found damaged (see block-reports.ts). The list is
+   * re-read at most once a minute unless fresh is asked for.
+   */
+  public async refreshQuarantine(
+    options: { fresh?: boolean } = {},
+  ): Promise<void> {
+    applyQuarantine(
+      this.cache,
+      await quarantinedBlocks(this.backend, this.basePath, options),
+    );
   }
 
   public query(chunkHashes: Buffer, minBlockUsagePercent: number): Buffer {
@@ -305,6 +331,26 @@ function repoIndex(
   }
   repos.set(key, r);
   return r;
+}
+
+/**
+ * A repo's index, loaded: for answering a damaged-block report, which needs
+ * the repo's hash type and applies a new quarantine at once.
+ */
+export async function loadedRepoIndex(
+  backend: StorageBackend,
+  repoId: string,
+  basePath: string,
+): Promise<RepoIndex> {
+  const index = repoIndex(repoId, basePath, backend);
+  if (!index.loaded) {
+    index.loaded = index.load().catch((e) => {
+      index.loaded = null;
+      throw e;
+    });
+  }
+  await index.loaded;
+  return index;
 }
 
 /** Drop every in-memory index (tests). */

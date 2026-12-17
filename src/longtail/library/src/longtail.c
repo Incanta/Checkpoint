@@ -3575,6 +3575,15 @@ int Longtail_InitBlockIndexFromData(
     LONGTAIL_VALIDATE_INPUT(ctx, block_index != 0, return EINVAL)
     LONGTAIL_VALIDATE_INPUT(ctx, data != 0, return EINVAL)
 
+    // The fixed part of the header is read before the chunk count can be
+    // checked against the data, so data shorter than it is refused first:
+    // block files come from storage, which whoever wrote them controls.
+    if (data_size < Longtail_GetBlockIndexDataSize(0))
+    {
+        LONGTAIL_LOG(ctx, LONGTAIL_LOG_LEVEL_WARNING, "Block data (%" PRIu64 " bytes) too small for a block header", data_size)
+        return EBADF;
+    }
+
     char* p = (char*)data;
 
     block_index->m_BlockHash = (TLongtail_Hash*)(void*)p;

@@ -5,6 +5,7 @@ import {
   readFileFromVersionAsync,
   pollReadFileHandle,
   freeReadFileHandle,
+  ReadFileError,
   GetLogLevel,
   type LongtailLogLevel,
 } from "@checkpointvcs/longtail-addon";
@@ -15,6 +16,7 @@ import {
   resolveStorageEndpoints,
   STORAGE_PROTOCOL,
 } from "./storage-options.js";
+import { describeDamagedBlock, reportDamagedBlock } from "./damaged-block.js";
 
 export interface ReadFileWorkspace {
   daemonId: string;
@@ -103,9 +105,24 @@ export async function readFileFromVersion(
     throw new Error("Failed to create async handle for reading file");
   }
 
-  const { data, size } = await pollReadFileHandle(handle);
-
-  freeReadFileHandle(handle);
+  let data: Buffer;
+  let size: number;
+  try {
+    ({ data, size } = await pollReadFileHandle(handle));
+  } catch (e) {
+    if (e instanceof ReadFileError && e.damagedBlock) {
+      // Report it, so the server stops offering it, and say what it found.
+      const report = await reportDamagedBlock(
+        storageTokenResponse.serverUrl,
+        storageTokenResponse.token,
+        e.damagedBlock,
+      );
+      throw new Error(describeDamagedBlock(e.damagedBlock, e.message, report), { cause: e });
+    }
+    throw e;
+  } finally {
+    freeReadFileHandle(handle);
+  }
 
   // Write the raw buffer to disk
   await fs.mkdir(path.dirname(cachePath), { recursive: true });

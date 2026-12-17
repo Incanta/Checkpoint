@@ -14,6 +14,7 @@
 #include "../util/tracking-storage.h"
 #include "../util/progress.h"
 #include "../util/version-index-io.h"
+#include "../util/verifying-block-store.h"
 #include "main.h"
 
 // One pass over a pull: bring the given paths to the content each one has in
@@ -62,6 +63,7 @@ struct ApiStack {
   struct Longtail_BlockStoreAPI* cache_store = nullptr;
   struct Longtail_BlockStoreAPI* prefetch_store = nullptr;
   struct Longtail_BlockStoreAPI* compress_store = nullptr;
+  struct Longtail_BlockStoreAPI* verify_store = nullptr;
   struct Longtail_BlockStoreAPI* lru_store = nullptr;
   struct Longtail_BlockStoreAPI* block_store = nullptr;
   struct Longtail_ChunkerAPI* chunker_api = nullptr;
@@ -71,6 +73,7 @@ struct ApiStack {
     SAFE_DISPOSE_API(block_store);
     SAFE_DISPOSE_API(lru_store);
     SAFE_DISPOSE_API(prefetch_store);
+    SAFE_DISPOSE_API(verify_store);
     SAFE_DISPOSE_API(compress_store);
     SAFE_DISPOSE_API(cache_store);
     SAFE_DISPOSE_API(local_cache_store);
@@ -188,6 +191,13 @@ int PullSelectionSync(
     block_source = apis.cache_store;
   }
   apis.compress_store = Longtail_CreateCompressBlockStoreAPI(block_source, apis.compression_registry);
+  // Checks each decompressed block against its hashes before anything writes
+  // it into files (see verifying-block-store.h).
+  apis.verify_store = CreateVerifyingBlockStoreAPI(
+      apis.compress_store, apis.hash_registry, handle, apis.cache_storage_api, CachePath);
+  if (!apis.verify_store) {
+    return Fail(handle, ENOMEM, "Failed to create the block check");
+  }
   // Reads blocks ahead of Longtail_ChangeVersion and keeps a block that is read
   // again (see prefetch-block-store.h). It is the top of the stack, so every
   // read reaches it, and above decompression, so its threads decompress too.
@@ -198,14 +208,14 @@ int PullSelectionSync(
       CheckpointEnvUint32("CHECKPOINT_PULL_PREFETCH_THREADS", DEFAULT_PULL_PREFETCH_THREADS, 1, 64);
   if (prefetch_budget > 0) {
     apis.prefetch_store = CreatePrefetchBlockStoreAPI(
-        apis.compress_store, prefetch_budget, prefetch_threads, PrefetchSpillRoot(LocalRootPath).c_str());
+        apis.verify_store, prefetch_budget, prefetch_threads, PrefetchSpillRoot(LocalRootPath).c_str());
     if (!apis.prefetch_store) {
       return Fail(handle, ENOMEM, "Failed to create the download read-ahead");
     }
   } else {
     // Without the read-ahead, the share store hands a block in use to every job
     // that asks for it; the read-ahead does that itself, and must see every read.
-    apis.lru_store = Longtail_CreateLRUBlockStoreAPI(apis.compress_store, 32);
+    apis.lru_store = Longtail_CreateLRUBlockStoreAPI(apis.verify_store, 32);
     apis.block_store = Longtail_CreateShareBlockStoreAPI(apis.lru_store);
   }
   struct Longtail_BlockStoreAPI* top_store = apis.prefetch_store ? apis.prefetch_store : apis.block_store;
@@ -355,6 +365,7 @@ int PullSelectionSync(
     return 0;
   }
 
+  VerifyingBlockStore_SetHashIdentifier(apis.verify_store, hash_identifier);
   struct Longtail_HashAPI* hash_api = nullptr;
   int err = apis.hash_registry->GetHashAPI(apis.hash_registry, hash_identifier, &hash_api);
   if (err) return Fail(handle, err, "Failed to get hash API");
@@ -482,7 +493,10 @@ int PullSelectionSync(
       complete_sizes.emplace(asset_paths[a], asset_sizes[a]);
     }
     WritePullRecord(apis.file_storage_api, LocalRootPath, &complete_sizes);
-    return Fail(handle, err, "Failed to update version");
+    handle->error = err;
+    SetHandleReadFailureStep(handle, "Failed to update version");
+    handle->settled = 1;
+    return handle->error;
   }
 
   const long long downloadEndMs = elapsedMs();

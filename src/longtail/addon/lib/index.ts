@@ -70,6 +70,11 @@ interface HandleStatus {
   progressTotal: number;
   progressDone: number;
   needsTokenRefresh: boolean;
+  /**
+   * A block a read found in storage that does not match its hashes ("0x" and
+   * 16 hex digits), or null. The read failed on it; the caller reports it.
+   */
+  damagedBlock: string | null;
 }
 
 /** Opaque native handle; do not inspect directly */
@@ -85,6 +90,8 @@ interface LongtailAddonNative {
   indexCacheQuery(cache: IndexCacheHandle, chunkHashes: Buffer, minBlockUsagePercent: number): Buffer;
   indexCacheSerialize(cache: IndexCacheHandle): Buffer;
   indexCacheStats(cache: IndexCacheHandle): { blocks: number; chunks: number };
+  indexCacheQuarantine(cache: IndexCacheHandle, blockHash: string): void;
+  checkBlockData(blockHash: string, data: Buffer, hashIdentifier: number): string | null;
   getExistingStoreIndex(storeIndex: Buffer, chunkHashes: Buffer, minBlockUsagePercent: number): Buffer;
   versionIndexChunkHashes(versionIndex: Buffer): Buffer;
   storeBlockMapAsync(options: StoreBlockMapAsyncOptions): NativeHandle;
@@ -394,6 +401,29 @@ export function indexCacheStats(cache: IndexCacheHandle): { blocks: number; chun
   return addon.indexCacheStats(cache);
 }
 
+/**
+ * Stops offering a block found damaged ("0x" and 16 hex digits): queries skip
+ * it and serialization drops it, whichever segments list it.
+ */
+export function indexCacheQuarantine(cache: IndexCacheHandle, blockHash: string): void {
+  addon.indexCacheQuarantine(cache, blockHash);
+}
+
+/**
+ * Checks a block file, as stored, against the block hash it is stored under
+ * ("0x" and 16 hex digits): its header, its chunk list, and every chunk
+ * after decompression. Hashes are computed with hashIdentifier, the repo's
+ * hash type (a block naming another type fails); 0 uses the block's own.
+ * Null for a sound block, otherwise what is wrong.
+ */
+export function checkBlockData(
+  blockHash: string,
+  data: Buffer,
+  hashIdentifier: number,
+): string | null {
+  return addon.checkBlockData(blockHash, data, hashIdentifier);
+}
+
 /** Longtail_GetExistingStoreIndex over a whole serialized store index. */
 export function getExistingStoreIndex(
   storeIndex: Buffer,
@@ -555,6 +585,18 @@ export async function pollHandle(
  * freeReadFileHandle(handle);
  * ```
  */
+/** A failed single-file read, with the damaged block it hit, if any. */
+export class ReadFileError extends Error {
+  public constructor(
+    message: string,
+    /** A block in storage that does not match its hashes ("0x" and 16 hex digits). */
+    public readonly damagedBlock: string | null,
+  ) {
+    super(message);
+    this.name = "ReadFileError";
+  }
+}
+
 export async function pollReadFileHandle(
   handle: NativeHandle,
   options: PollOptions = {},
@@ -574,8 +616,9 @@ export async function pollReadFileHandle(
 
     if (status.completed) {
       if (status.error !== 0) {
-        throw new Error(
+        throw new ReadFileError(
           `ReadFileFromVersion failed: ${status.currentStep} (error: ${status.error})`,
+          status.damagedBlock,
         );
       }
 

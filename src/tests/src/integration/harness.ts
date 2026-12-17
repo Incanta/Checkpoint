@@ -293,6 +293,8 @@ export interface PullOutcome {
   step: string;
   /** The handle's result JSON, when the pass produced one. */
   result: Record<string, unknown> | null;
+  /** A block the pass found damaged in storage, or null. */
+  damagedBlock: string | null;
 }
 
 /**
@@ -356,6 +358,7 @@ export async function nativePull(
       error: status.error,
       step: status.currentStep,
       result: result && typeof result === "object" ? result : null,
+      damagedBlock: status.damagedBlock ?? null,
     };
   } finally {
     freeHandle(handle);

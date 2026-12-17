@@ -17,6 +17,7 @@ import {
 import { makeAppCaller } from "../harness/caller";
 import { setConfig } from "../harness/config";
 import {
+  hostedHashingProblem,
   longtailParamsProblem,
   repoLongtailParams,
 } from "~/server/longtail-params";
@@ -60,6 +61,16 @@ describe("longtailParamsProblem", () => {
     for (const compressionAlgo of ["none", "lz4", "zstd_max", "brotli_text"]) {
       expect(longtailParamsProblem({ ...VALID, compressionAlgo })).toBeNull();
     }
+  });
+});
+
+describe("hostedHashingProblem", () => {
+  it("refuses meow, which is not cryptographic, only in r2 mode", () => {
+    expect(hostedHashingProblem("meow", "r2")).toMatch(/meow/);
+    expect(hostedHashingProblem("meow", "local")).toBeNull();
+    expect(hostedHashingProblem("meow", "s3")).toBeNull();
+    expect(hostedHashingProblem("blake3", "r2")).toBeNull();
+    expect(hostedHashingProblem("blake2", "r2")).toBeNull();
   });
 });
 

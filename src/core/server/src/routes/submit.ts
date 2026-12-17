@@ -10,13 +10,6 @@ import {
 import { createHash } from "crypto";
 import config from "@incanta/config";
 import { CreateApiClientAuthManual } from "@checkpointvcs/common";
-import {
-  storeBlockMapAsync,
-  pollHandle,
-  freeHandle,
-  GetLogLevel,
-  type LongtailLogLevel,
-} from "@checkpointvcs/longtail-addon";
 import { Router, type RequestHandler } from "express";
 import multer from "multer";
 import { storeBlockMap } from "../storage/block-maps.js";
@@ -26,6 +19,12 @@ import {
   readStoreIndexSummary,
 } from "../storage/store-index-format.js";
 import { writeSegment } from "../storage/index-segments.js";
+import {
+  blockHashFromSummary,
+  liftQuarantineIfRepaired,
+  quarantinedBlocks,
+  writeUploadRecord,
+} from "../storage/block-reports.js";
 import { verifyRepoToken, type RepoTokenResult } from "../utils/repo-token.js";
 import { Logger } from "../logging.js";
 
@@ -247,6 +246,43 @@ export function routeSubmit(): Router {
       // and every block it names exists) and stored before anything records
       // the changelist; a submit whose map does not check out is refused.
       if (blockMapFile?.buffer && payload.versionIndex) {
+        // A block found damaged is kept out of the dedup index, so a submit
+        // only names one if its client packed a block under the same name and
+        // uploaded it. Where a block can be overwritten, that upload replaced
+        // the damaged copy, and the quarantine is lifted. Under a bucket lock
+        // the upload was taken for already stored, leaving the damaged copy in
+        // place: refuse instead of recording a changelist that cannot be read.
+        try {
+          const backend = await getStorageBackend({
+            bucket: `checkpoint-${claims.repoId}`,
+          });
+          const quarantined = await timed("quarantineMs", () =>
+            quarantinedBlocks(backend, basePath),
+          );
+          if (quarantined.size > 0) {
+            const map = readStoreIndexSummary(blockMapFile.buffer);
+            for (const block of map.blocks.keys()) {
+              const name = blockHashFromSummary(block);
+              if (
+                quarantined.has(name) &&
+                !(await liftQuarantineIfRepaired(
+                  backend,
+                  basePath,
+                  name,
+                  map.hashIdentifier,
+                ))
+              ) {
+                const problem = `Block ${name} was found damaged and cannot be reused; change the submit (for example, add or remove a file) so its content is packed differently`;
+                Logger.error(`[Submit] ${problem}`);
+                res.status(409).send(problem);
+                return;
+              }
+            }
+          }
+        } catch (e: any) {
+          res.status(400).send(`The block map could not be read: ${e.message}`);
+          return;
+        }
         const problem = await timed("blockMapMs", () =>
           storeBlockMap(
             claims.repoId,
@@ -323,13 +359,21 @@ export function routeSubmit(): Router {
             const backend = await getStorageBackend({
               bucket: `checkpoint-${claims.repoId}`,
             });
-            await writeSegment(
+            const segmentKey = await writeSegment(
               backend,
               claims.repoId,
               basePath,
               Buffer.from(storeIndexBuffer),
               missing.blocks.size,
             );
+            // Who uploaded these blocks, for when one turns out damaged.
+            if (segmentKey) {
+              await writeUploadRecord(backend, basePath, segmentKey, {
+                userId: claims.userId,
+                versionIndex: payload.versionIndex,
+                blocks: [...missing.blocks.keys()].map(blockHashFromSummary),
+              });
+            }
           });
         } catch (e: any) {
           Logger.error(`[Submit] Could not write index segment: ${e.message}`);

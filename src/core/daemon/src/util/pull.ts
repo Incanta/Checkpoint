@@ -40,6 +40,7 @@ import { existsSync, promises as fs } from "fs";
 import path from "path";
 import { homedir } from "os";
 import { Logger } from "../logging.js";
+import { describeDamagedBlock, reportDamagedBlock } from "./damaged-block.js";
 import { DaemonConfig } from "../daemon-config.js";
 import { StageTimer } from "./stage-timer.js";
 import { workspacePathKey } from "./volume.js";
@@ -623,6 +624,34 @@ async function pullOnce(
     nativeStepAt = now;
   };
 
+  // A pass that failed on a block in storage that does not match its hashes:
+  // report it, so the server stops offering it, and say what it found.
+  const damagedBlockStep = async (status: {
+    damagedBlock?: string | null;
+    currentStep: string;
+  }) => {
+    if (!status.damagedBlock) return status.currentStep;
+    // A fresh token: a long pull can outlast the one it started with.
+    const fresh = await client.storage.getToken
+      .query({
+        clientProtocol: STORAGE_PROTOCOL,
+        repoId: workspace.repoId,
+        write: false,
+      })
+      .then((t) => resolveStorageEndpoints(t))
+      .catch(() => storageTokenResponse);
+    const report = await reportDamagedBlock(
+      fresh.serverUrl,
+      fresh.token,
+      status.damagedBlock,
+    );
+    return describeDamagedBlock(
+      status.damagedBlock,
+      status.currentStep,
+      report,
+    );
+  };
+
   // Polling shared by both native paths.
   const pollNative = async (handle: any) => {
     const pollOptions: Parameters<typeof pollHandle>[1] = {
@@ -741,7 +770,7 @@ async function pullOnce(
           Logger.error(
             `Pull failed with exit code: ${status.error} and last step ${status.currentStep}`,
           );
-          lastStep = status.currentStep;
+          lastStep = await damagedBlockStep(status);
           errored = true;
         }
       }
@@ -835,6 +864,7 @@ async function pullOnce(
     freeHandle(handle);
 
     if (status.error !== 0) {
+      if (status.damagedBlock) lastStep = await damagedBlockStep(status);
       errored = true;
       break;
     }

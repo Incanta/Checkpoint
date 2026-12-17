@@ -7,6 +7,11 @@
 #include <inttypes.h>
 #include <string.h>
 
+// The largest uncompressed block this store will allocate for. Blocks are cut
+// at the target block size (8 MiB by default); this leaves ample room for any
+// configured size while refusing a header that asks for gigabytes.
+#define LONGTAIL_COMPRESSBLOCKSTORE_MAX_BLOCK_DATA_SIZE (512u * 1024u * 1024u)
+
 struct CompressBlockStoreAPI
 {
     struct Longtail_BlockStoreAPI m_BlockStoreAPI;
@@ -298,10 +303,26 @@ static int DecompressBlock(
 
     uint32_t chunk_count = *compressed_stored_block->m_BlockIndex->m_ChunkCount;
     uint32_t block_index_data_size = (uint32_t)Longtail_GetBlockIndexDataSize(chunk_count);
+    // The sizes below come from the block itself, which whoever wrote it to
+    // the store controls: a compressed size past the end of the data would
+    // have the decompressor read beyond the buffer, and an absurd uncompressed
+    // size would be allocated as asked.
+    if (compressed_stored_block->m_BlockChunksDataSize < sizeof(uint32_t) * 2)
+    {
+        LONGTAIL_LOG(ctx, LONGTAIL_LOG_LEVEL_ERROR, "Compressed block data too small (%u bytes)", compressed_stored_block->m_BlockChunksDataSize)
+        return EBADF;
+    }
     uint32_t* header_ptr = (uint32_t*)compressed_stored_block->m_BlockData;
     void* compressed_chunks_data = &header_ptr[2];
     uint32_t uncompressed_size = header_ptr[0];
     uint32_t compressed_size = header_ptr[1];
+    if (compressed_size > compressed_stored_block->m_BlockChunksDataSize - sizeof(uint32_t) * 2 ||
+        uncompressed_size > LONGTAIL_COMPRESSBLOCKSTORE_MAX_BLOCK_DATA_SIZE)
+    {
+        LONGTAIL_LOG(ctx, LONGTAIL_LOG_LEVEL_ERROR, "Compressed block header sizes out of range (compressed %u of %u bytes, uncompressed %u)",
+            compressed_size, compressed_stored_block->m_BlockChunksDataSize, uncompressed_size)
+        return EBADF;
+    }
 
     uint32_t uncompressed_block_data_size = block_index_data_size + uncompressed_size;
     size_t uncompressed_stored_block_size = Longtail_GetStoredBlockSize(uncompressed_block_data_size);

@@ -123,6 +123,9 @@ int IndexCache_Add(IndexCache* cache, const void* buffer, size_t size, uint32_t*
 int IndexCache_Query(IndexCache* cache, const uint64_t* chunks, uint32_t chunk_count, uint32_t min_block_usage_percent, void** out_buffer, size_t* out_size);
 int IndexCache_Serialize(IndexCache* cache, void** out_buffer, size_t* out_size);
 void IndexCache_Stats(IndexCache* cache, uint32_t* out_blocks, uint32_t* out_chunks);
+void IndexCache_Quarantine(IndexCache* cache, uint64_t block_hash);
+bool Wrapper_ParseBlockHash(const char* text, uint64_t* out_hash);
+int Wrapper_CheckBlockData(uint32_t expected_hash_identifier, uint64_t block_hash, const void* data, size_t size, char* out_problem, size_t problem_capacity);
 int Wrapper_GetExistingStoreIndex(const void* store_index_buffer, size_t store_index_size, const uint64_t* chunks, uint32_t chunk_count, uint32_t min_block_usage_percent, void** out_buffer, size_t* out_size);
 void Wrapper_FreeBuffer(void* buffer);
 int Wrapper_VersionIndexChunkHashes(const void* version_index_buffer, size_t version_index_size, void** out_buffer, size_t* out_size);
@@ -489,6 +492,47 @@ static Napi::Value NapiIndexCacheStats(const Napi::CallbackInfo& info) {
   return out;
 }
 
+// Block hashes cross into JS as "0x" and 16 hex digits, the way block file
+// names spell them.
+static bool BlockHashArg(Napi::Env env, const Napi::Value& value, uint64_t* out_hash) {
+  if (value.IsString() && Wrapper_ParseBlockHash(value.As<Napi::String>().Utf8Value().c_str(), out_hash)) {
+    return true;
+  }
+  Napi::TypeError::New(env, "Expected a block hash like 0x0123456789abcdef").ThrowAsJavaScriptException();
+  return false;
+}
+
+static Napi::Value NapiIndexCacheQuarantine(const Napi::CallbackInfo& info) {
+  Napi::Env env = info.Env();
+  IndexCache* cache = info[0].As<Napi::External<IndexCache>>().Data();
+  uint64_t block_hash = 0;
+  if (!BlockHashArg(env, info[1], &block_hash)) return env.Undefined();
+  IndexCache_Quarantine(cache, block_hash);
+  return env.Undefined();
+}
+
+// checkBlockData(blockHash, data, hashIdentifier): null for a sound block,
+// otherwise what is wrong with it. hashIdentifier is the repo's hash type (0
+// for the block header's own). Synchronous; one block at a time.
+static Napi::Value NapiCheckBlockData(const Napi::CallbackInfo& info) {
+  Napi::Env env = info.Env();
+  uint64_t block_hash = 0;
+  if (!BlockHashArg(env, info[0], &block_hash)) return env.Undefined();
+  if (info.Length() < 2 || !info[1].IsBuffer()) {
+    Napi::TypeError::New(env, "Expected the block file as a Buffer").ThrowAsJavaScriptException();
+    return env.Undefined();
+  }
+  Napi::Buffer<uint8_t> data = info[1].As<Napi::Buffer<uint8_t>>();
+  const uint32_t hash_identifier =
+      info.Length() > 2 && info[2].IsNumber() ? info[2].As<Napi::Number>().Uint32Value() : 0;
+  char problem[256];
+  int result = Wrapper_CheckBlockData(hash_identifier, block_hash, data.Data(), data.Length(), problem, sizeof(problem));
+  if (result == 0) return env.Null();
+  if (result == 1) return Napi::String::New(env, problem);
+  Napi::Error::New(env, "checkBlockData failed with error " + std::to_string(result)).ThrowAsJavaScriptException();
+  return env.Undefined();
+}
+
 static Napi::Value NapiVersionIndexChunkHashes(const Napi::CallbackInfo& info) {
   Napi::Buffer<uint8_t> vi = info[0].As<Napi::Buffer<uint8_t>>();
   void* data = nullptr;
@@ -748,6 +792,9 @@ static Napi::Value NapiGetHandleStatus(const Napi::CallbackInfo& info) {
   result.Set("progressTotal", Napi::Number::New(env, handle->progressTotal));
   result.Set("progressDone", Napi::Number::New(env, handle->progressDone));
   result.Set("needsTokenRefresh", Napi::Boolean::New(env, handle->needsTokenRefresh != 0));
+  // Set when a read found a block in storage that does not match its hashes.
+  std::string damaged(handle->damagedBlock, strnlen(handle->damagedBlock, sizeof(handle->damagedBlock)));
+  result.Set("damagedBlock", damaged.empty() ? env.Null() : Napi::String::New(env, damaged));
 
   return result;
 }
@@ -988,6 +1035,8 @@ static Napi::Object Init(Napi::Env env, Napi::Object exports) {
   exports.Set("indexCacheQuery", Napi::Function::New(env, NapiIndexCacheQuery));
   exports.Set("indexCacheSerialize", Napi::Function::New(env, NapiIndexCacheSerialize));
   exports.Set("indexCacheStats", Napi::Function::New(env, NapiIndexCacheStats));
+  exports.Set("indexCacheQuarantine", Napi::Function::New(env, NapiIndexCacheQuarantine));
+  exports.Set("checkBlockData", Napi::Function::New(env, NapiCheckBlockData));
   exports.Set("getExistingStoreIndex", Napi::Function::New(env, NapiGetExistingStoreIndex));
   exports.Set("versionIndexChunkHashes", Napi::Function::New(env, NapiVersionIndexChunkHashes));
   exports.Set("storeBlockMapAsync", Napi::Function::New(env, NapiStoreBlockMapAsync));
