@@ -56,11 +56,20 @@ export function getR2Endpoint(): string {
   return `https://${accountId}.r2.cloudflarestorage.com`;
 }
 
+/**
+ * Short-lived S3 credentials for one bucket, limited to keys under
+ * `prefixes`. Always pass prefixes: without them the credentials cover the
+ * whole bucket.
+ */
 export async function createR2TempCredentials(
   bucketName: string,
   permission: "object-read-write" | "object-read-only",
   ttlSeconds: number,
+  prefixes: string[],
 ): Promise<R2TempCredentials> {
+  if (prefixes.length === 0) {
+    throw new Error("R2 credentials must be scoped to at least one prefix");
+  }
   const accountId = config.get<string>("storage.r2.account-id");
   const apiToken = await config.getWithSecrets<string>("storage.r2.api-token");
   const parentAccessKeyId = await config.getWithSecrets<string>(
@@ -80,6 +89,7 @@ export async function createR2TempCredentials(
         parentAccessKeyId,
         permission,
         ttlSeconds,
+        prefixes,
       }),
     },
   );
@@ -121,7 +131,7 @@ export async function createR2Bucket(bucketName: string): Promise<void> {
   );
 
   if (response.status === 409) {
-    // Bucket already exists — that's fine
+    // Bucket already exists: that's fine
     return;
   }
 
@@ -150,7 +160,7 @@ export async function deleteR2Bucket(bucketName: string): Promise<boolean> {
   );
 
   if (response.status === 404) {
-    // Bucket doesn't exist — already cleaned up
+    // Bucket doesn't exist, so it is already cleaned up
     return true;
   }
 
@@ -158,7 +168,7 @@ export async function deleteR2Bucket(bucketName: string): Promise<boolean> {
     return true;
   }
 
-  // Bucket might not be empty — log the error
+  // Bucket might not be empty: log the error
   const data = (await response.json()) as R2DeleteBucketResponse;
   const errorMsg =
     data.errors?.map((e) => e.message).join(", ") ?? response.statusText;

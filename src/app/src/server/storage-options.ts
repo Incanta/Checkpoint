@@ -7,6 +7,7 @@ import {
   getR2Endpoint,
   createR2TempCredentials,
 } from "~/server/r2-service";
+import { clientR2Prefixes } from "~/server/r2-scope";
 
 /**
  * Build the addon storage options for a server-side (app) read/write of a repo's
@@ -33,6 +34,7 @@ export async function buildAddonStorageOptions(
       repo.r2BucketName,
       write ? "object-read-write" : "object-read-only",
       expirationSeconds,
+      clientR2Prefixes(repo),
     );
     return {
       storageType: "s3",

@@ -14,6 +14,7 @@ import {
   createR2TempCredentials,
   getBucketUsageR2,
 } from "~/server/r2-service";
+import { clientR2Prefixes } from "~/server/r2-scope";
 
 /**
  * The storage protocol clients must speak. 3: submits ask the core server
@@ -84,7 +85,8 @@ export const storageRouter = createTRPCRouter({
       // What this repo's submits use, the same for every client.
       const longtail = await repoLongtailParams(ctx.db, repo);
 
-      // R2: the client talks to R2 directly with scoped STS temp credentials.
+      // R2: the client talks to R2 directly with temp credentials scoped to
+      // the repo's content prefixes.
       if (isR2Enabled()) {
         if (!repo.r2BucketName) {
           throw new TRPCError({
@@ -97,6 +99,7 @@ export const storageRouter = createTRPCRouter({
           repo.r2BucketName,
           input.write ? "object-read-write" : "object-read-only",
           expirationSeconds,
+          clientR2Prefixes(repo),
         );
 
         return {

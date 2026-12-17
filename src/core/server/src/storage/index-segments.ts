@@ -1,13 +1,8 @@
-// The repo's dedup index, as immutable segments instead of one store.lsi.
+// The repo's dedup index, as immutable segments.
 //
-// A submit needs to know which of its chunks the store already has. That was
-// the repo-wide store.lsi: every submitting client downloaded it whole, and
-// the server read, merged, and rewrote it whole on every submit under a
-// repo-wide lock. It grows with the repo, so every submit cost more than the
-// last.
-//
-// Now each submit writes one immutable segment (the blocks it uploaded) and
-// nothing else, with no lock. Servers keep a repo's index in memory (a
+// A submit needs to know which of its chunks the store already has. Each
+// submit writes one immutable segment (the blocks it uploaded) and nothing
+// else, with no lock. Servers keep a repo's index in memory (a
 // native IndexCache) and answer existing-content queries from it.
 //
 // Storage layout, under a repo's base path:
@@ -22,10 +17,11 @@
 // while only answers that some chunks are missing, and the client uploads
 // them again: staleness costs bytes, never correctness.
 //
-// Every name carries a MAC over the repo and the content hash. In r2 mode
-// clients hold bucket-wide credentials and could write objects here; a name
+// Every name carries a MAC over the repo and the content hash, and a name
 // that does not verify is ignored, so a forged segment cannot make a submit
-// skip uploading chunks the store does not have.
+// skip uploading chunks the store does not have. In r2 mode the app scopes
+// client credentials to the repo's chunks/ and versions/ prefixes, so clients
+// cannot write here at all; the MAC is the defense if they ever could.
 
 import { createHash, createHmac } from "crypto";
 import config from "@incanta/config";
@@ -40,8 +36,6 @@ import {
 import type { StorageBackend } from "./backend.js";
 import { storageSigningKey } from "../utils/signing-key.js";
 import { Logger } from "../logging.js";
-import { storeBlockMap } from "./block-maps.js";
-import { migrateRepoInBackground } from "./index-migration.js";
 import { withLease } from "./lease.js";
 
 export const INDEX_KEY_ENV = "CHECKPOINT_STORAGE_INDEX_KEY";
@@ -199,7 +193,7 @@ class RepoIndex {
     }
   }
 
-  /** Cold load: the base (or the legacy store.lsi), then later segments. */
+  /** Cold load: the base, if one verifies, then later segments. */
   public async load(): Promise<void> {
     const started = Date.now();
     let watermark: string | null = null;
@@ -223,13 +217,6 @@ class RepoIndex {
         );
       }
     }
-    if (watermark === null) {
-      // No base yet: the store index from before segments, written only by
-      // servers, is the base.
-      const legacy = await this.backend.getBuffer(`${this.basePath}/store.lsi`);
-      if (legacy) this.add(legacy);
-    }
-
     // Segments after the watermark. The day before it is read again, since
     // a segment can land in a bucket a compactor had already listed.
     const days = new Set(
@@ -389,9 +376,8 @@ export interface ExistingContentAnswer {
 
 /**
  * Which of `chunkHashes` (little-endian u64s) the store already has, as the
- * store index of the blocks to reuse. Exactly the answer the old client-side
- * lookup against store.lsi gave, minus anything this server has not caught up
- * with yet.
+ * store index of the blocks to reuse, minus anything this server has not
+ * caught up with yet.
  */
 export async function existingContent(
   backend: StorageBackend,
@@ -403,24 +389,11 @@ export async function existingContent(
 ): Promise<ExistingContentAnswer> {
   const index = repoIndex(repoId, basePath, backend);
   if (!index.loaded) {
-    index.loaded = index
-      .load()
-      .then(() => {
-        // Versions from before block maps get theirs now, in the background.
-        void migrateRepoInBackground({
-          backend,
-          repoId,
-          basePath,
-          query: (hashes) => index.query(hashes, 0),
-          storeBlockMap: (versionIndex, blockMap) =>
-            storeBlockMap(repoId, basePath, versionIndex, blockMap),
-        });
-      })
-      .catch((e) => {
-        // Let the next request try again.
-        index.loaded = null;
-        throw e;
-      });
+    index.loaded = index.load().catch((e) => {
+      // Let the next request try again.
+      index.loaded = null;
+      throw e;
+    });
   }
   const timeout = options.coldLoadTimeoutMs ?? 60_000;
   const ready = await Promise.race([
