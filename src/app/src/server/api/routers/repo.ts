@@ -11,7 +11,9 @@ import {
   isR2Enabled,
   createR2Bucket,
   deleteR2Bucket,
+  setR2BucketLocks,
 } from "~/server/r2-service";
+import { lockedR2Prefixes } from "~/server/r2-scope";
 import {
   RepoAccess,
   type OrgUser,
@@ -117,6 +119,7 @@ async function rollbackRepoCreation(
   }
   if (created.r2Bucket) {
     try {
+      await setR2BucketLocks(created.r2Bucket, []);
       await deleteR2Bucket(created.r2Bucket);
     } catch (error) {
       Logger.warn(
@@ -255,6 +258,12 @@ export const repoRouter = createTRPCRouter({
           const bucketName = `checkpoint-${repo.id}`;
           await createR2Bucket(bucketName);
           created.r2Bucket = bucketName;
+          // Before anyone can get credentials for it, so no stored block or
+          // version is ever unprotected.
+          await setR2BucketLocks(
+            bucketName,
+            lockedR2Prefixes({ id: repo.id, orgId: input.orgId }),
+          );
           await ctx.db.repo.update({
             where: { id: repo.id },
             data: { r2BucketName: bucketName },

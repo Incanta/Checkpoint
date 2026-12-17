@@ -18,7 +18,11 @@ import { createTestDb, type TestDb } from "../harness/db";
 import { makeOrg, makeRepo, makeUser, type TestUser } from "../harness/fixtures";
 import { makeAppCaller } from "../harness/caller";
 import * as r2Service from "~/server/r2-service";
-import { clientR2Prefixes } from "~/server/r2-scope";
+import {
+  clientR2Prefixes,
+  lockedR2Prefixes,
+  r2LockConfiguration,
+} from "~/server/r2-scope";
 import { buildAddonStorageOptions } from "~/server/storage-options";
 
 describe("clientR2Prefixes", () => {
@@ -46,6 +50,39 @@ describe("clientR2Prefixes", () => {
     ]) {
       expect(covered(key)).toBe(false);
     }
+  });
+});
+
+describe("bucket lock rules", () => {
+  it("lock exactly the prefixes clients can write", () => {
+    const repo = { id: "repo1", orgId: "org1" };
+    expect(lockedR2Prefixes(repo)).toEqual(clientR2Prefixes(repo));
+  });
+
+  it("are one indefinite rule per prefix, with distinct ids", () => {
+    const config = r2LockConfiguration(
+      lockedR2Prefixes({ id: "repo1", orgId: "org1" }),
+    );
+    expect(config).toEqual({
+      rules: [
+        {
+          id: "checkpoint-chunks",
+          enabled: true,
+          prefix: "org1/repo1/chunks/",
+          condition: { type: "Indefinite" },
+        },
+        {
+          id: "checkpoint-versions",
+          enabled: true,
+          prefix: "org1/repo1/versions/",
+          condition: { type: "Indefinite" },
+        },
+      ],
+    });
+  });
+
+  it("are empty when lifted", () => {
+    expect(r2LockConfiguration([])).toEqual({ rules: [] });
   });
 });
 

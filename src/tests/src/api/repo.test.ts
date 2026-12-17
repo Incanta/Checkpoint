@@ -207,6 +207,45 @@ describe("repo router", () => {
         ).not.toHaveBeenCalled();
       });
 
+      it("locks an R2 repo's blocks and versions as soon as its bucket exists", async () => {
+        vi.mocked(r2Service.isR2Enabled).mockReturnValueOnce(true);
+        const { org, caller } = await adminAndOrg();
+
+        const repo = await caller.repo.createRepo({
+          name: "locked",
+          orgId: org.id,
+        });
+
+        const [bucket] = vi.mocked(r2Service.createR2Bucket).mock.calls[0]!;
+        expect(vi.mocked(r2Service.setR2BucketLocks)).toHaveBeenCalledWith(
+          bucket,
+          [`${org.id}/${repo.id}/chunks/`, `${org.id}/${repo.id}/versions/`],
+        );
+        expect(
+          vi.mocked(r2Service.setR2BucketLocks).mock.invocationCallOrder[0]!,
+        ).toBeGreaterThan(
+          vi.mocked(r2Service.createR2Bucket).mock.invocationCallOrder[0]!,
+        );
+      });
+
+      it("rolls back, bucket included, when the bucket cannot be locked", async () => {
+        vi.mocked(r2Service.isR2Enabled).mockReturnValueOnce(true);
+        vi.mocked(r2Service.setR2BucketLocks).mockRejectedValueOnce(
+          new Error("Failed to set lock rules: Authentication error"),
+        );
+        const { org, caller } = await adminAndOrg();
+
+        await expect(
+          caller.repo.createRepo({ name: "doomed", orgId: org.id }),
+        ).rejects.toMatchObject({ code: "INTERNAL_SERVER_ERROR" });
+
+        await expectNothingLeft(org.id, "doomed");
+        const [bucket] = vi.mocked(r2Service.createR2Bucket).mock.calls[0]!;
+        expect(vi.mocked(r2Service.deleteR2Bucket)).toHaveBeenCalledWith(
+          bucket,
+        );
+      });
+
       it("removes the R2 bucket it made when a later step fails", async () => {
         vi.mocked(r2Service.isR2Enabled).mockReturnValueOnce(true);
         storageServerDown();
@@ -223,6 +262,12 @@ describe("repo router", () => {
         const [bucket] = vi.mocked(r2Service.createR2Bucket).mock.calls[0]!;
         expect(vi.mocked(r2Service.deleteR2Bucket)).toHaveBeenCalledWith(
           bucket,
+        );
+        // The bucket was locked when it was made, and a locked bucket cannot
+        // be emptied, so the rollback lifts the locks first.
+        expect(vi.mocked(r2Service.setR2BucketLocks)).toHaveBeenLastCalledWith(
+          bucket,
+          [],
         );
       });
 

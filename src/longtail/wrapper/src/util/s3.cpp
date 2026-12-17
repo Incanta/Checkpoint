@@ -667,6 +667,10 @@ static void S3UploadBuffer(struct S3StorageAPI* s3_api, const char* path, const 
     return S3HttpPut(url, s3_api->m_Region, s3_api->m_AccessKeyId, s3_api->m_SecretAccessKey, s3_api->m_SessionToken,
                      buffer.data(), buffer.size());
   });
+  if (!refresh_err && IsAlreadyStoredUnderLock(r.status_code, r.body)) {
+    LONGTAIL_LOG(ctx, LONGTAIL_LOG_LEVEL_DEBUG, "S3StorageAPI_CloseFile: %s is already stored under a bucket lock", path)
+    return;
+  }
   if (r.status_code < 200 || r.status_code >= 300) {
     LONGTAIL_LOG(ctx, LONGTAIL_LOG_LEVEL_ERROR, "S3StorageAPI_CloseFile: PUT failed HTTP %ld, curl_error: %s, path: %s",
                  r.status_code, r.error.c_str(), path)

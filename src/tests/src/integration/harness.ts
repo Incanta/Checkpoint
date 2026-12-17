@@ -366,8 +366,14 @@ export async function nativePull(
 export type FaultAction =
   /** Forward it to the real gateway and relay the answer. */
   | "pass"
-  /** Answer with this status without forwarding. */
-  | { status: number }
+  /**
+   * Answer with this status (and body, if given) without forwarding. With
+   * `afterForwarding`, forward it first and then answer this way instead of
+   * relaying the real answer: what a client sees when the store keeps the
+   * object but refuses the write, as an R2 bucket lock does for an object it
+   * already holds.
+   */
+  | { status: number; body?: string; afterForwarding?: boolean }
   /** Drop the connection without answering, as a network failure would. */
   | "reset"
   /**
@@ -516,8 +522,9 @@ export async function startFaultProxy(
           res.end(method === "HEAD" ? undefined : action.respond);
           return;
         }
-        if (action !== "pass") {
-          res.writeHead(action.status).end("injected fault");
+        const override = action !== "pass" ? action : undefined;
+        if (override && !override.afterForwarding) {
+          res.writeHead(override.status).end(override.body ?? "injected fault");
           return;
         }
 
@@ -577,6 +584,10 @@ export async function startFaultProxy(
           forward.on("error", reject);
           forward.end(requestBody);
         });
+        if (override) {
+          res.writeHead(override.status).end(override.body ?? "injected fault");
+          return;
+        }
         // A HEAD carries the object's size in Content-Length with no body, and
         // the addon's GetSize reads it, so it has to be relayed as given.
         const contentLength =

@@ -2,7 +2,8 @@ import config from "@incanta/config";
 import { TRPCError } from "@trpc/server";
 import { type PrismaClient } from "@prisma/client";
 import { deleteRepoDirectory } from "~/server/storage-service";
-import { deleteR2Bucket } from "~/server/r2-service";
+import { deleteR2Bucket, setR2BucketLocks } from "~/server/r2-service";
+import { lockedR2Prefixes } from "~/server/r2-scope";
 import { Logger } from "~/server/logging";
 import { TimeManager } from "~/server/time";
 
@@ -134,6 +135,13 @@ export async function restoreDeletedRepo(db: PrismaClient, repoId: string) {
     });
   }
 
+  // A purge that lifted the bucket's locks and then failed to delete it
+  // leaves the content unprotected; a restored repo gets its locks back
+  // before anyone can write to it again.
+  if (repo.r2BucketName) {
+    await setR2BucketLocks(repo.r2BucketName, lockedR2Prefixes(repo));
+  }
+
   const restored = await db.repo.update({
     where: { id: repo.id },
     data: { name, deletedAt: null, deletedBy: null },
@@ -178,11 +186,17 @@ export async function purgeDeletedRepoStorage(
     });
   }
 
+  let locksLifted = false;
   try {
     if (repo.r2BucketName) {
-      // Cloudflare refuses to delete a bucket that still holds objects, so a
-      // repo with content needs its bucket emptied first (for example with a
-      // lifecycle rule), after which this succeeds.
+      // The bucket's lock rules keep its blocks and versions from being
+      // deleted, and Cloudflare refuses to empty a bucket that has any, so
+      // they go first. Cloudflare also refuses to delete a bucket that still
+      // holds objects, so a repo with content needs its bucket emptied (for
+      // example with a lifecycle rule) between the two; running the purge
+      // again then deletes it.
+      await setR2BucketLocks(repo.r2BucketName, []);
+      locksLifted = true;
       await deleteR2Bucket(repo.r2BucketName);
     } else {
       await deleteRepoDirectory(repo.orgId, repo.id);
@@ -192,11 +206,17 @@ export async function purgeDeletedRepoStorage(
     Logger.error(
       `[Retention] Purging storage of repo ${repo.id} failed: ${reason}`,
     );
+    let message: string;
+    if (!repo.r2BucketName) {
+      message = `Could not delete the repo's content from the storage server (${reason}). Check that the server is running. The repo was not marked as purged.`;
+    } else if (!locksLifted) {
+      message = `Could not remove the lock rules of R2 bucket ${repo.r2BucketName} (${reason}), so its content cannot be deleted. Check that the R2 API token may edit bucket settings. The repo was not marked as purged.`;
+    } else {
+      message = `Could not delete R2 bucket ${repo.r2BucketName} (${reason}). Its lock rules are removed, so if it still holds objects, empty it, then purge again. The repo was not marked as purged.`;
+    }
     throw new TRPCError({
       code: "INTERNAL_SERVER_ERROR",
-      message: repo.r2BucketName
-        ? `Could not delete R2 bucket ${repo.r2BucketName} (${reason}). If it still holds objects, empty it first. The repo was not marked as purged.`
-        : `Could not delete the repo's content from the storage server (${reason}). Check that the server is running. The repo was not marked as purged.`,
+      message,
       cause: error,
     });
   }

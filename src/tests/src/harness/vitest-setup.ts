@@ -73,6 +73,7 @@ vi.mock("~/server/r2-service", () => ({
   getBucketUsageR2: vi.fn().mockResolvedValue(0n),
   createR2Bucket: vi.fn().mockResolvedValue(undefined),
   deleteR2Bucket: vi.fn().mockResolvedValue(undefined),
+  setR2BucketLocks: vi.fn().mockResolvedValue(undefined),
   getR2Endpoint: vi.fn().mockReturnValue("https://r2.test.local"),
   createR2TempCredentials: vi.fn().mockResolvedValue({
     accessKeyId: "test-access-key",

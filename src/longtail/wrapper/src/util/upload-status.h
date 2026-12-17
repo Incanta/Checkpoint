@@ -57,6 +57,16 @@ static inline bool IsRetryableUploadStatus(long status_code) {
   return status_code == 0 || status_code == 408 || status_code == 429 || status_code >= 500;
 }
 
+// An R2 bucket lock refuses to overwrite an object it protects, with 409 and
+// the error code ObjectLockedByBucketPolicy. Every key a client writes into a
+// locked prefix (blocks and version indexes) is named after its content, so
+// the refusal means the object is already stored: the upload is done. This is
+// also what a retry sees when an earlier attempt went through but its answer
+// was lost. Any other 409 is a real conflict and stays a failure.
+static inline bool IsAlreadyStoredUnderLock(long status_code, const std::string& body) {
+  return status_code == 409 && body.find("ObjectLockedByBucketPolicy") != std::string::npos;
+}
+
 static inline std::string DescribeUploadResult(long status_code, const std::string& curl_error) {
   if (status_code == 0) {
     return curl_error.empty() ? std::string("no response") : curl_error;

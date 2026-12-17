@@ -243,6 +243,79 @@ describe("deleted repo retention", () => {
       expect(after.r2BucketName).toBe("checkpoint-ledger");
     });
 
+    it("lifts the bucket's lock rules before deleting it", async () => {
+      const { admin, repo } = await deletedRepo({
+        daysAgo: 31,
+        r2Bucket: "checkpoint-ledger",
+      });
+
+      await admin.admin.purgeDeletedRepoStorage({
+        repoId: repo.id,
+        confirmName: "ledger",
+      });
+
+      const lift = vi.mocked(r2Service.setR2BucketLocks);
+      expect(lift).toHaveBeenCalledWith("checkpoint-ledger", []);
+      expect(lift.mock.invocationCallOrder[0]!).toBeLessThan(
+        vi.mocked(r2Service.deleteR2Bucket).mock.invocationCallOrder[0]!,
+      );
+    });
+
+    it("does not try to delete a bucket whose lock rules could not be lifted", async () => {
+      const { admin, repo } = await deletedRepo({
+        daysAgo: 31,
+        r2Bucket: "checkpoint-ledger",
+      });
+      vi.mocked(r2Service.setR2BucketLocks).mockRejectedValueOnce(
+        new Error("Authentication error"),
+      );
+
+      await expect(
+        admin.admin.purgeDeletedRepoStorage({
+          repoId: repo.id,
+          confirmName: "ledger",
+        }),
+      ).rejects.toThrow(/lock rules.*may edit bucket settings.*not marked as purged/);
+
+      expect(vi.mocked(r2Service.deleteR2Bucket)).not.toHaveBeenCalled();
+      const after = await row(repo.id);
+      expect(after.storagePurgedAt).toBeNull();
+      expect(after.r2BucketName).toBe("checkpoint-ledger");
+    });
+
+    it("says the locks are lifted when only the bucket delete fails, and a second purge finishes", async () => {
+      const { admin, repo } = await deletedRepo({
+        daysAgo: 31,
+        r2Bucket: "checkpoint-ledger",
+      });
+      vi.mocked(r2Service.deleteR2Bucket).mockRejectedValueOnce(
+        new Error("The bucket you tried to delete is not empty"),
+      );
+
+      await expect(
+        admin.admin.purgeDeletedRepoStorage({
+          repoId: repo.id,
+          confirmName: "ledger",
+        }),
+      ).rejects.toThrow(/lock rules are removed.*empty it, then purge again/);
+      expect((await row(repo.id)).storagePurgedAt).toBeNull();
+
+      await admin.admin.purgeDeletedRepoStorage({
+        repoId: repo.id,
+        confirmName: "ledger",
+      });
+      expect((await row(repo.id)).storagePurgedAt).not.toBeNull();
+    });
+
+    it("touches no lock rules for a gateway repo", async () => {
+      const { admin, repo } = await deletedRepo({ daysAgo: 31 });
+      await admin.admin.purgeDeletedRepoStorage({
+        repoId: repo.id,
+        confirmName: "ledger",
+      });
+      expect(vi.mocked(r2Service.setR2BucketLocks)).not.toHaveBeenCalled();
+    });
+
     it("explains a storage server failure and leaves the repo unpurged", async () => {
       const { admin, repo } = await deletedRepo({ daysAgo: 31 });
       vi.mocked(storageService.deleteRepoDirectory).mockRejectedValueOnce(
@@ -307,6 +380,47 @@ describe("deleted repo retention", () => {
       expect(after.deletedAt).toBeNull();
       expect(after.deletedBy).toBeNull();
       expect(after.name).toBe("ledger");
+    });
+
+    it("puts an R2 repo's lock rules back before restoring it", async () => {
+      // A purge that lifted the locks and then could not delete the bucket
+      // leaves its content unprotected.
+      const { admin, repo, org } = await deletedRepo({
+        daysAgo: 31,
+        r2Bucket: "checkpoint-ledger",
+      });
+      vi.mocked(r2Service.deleteR2Bucket).mockRejectedValueOnce(
+        new Error("The bucket you tried to delete is not empty"),
+      );
+      await expect(
+        admin.admin.purgeDeletedRepoStorage({
+          repoId: repo.id,
+          confirmName: "ledger",
+        }),
+      ).rejects.toThrow();
+
+      await admin.admin.restoreDeletedRepo({ repoId: repo.id });
+
+      expect(vi.mocked(r2Service.setR2BucketLocks)).toHaveBeenLastCalledWith(
+        "checkpoint-ledger",
+        [`${org.id}/${repo.id}/chunks/`, `${org.id}/${repo.id}/versions/`],
+      );
+      expect((await row(repo.id)).deletedAt).toBeNull();
+    });
+
+    it("stays deleted when its lock rules cannot be put back", async () => {
+      const { admin, repo } = await deletedRepo({
+        daysAgo: 3,
+        r2Bucket: "checkpoint-ledger",
+      });
+      vi.mocked(r2Service.setR2BucketLocks).mockRejectedValueOnce(
+        new Error("Authentication error"),
+      );
+
+      await expect(
+        admin.admin.restoreDeletedRepo({ repoId: repo.id }),
+      ).rejects.toThrow(/Authentication error/);
+      expect((await row(repo.id)).deletedAt).not.toBeNull();
     });
 
     it("still restores after the retention period if nothing was purged", async () => {

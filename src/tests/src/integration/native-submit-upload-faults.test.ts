@@ -668,6 +668,143 @@ describe.skipIf(!enabled || s3Settings === null)(
       expect(await headChangelistNumber(ctx)).toBe(before);
     }, 120_000);
 
+    // R2 refuses to overwrite an object a bucket lock protects. Blocks and
+    // version indexes are named after their content, so that refusal means
+    // the upload is already done. These stand in for the lock: the proxy lets
+    // the write through, so the object is really stored, then answers the way
+    // R2 does.
+    const lockedBody = (code = "ObjectLockedByBucketPolicy") =>
+      `<?xml version="1.0" encoding="UTF-8"?><Error><Code>${code}</Code><Message>refused</Message></Error>`;
+    const locked = (code?: string): FaultAction => ({
+      status: 409,
+      body: lockedBody(code),
+      afterForwarding: true,
+    });
+
+    async function expectCommitted(
+      outcome: Awaited<ReturnType<typeof submitThroughProxy>>,
+      content: Buffer,
+      file = "Data.bin",
+    ) {
+      expect(outcome.error, outcome.step).toBe(0);
+      const committed = await readCommitted(
+        ctx,
+        outcome.changelistNumber!,
+        file,
+      );
+      expect(committed.equals(content)).toBe(true);
+    }
+
+    it("treats a block a bucket lock already holds as uploaded", async () => {
+      ws = await createWorkspace(ctx, "block-locked");
+      const content = freshContent();
+      await write(ws, "Data.bin", content);
+      proxy = await startProxy((r) => (isBlockPut(r) ? locked() : "pass"));
+
+      const outcome = await submitThroughProxy([add("Data.bin")]);
+
+      await expectCommitted(outcome, content);
+      // Not retried: the answer is final.
+      const puts = proxy.requests.filter(isBlockPut);
+      expect(new Set(puts.map((r) => r.path)).size).toBe(puts.length);
+    }, 120_000);
+
+    it("treats every block of a large file being locked as uploaded", async () => {
+      ws = await createWorkspace(ctx, "all-blocks-locked");
+      const content = freshContent(20 * 1024 * 1024);
+      await write(ws, "Large.bin", content);
+      proxy = await startProxy((r) => (isBlockPut(r) ? locked() : "pass"));
+
+      const outcome = await submitThroughProxy([add("Large.bin")]);
+
+      expect(
+        new Set(proxy.requests.filter(isBlockPut).map((r) => r.path)).size,
+        "the file should span several blocks",
+      ).toBeGreaterThan(1);
+      await expectCommitted(outcome, content, "Large.bin");
+    }, 120_000);
+
+    it("treats a version index a bucket lock already holds as uploaded", async () => {
+      ws = await createWorkspace(ctx, "index-locked");
+      const content = freshContent();
+      await write(ws, "Data.bin", content);
+      proxy = await startProxy((r) =>
+        isVersionIndexPut(r) ? locked() : "pass",
+      );
+
+      await expectCommitted(await submitThroughProxy([add("Data.bin")]), content);
+    }, 120_000);
+
+    it("accepts the lock's answer to a retry whose first attempt was stored", async () => {
+      // The first PUT lands but its answer is a server error; the retry then
+      // finds the object locked. That is the upload succeeding, not failing.
+      ws = await createWorkspace(ctx, "retry-finds-locked");
+      const content = freshContent();
+      await write(ws, "Data.bin", content);
+      proxy = await startProxy((r) => {
+        if (!isBlockPut(r)) return "pass";
+        return r.attempt === 1
+          ? { status: 503, afterForwarding: true }
+          : locked();
+      });
+
+      const outcome = await submitThroughProxy([add("Data.bin")]);
+
+      await expectCommitted(outcome, content);
+      expect(proxy.requests.filter(isBlockPut).length).toBeGreaterThan(1);
+    }, 120_000);
+
+    it("fails on any other 409 without retrying", async () => {
+      ws = await createWorkspace(ctx, "other-conflict");
+      await write(ws, "Data.bin", freshContent());
+      proxy = await startProxy((r) =>
+        isBlockPut(r)
+          ? { status: 409, body: lockedBody("OperationAborted") }
+          : "pass",
+      );
+      const before = await headChangelistNumber(ctx);
+
+      const outcome = await submitThroughProxy([add("Data.bin")]);
+
+      expect(outcome.error).not.toBe(0);
+      expect(outcome.step).toContain("HTTP 409");
+      expect(proxy.requests.filter(isBlockPut).length).toBe(1);
+      expect(proxy.requests.some(isVersionIndexPut)).toBe(false);
+      expect(await headChangelistNumber(ctx)).toBe(before);
+    }, 120_000);
+
+    it("fails on a bare 409 with no error body", async () => {
+      ws = await createWorkspace(ctx, "bare-conflict");
+      await write(ws, "Data.bin", freshContent());
+      proxy = await startProxy((r) =>
+        isBlockPut(r) ? { status: 409, body: "" } : "pass",
+      );
+      const before = await headChangelistNumber(ctx);
+
+      const outcome = await submitThroughProxy([add("Data.bin")]);
+
+      expect(outcome.error).not.toBe(0);
+      expect(await headChangelistNumber(ctx)).toBe(before);
+    }, 120_000);
+
+    it("still refuses the changelist when a store claims a lock on a block it does not have", async () => {
+      // The addon takes the lock's word, so the server's own check that every
+      // block is in storage is what keeps a lying or misconfigured store from
+      // producing a changelist with nothing behind it.
+      ws = await createWorkspace(ctx, "locked-but-missing");
+      await write(ws, "Data.bin", freshContent());
+      proxy = await startProxy((r) =>
+        isBlockPut(r) ? { status: 409, body: lockedBody() } : "pass",
+      );
+      const before = await headChangelistNumber(ctx);
+
+      const outcome = await submitThroughProxy([add("Data.bin")]);
+
+      expect(outcome.error).not.toBe(0);
+      expect(outcome.step).toContain("not in storage");
+      expect(await headChangelistNumber(ctx)).toBe(before);
+    }, 120_000);
+
     it("leaves an honest retry working after a failed submit", async () => {
       ws = await createWorkspace(ctx, "retry-after-failure");
       const content = freshContent();

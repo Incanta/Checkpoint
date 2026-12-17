@@ -3,6 +3,7 @@ import "server-only";
 import config from "@incanta/config";
 import { hasFeature, isLicenseManager } from "./license-utils";
 import { getInstanceTier } from "./license-client";
+import { r2LockConfiguration } from "./r2-scope";
 
 interface R2TempCredentials {
   accessKeyId: string;
@@ -139,6 +140,42 @@ export async function createR2Bucket(bucketName: string): Promise<void> {
     const data = (await response.json()) as R2CreateBucketResponse;
     throw new Error(
       `Failed to create R2 bucket "${bucketName}": ${
+        data.errors?.map((e) => e.message).join(", ") ?? response.statusText
+      }`,
+    );
+  }
+}
+
+/**
+ * Replaces the bucket's lock rules: objects under each prefix can be created
+ * but never overwritten or deleted, for as long as the rule exists. An empty
+ * list removes every rule, which a bucket needs before it can be emptied.
+ */
+export async function setR2BucketLocks(
+  bucketName: string,
+  prefixes: string[],
+): Promise<void> {
+  const accountId = config.get<string>("storage.r2.account-id");
+  const apiToken = await config.getWithSecrets<string>("storage.r2.api-token");
+
+  const response = await fetch(
+    `https://api.cloudflare.com/client/v4/accounts/${accountId}/r2/buckets/${bucketName}/lock`,
+    {
+      method: "PUT",
+      headers: {
+        Authorization: `Bearer ${apiToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(r2LockConfiguration(prefixes)),
+    },
+  );
+
+  if (!response.ok) {
+    const data = (await response.json().catch(() => ({}))) as {
+      errors?: { message: string }[];
+    };
+    throw new Error(
+      `Failed to set lock rules on R2 bucket "${bucketName}": ${
         data.errors?.map((e) => e.message).join(", ") ?? response.statusText
       }`,
     );
