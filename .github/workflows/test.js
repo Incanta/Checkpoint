@@ -17,7 +17,7 @@
  *   --chk   src/clients/cli/build/chk   (or .exe on Windows)
  *
  * To run against the addon built from this checkout (as CI does) instead of
- * the published one, before starting the services:
+ * the published one, before building and starting the services:
  *   node scripts/ci/build-longtail-addon.mjs
  *   node scripts/ci/install-local-addon.mjs
  *

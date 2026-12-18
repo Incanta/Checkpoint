@@ -129,9 +129,6 @@ jobs:
       - name: Install dependencies
         run: yarn install
 
-      - name: Build services
-        run: yarn build
-
       # (The fast in-process tests run in the `fast-tests` job.)
 
       # ----------------------------------------------------------------
@@ -168,7 +165,8 @@ jobs:
       # `yarn install` pulls the published @checkpointvcs/longtail-addon, so
       # by itself this workflow would never run a change to src/longtail until
       # someone publishes it. Instead the addon is built from source and
-      # overlaid onto node_modules before the services start. The build output
+      # overlaid onto node_modules before the services are built, so they
+      # compile against this commit's addon types too. The build output
       # is cached by a hash of everything that feeds it, so the (slow) build
       # only reruns when the addon, wrapper, or library sources change.
       #
@@ -206,6 +204,9 @@ jobs:
 
       - name: Use the source-built longtail addon
         run: node scripts/ci/install-local-addon.mjs
+
+      - name: Build services
+        run: yarn build
 
       # ----------------------------------------------------------------
       # Build the CLI
@@ -749,9 +750,8 @@ jobs:
       - name: Install dependencies
         run: yarn install
 
-      - name: Build services
-        run: yarn build
-
+      # The services are built after the overlay below, against this commit's
+      # addon types, as in the Linux job.
       - name: Fingerprint the addon sources
         id: addon-fp
         run: |
@@ -771,6 +771,9 @@ jobs:
 
       - name: Use the source-built longtail addon
         run: node scripts/ci/install-local-addon.mjs
+
+      - name: Build services
+        run: yarn build
 
       - name: Start services
         run: yarn dev --background
