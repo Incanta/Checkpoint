@@ -222,7 +222,13 @@ jobs:
             echo "- stream: \`${{ steps.stream.outputs.stream }}\`"
             echo "- commit: \`${{ steps.detect.outputs.head }}\`"
             echo "- client/server version: \`${{ steps.version.outputs.client_version }}\` (bump: ${{ steps.version.outputs.app_bump }})"
-            echo "- addon version: \`${{ steps.version.outputs.addon_version }}\` (bump: ${{ steps.version.outputs.addon_bump }}, already on npm: ${{ steps.components.outputs.addon_published }})"
+            if [ "${{ steps.components.outputs.longtail_addon }}" = "true" ]; then
+              echo "- addon version: \`${{ steps.version.outputs.addon_version }}\` (bump: ${{ steps.version.outputs.addon_bump }}, already on npm: ${{ steps.components.outputs.addon_published }})"
+            elif [ "${{ steps.version.outputs.addon_bump }}" = "true" ]; then
+              echo "- addon: not building; pinning already-published \`${{ steps.version.outputs.addon_version }}\`"
+            else
+              echo "- addon: not building this run"
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
 
   # ============================================================
